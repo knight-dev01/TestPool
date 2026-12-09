@@ -326,6 +326,7 @@ export async function signOutAccount(): Promise<void> {
 export async function updateProfile(payload: {
   name?: string;
   companyName?: string;
+  avatarSeed?: string;
 }): Promise<AuthUser> {
   const updated = await updateProfileApi(payload);
   currentUser = updated;

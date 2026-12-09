@@ -17,6 +17,7 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
       'Testers see what they earned first: "+₦X added to your share" after each log and "Earned so far" on their Overview.',
       'Company Google Drive: evidence uploads are filed by campaign, tester and day; testers never see the Drive.',
       'Manual campaign start, info and private assignments for testers, and removing testers or accounts.',
+      'Fun cartoon avatars for everyone: tap the shuffle button on My Page to get a new look.',
       'Rules as swipeable cards, a live clock on every campaign page, pool-themed loaders and one friendly font.',
       'Invite links show a proper preview; Privacy Policy and Terms pages.',
     ],

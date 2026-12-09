@@ -1,3 +1,4 @@
+import {Avatar} from '../components/Avatar.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
 import {
   Check,
@@ -1042,7 +1043,10 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                   return (
                     <tr key={st.tester.id}>
                       <td className="py-3 px-4 font-semibold text-slate-900 whitespace-nowrap">
-                        {st.tester.name}
+                        <span className="inline-flex items-center gap-2">
+                          <Avatar seed={st.tester.avatarSeed} fallback={st.tester.userId || st.tester.id} size={26} />
+                          {st.tester.name}
+                        </span>
                       </td>
                       <td className="py-3 px-4 text-right font-mono-num text-xs text-slate-600 whitespace-nowrap">
                         {st.daysLogged}d · {st.casesCount}

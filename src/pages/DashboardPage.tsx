@@ -1,3 +1,4 @@
+import {Avatar} from '../components/Avatar.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
 import {
   AlertTriangle,
@@ -656,11 +657,11 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
               <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 spring-card">
                 <div className="flex items-center justify-between gap-4 mb-4">
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="w-11 h-11 rounded-xl bg-slate-100 border border-slate-200 text-slate-900 font-display font-bold text-base flex items-center justify-center shrink-0">
-                      {getInitials(
-                        myStanding?.tester.name || user?.name || 'TP',
-                      )}
-                    </div>
+                    <Avatar
+                      seed={user?.avatarSeed || myStanding?.tester.avatarSeed}
+                      fallback={user?.uid || myStanding?.tester.id || 'tp'}
+                      size={44}
+                    />
                     <div className="min-w-0">
                       <div className="font-display text-lg font-bold text-slate-900 truncate">
                         {myStanding?.tester.name || user?.name}

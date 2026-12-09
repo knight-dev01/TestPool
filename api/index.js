@@ -2172,8 +2172,26 @@ function createApiApp() {
         if (body.companyName !== void 0 && user.accountRole === "admin") {
           user.companyName = String(body.companyName || "").trim().slice(0, 80) || user.companyName;
         }
+        let seedChanged = false;
+        if (body.avatarSeed !== void 0) {
+          const seed = String(body.avatarSeed || "").toLowerCase();
+          if (!/^[a-z0-9]{1,24}$/.test(seed)) {
+            res.status(400).json({ error: "Invalid avatar" });
+            return;
+          }
+          seedChanged = seed !== user.avatarSeed;
+          user.avatarSeed = seed;
+        }
         user.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
         await saveUserRecord(user);
+        if (seedChanged) {
+          for (const record of await listCampaignRecords()) {
+            const mine = record.testers.filter((t) => t.userId === user.uid);
+            if (mine.length === 0) continue;
+            for (const t of mine) t.avatarSeed = user.avatarSeed;
+            await saveCampaignRecord(record);
+          }
+        }
         res.json({ user: sanitizeUser(user) });
       } catch (err) {
         console.error("PUT /api/auth/profile error:", err);
@@ -2515,6 +2533,7 @@ function createApiApp() {
         record.testers.push({
           id: generateId("tester"),
           userId: staffUser.uid,
+          ...staffUser.avatarSeed ? { avatarSeed: staffUser.avatarSeed } : {},
           email: staffUser.email,
           name: staffUser.name,
           role: "tester",
@@ -2650,6 +2669,7 @@ function createApiApp() {
           activeTester = {
             id: generateId("tester"),
             userId: authUser.uid,
+            ...authUser.avatarSeed ? { avatarSeed: authUser.avatarSeed } : {},
             email: authUser.email,
             name: trimmedName,
             role: "tester",

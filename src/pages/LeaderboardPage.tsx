@@ -1,3 +1,4 @@
+import {Avatar} from '../components/Avatar.tsx';
 import {TeamPoolArt} from '../components/Illustrations.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
 import {Crown, ExternalLink, RefreshCw} from 'lucide-react';
@@ -280,9 +281,11 @@ export function LeaderboardPage({
                       )}
                     </div>
 
-                    <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 text-slate-900 font-display font-bold text-sm flex items-center justify-center shrink-0">
-                      {getInitials(entry.tester.name)}
-                    </div>
+                    <Avatar
+                      seed={entry.tester.avatarSeed}
+                      fallback={entry.tester.userId || entry.tester.id}
+                      size={40}
+                    />
 
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">

@@ -1447,6 +1447,7 @@ export function createApiApp(): Express {
         const body = (req.body || {}) as {
           name?: string;
           companyName?: string;
+          avatarSeed?: string;
         };
         const user = await getUserByUid(authUser.uid);
         if (!user) {
@@ -1461,8 +1462,27 @@ export function createApiApp(): Express {
             String(body.companyName || '').trim().slice(0, 80) ||
             user.companyName;
         }
+        let seedChanged = false;
+        if (body.avatarSeed !== undefined) {
+          const seed = String(body.avatarSeed || '').toLowerCase();
+          if (!/^[a-z0-9]{1,24}$/.test(seed)) {
+            res.status(400).json({error: 'Invalid avatar'});
+            return;
+          }
+          seedChanged = seed !== user.avatarSeed;
+          user.avatarSeed = seed;
+        }
         user.updatedAt = new Date().toISOString();
         await saveUserRecord(user);
+        // Everyone sees the same avatar: copy it onto their campaign entries.
+        if (seedChanged) {
+          for (const record of await listCampaignRecords()) {
+            const mine = record.testers.filter((t) => t.userId === user.uid);
+            if (mine.length === 0) continue;
+            for (const t of mine) t.avatarSeed = user.avatarSeed;
+            await saveCampaignRecord(record);
+          }
+        }
         res.json({user: sanitizeUser(user)});
       } catch (err) {
         console.error('PUT /api/auth/profile error:', err);
@@ -1866,6 +1886,7 @@ export function createApiApp(): Express {
         record.testers.push({
           id: generateId('tester'),
           userId: staffUser.uid,
+          ...(staffUser.avatarSeed ? {avatarSeed: staffUser.avatarSeed} : {}),
           email: staffUser.email,
           name: staffUser.name,
           role: 'tester',
@@ -2033,6 +2054,7 @@ export function createApiApp(): Express {
           activeTester = {
             id: generateId('tester'),
             userId: authUser.uid,
+            ...(authUser.avatarSeed ? {avatarSeed: authUser.avatarSeed} : {}),
             email: authUser.email,
             name: trimmedName,
             role: 'tester',

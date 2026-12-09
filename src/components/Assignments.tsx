@@ -1,3 +1,4 @@
+import {Avatar} from './Avatar.tsx';
 import {Check, ChevronDown, ChevronUp, ClipboardList, Copy, Plus, Trash2} from 'lucide-react';
 import {useState} from 'react';
 import {removeTesterApi, saveAssignmentApi} from '../lib/api.ts';
@@ -214,7 +215,10 @@ export function AssignmentsAdminPanel({
                   onClick={() => open(t.id)}
                   className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left cursor-pointer"
                 >
-                  <span className="text-sm font-semibold text-slate-900 truncate">{t.name}</span>
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Avatar seed={t.avatarSeed} fallback={t.userId || t.id} size={30} />
+                    <span className="text-sm font-semibold text-slate-900 truncate">{t.name}</span>
+                  </span>
                   <span className="flex items-center gap-2 shrink-0">
                     {count > 0 ? (
                       <span

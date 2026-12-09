@@ -1,3 +1,4 @@
+import {Avatar} from './Avatar.tsx';
 import {PoolArt} from './PoolArt.tsx';
 import {WaitingArt} from './Illustrations.tsx';
 import {useEffect, useState, type ReactNode} from 'react';
@@ -193,8 +194,9 @@ export function AdminTodayPanel({
               missing.map((s) => (
                 <span
                   key={s.tester.id}
-                  className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 ring-1 ring-amber-200 text-xs font-semibold"
+                  className="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full bg-amber-100 text-amber-900 ring-1 ring-amber-200 text-xs font-semibold"
                 >
+                  <Avatar seed={s.tester.avatarSeed} fallback={s.tester.userId || s.tester.id} size={20} className="!rounded-full" />
                   {s.tester.name}
                 </span>
               ))

@@ -270,6 +270,7 @@ export async function addStaffToCampaignApi(
 export async function updateProfileApi(payload: {
   name?: string;
   companyName?: string;
+  avatarSeed?: string;
 }): Promise<AuthUser> {
   const res = await fetch('/api/auth/profile', {
     method: 'PUT',

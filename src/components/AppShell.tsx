@@ -1,3 +1,4 @@
+import {Avatar} from './Avatar.tsx';
 import {CampaignClockStrip} from './LiveOps.tsx';
 import {
   BookOpen,
@@ -230,13 +231,14 @@ export function AppShell({
             <ThemeSwitcher />
             {user && (
               <div className="flex sm:hidden items-center gap-1.5 min-w-0">
-                <span
-                  className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold flex items-center justify-center shrink-0"
-                  title={`${user.name} (${user.email})`}
+                <button
+                  type="button"
+                  onClick={() => onNavigate(isAdminAccount ? '/' : '/my')}
+                  className="cursor-pointer rounded-xl"
                   aria-label={`Signed in as ${user.name}`}
                 >
-                  {(user.name.trim()[0] || '?').toUpperCase()}
-                </span>
+                  <Avatar seed={user.avatarSeed} fallback={user.uid} size={32} />
+                </button>
                 <button
                   type="button"
                   onClick={() => void signOutAccount()}
@@ -260,10 +262,11 @@ export function AppShell({
                 <button
                   type="button"
                   onClick={() => onNavigate(isAdminAccount ? '/' : '/my')}
-                  className="font-semibold text-slate-900 hover:underline truncate max-w-[140px] cursor-pointer"
+                  className="inline-flex items-center gap-2 font-semibold text-slate-900 hover:underline truncate max-w-[170px] cursor-pointer"
                   title={`${user.name} (${user.email})`}
                 >
-                  {user.name}
+                  <Avatar seed={user.avatarSeed} fallback={user.uid} size={28} />
+                  <span className="truncate">{user.name}</span>
                 </button>
                 <span className="text-slate-400">
                   · {user.accountRole === 'admin' ? 'Admin' : 'Tester'}

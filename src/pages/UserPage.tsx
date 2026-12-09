@@ -1,3 +1,4 @@
+import {Avatar, randomAvatarSeed} from '../components/Avatar.tsx';
 import {WaitingArt} from '../components/Illustrations.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
 import {
@@ -12,6 +13,7 @@ import {
   Trophy,
   UserCheck,
   Users,
+  Shuffle,
 } from 'lucide-react';
 import {useEffect, useMemo, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
@@ -24,7 +26,7 @@ import {
   superAdminDeleteCampaign,
   updateProfileApi,
 } from '../lib/api.ts';
-import {signOutAccount, useAuth} from '../lib/auth.ts';
+import {signOutAccount, updateProfile, useAuth} from '../lib/auth.ts';
 import {
   calculateCampaignSummary,
   formatCurrency,
@@ -101,6 +103,18 @@ export function UserPage({onNavigate}: UserPageProps) {
       active = false;
     };
   }, [user?.email]);
+
+  const [shufflingAvatar, setShufflingAvatar] = useState(false);
+  async function shuffleAvatar() {
+    setShufflingAvatar(true);
+    try {
+      await updateProfile({avatarSeed: randomAvatarSeed()});
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not change avatar');
+    } finally {
+      setShufflingAvatar(false);
+    }
+  }
 
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -279,8 +293,23 @@ export function UserPage({onNavigate}: UserPageProps) {
       <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 mb-6 spring-enter spring-card">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 mb-5 border-b border-slate-200">
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 text-slate-900 font-display font-bold text-lg flex items-center justify-center shrink-0">
-              {getInitials(user?.name || 'TP')}
+            <div className="relative shrink-0">
+              <Avatar
+                seed={user?.avatarSeed}
+                fallback={user?.uid || 'tp'}
+                size={64}
+                className="spring-enter"
+              />
+              <button
+                type="button"
+                disabled={shufflingAvatar}
+                onClick={() => void shuffleAvatar()}
+                title="Shuffle my avatar"
+                aria-label="Shuffle my avatar"
+                className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-full bg-white border border-slate-200 shadow-sm flex items-center justify-center text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-60"
+              >
+                <Shuffle className={`w-3.5 h-3.5 ${shufflingAvatar ? 'animate-spin' : ''}`} />
+              </button>
             </div>
             <div className="min-w-0">
               <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 truncate">

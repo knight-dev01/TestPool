@@ -12,6 +12,8 @@ export interface AuthUser {
   name: string;
   accountRole: AccountRole;
   provider: 'google' | 'password';
+  /** Picks the generated avatar; unset = based on the account id. */
+  avatarSeed?: string;
   companyName?: string;
   companyOwnerId?: string;
   createdByAdminId?: string;
@@ -121,6 +123,8 @@ export interface LevelDefinition {
 export interface Tester {
   id: string;
   userId?: string;
+  /** Copied from the account so everyone sees the same avatar. */
+  avatarSeed?: string;
   email?: string;
   name: string;
   role: TesterRole;
