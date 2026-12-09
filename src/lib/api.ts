@@ -590,3 +590,13 @@ export async function campaignTimerApi(
   if (!res.ok) throw new Error(await parseError(res, 'Could not change the campaign timer'));
   return ((await res.json()) as {campaign: Campaign}).campaign;
 }
+
+export type EmbedCheck = {embeddable: 'yes' | 'no' | 'unknown'; reason?: string; url: string};
+
+export async function embedCheckApi(campaignId: string): Promise<EmbedCheck> {
+  const res = await fetch(`/api/campaign/${encodeURIComponent(campaignId)}/embed-check`, {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Could not check the app link'));
+  return (await res.json()) as EmbedCheck;
+}

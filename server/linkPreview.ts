@@ -187,3 +187,68 @@ export async function fetchLinkPreview(url: string): Promise<LinkPreview> {
     clearTimeout(timer);
   }
 }
+
+export type EmbedCheck = {embeddable: 'yes' | 'no' | 'unknown'; reason?: string; url: string};
+
+/**
+ * Can this page be shown inside TestPool (an iframe)? Sites opt out with
+ * X-Frame-Options or a CSP frame-ancestors rule; plain http pages can't be
+ * framed in an https site. 'unknown' = try it, with a fallback ready.
+ */
+export async function checkEmbeddable(url: string, ourOrigin: string): Promise<EmbedCheck> {
+  if (isLocalAppLink(url)) return {embeddable: 'unknown', reason: 'local', url};
+  if (url.startsWith('http://')) return {embeddable: 'no', reason: 'insecure', url};
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    let current = url;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const u = new URL(current);
+      await assertPublicHost(u.hostname);
+      const res = await fetch(current, {
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+      });
+      if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
+        current = new URL(res.headers.get('location')!, current).toString();
+        if (current.startsWith('http://')) return {embeddable: 'no', reason: 'insecure', url: current};
+        continue;
+      }
+      void res.body?.cancel().catch(() => {});
+      const xfo = (res.headers.get('x-frame-options') || '').trim().toLowerCase();
+      if (xfo === 'deny' || xfo === 'sameorigin' || xfo.startsWith('allow-from')) {
+        return {embeddable: 'no', reason: 'blocked', url: current};
+      }
+      const csp = res.headers.get('content-security-policy') || '';
+      const fa = csp
+        .split(';')
+        .map((d) => d.trim())
+        .find((d) => d.toLowerCase().startsWith('frame-ancestors'));
+      if (fa) {
+        const sources = fa.split(/\s+/).slice(1).map((s) => s.toLowerCase());
+        const ours = ourOrigin.toLowerCase();
+        const ourHost = new URL(ours).host;
+        const allowed = sources.some(
+          (s) =>
+            s === '*' ||
+            s === 'https:' ||
+            s === ours ||
+            s === ourHost ||
+            (s.startsWith('*.') && ourHost.endsWith(s.slice(1))) ||
+            (s.startsWith('https://*.') && ourHost.endsWith(s.slice('https://*'.length))),
+        );
+        if (!allowed) return {embeddable: 'no', reason: 'blocked', url: current};
+      }
+      return {embeddable: 'yes', url: current};
+    }
+    return {embeddable: 'unknown', url};
+  } catch {
+    return {embeddable: 'unknown', url};
+  } finally {
+    clearTimeout(timer);
+  }
+}

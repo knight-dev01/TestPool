@@ -583,7 +583,11 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
             onLog={() => onNavigate(`/campaign/${campaign.id}/log`)}
           />
           <div className="mb-4">
-            <SideBySideBar campaignId={campaign.id} appUrl={campaign.appUrl} />
+            <SideBySideBar
+              campaignId={campaign.id}
+              appUrl={campaign.appUrl}
+              onOpenStudio={() => onNavigate(`/campaign/${campaign.id}/test`)}
+            />
           </div>
           {campaign.appUrl && (
             <div className="mb-4">

@@ -10,6 +10,7 @@ import {JoinPage} from './pages/JoinPage.tsx';
 import {LandingPage} from './pages/LandingPage.tsx';
 import {LeaderboardPage} from './pages/LeaderboardPage.tsx';
 import {LogPage} from './pages/LogPage.tsx';
+import {TestStudioPage} from './pages/TestStudioPage.tsx';
 import {RulesPage} from './pages/RulesPage.tsx';
 import {SettingsPage} from './pages/SettingsPage.tsx';
 import {UserPage} from './pages/UserPage.tsx';
@@ -111,13 +112,16 @@ export default function App() {
   }
 
   const campaignSubMatch = cleanPath.match(
-    /^\/campaign\/([^/]+)\/(log|leaderboard|settings|admin|rules)$/,
+    /^\/campaign\/([^/]+)\/(log|leaderboard|settings|admin|rules|test)$/,
   );
   if (campaignSubMatch) {
     const campaignId = decodeURIComponent(campaignSubMatch[1]);
     const sub = campaignSubMatch[2];
     if (sub === 'log') {
       return <LogPage campaignId={campaignId} onNavigate={navigate} />;
+    }
+    if (sub === 'test') {
+      return <TestStudioPage campaignId={campaignId} onNavigate={navigate} />;
     }
     if (sub === 'leaderboard') {
       return <LeaderboardPage campaignId={campaignId} onNavigate={navigate} />;

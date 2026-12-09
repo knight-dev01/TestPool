@@ -5,7 +5,7 @@ import express from 'express';
 import type {Express, NextFunction, Request, Response} from 'express';
 import firebaseAppletConfig from './firebase-applet-config.json' with {type: 'json'};
 import {getStorage} from './server/storage.ts';
-import {fetchLinkPreview, normalizeAppUrl} from './server/linkPreview.ts';
+import {checkEmbeddable, fetchLinkPreview, normalizeAppUrl, type EmbedCheck} from './server/linkPreview.ts';
 import {cleanPastedUrl, normalizeAppLink} from './src/lib/url.ts';
 import {
   DriveAuthError,
@@ -3870,6 +3870,38 @@ export function createApiApp(): Express {
       });
       await saveCampaignRecord(record);
       res.json({campaign: sanitizeCampaign(record, authUser)});
+    },
+  );
+
+  // Test studio: can the campaign's app be shown inside TestPool?
+  const embedCache = new Map<string, {at: number; result: EmbedCheck}>();
+  app.get(
+    '/api/campaign/:id/embed-check',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const authUser = req.authUser!;
+      const record = await getCampaignRecord(String(req.params.id || ''));
+      const isMember =
+        record &&
+        (canManageCampaign(record, authUser) || record.testers.some((t) => t.userId === authUser.uid));
+      if (!record || !isMember) {
+        res.status(404).json({error: 'Campaign not found'});
+        return;
+      }
+      const url = record.appUrl ? normalizeAppUrl(record.appUrl) : null;
+      if (!url) {
+        res.json({embeddable: 'no', reason: 'no_app', url: ''});
+        return;
+      }
+      const hit = embedCache.get(url);
+      if (hit && Date.now() - hit.at < 10 * 60 * 1000) {
+        res.json(hit.result);
+        return;
+      }
+      const origin = `${req.protocol}://${req.get('host')}`;
+      const result = await checkEmbeddable(url, process.env.PUBLIC_ORIGIN || origin);
+      embedCache.set(url, {at: Date.now(), result});
+      res.json(result);
     },
   );
 

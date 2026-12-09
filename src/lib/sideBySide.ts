@@ -13,6 +13,15 @@ export function isCompactWindow(): boolean {
   return window.name === COMPACT_NAME || new URLSearchParams(window.location.search).get('compact') === '1';
 }
 
+/** Inside the test studio's log pane (the studio shows the clock itself). */
+export function isInsideStudio(): boolean {
+  try {
+    return window.parent !== window && /\/campaign\/[^/]+\/test$/.test(window.parent.location.pathname);
+  } catch {
+    return false;
+  }
+}
+
 type DocPip = {requestWindow: (o: {width: number; height: number}) => Promise<Window>; window: Window | null};
 
 export function canFloatOnTop(): boolean {

@@ -1,4 +1,4 @@
-import {isCompactWindow} from '../lib/sideBySide.ts';
+import {isCompactWindow, isInsideStudio} from '../lib/sideBySide.ts';
 import {Avatar} from './Avatar.tsx';
 import {CampaignClockStrip} from './LiveOps.tsx';
 import {
@@ -98,7 +98,7 @@ export function AppShell({
   if (isCompactWindow()) {
     return (
       <div className="min-h-screen bg-[#F8FAFC]">
-        {campaignId && <CampaignClockStrip campaignId={campaignId} />}
+        {campaignId && !isInsideStudio() && <CampaignClockStrip campaignId={campaignId} />}
         <main className="px-3 py-3">{children}</main>
       </div>
     );

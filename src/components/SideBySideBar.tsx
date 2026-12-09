@@ -1,9 +1,17 @@
-import {AppWindow, PictureInPicture2} from 'lucide-react';
+import {AppWindow, Columns2, PictureInPicture2} from 'lucide-react';
 import {useState} from 'react';
 import {canFloatOnTop, openAppBeside, popOutLogWindow} from '../lib/sideBySide.ts';
 
 /** "Test side by side": float the log form and open the app beside it. */
-export function SideBySideBar({campaignId, appUrl}: {campaignId: string; appUrl?: string}) {
+export function SideBySideBar({
+  campaignId,
+  appUrl,
+  onOpenStudio,
+}: {
+  campaignId: string;
+  appUrl?: string;
+  onOpenStudio: () => void;
+}) {
   const [note, setNote] = useState('');
   const floating = canFloatOnTop();
   const btn =
@@ -13,9 +21,8 @@ export function SideBySideBar({campaignId, appUrl}: {campaignId: string; appUrl?
       <div className="min-w-0">
         <div className="font-display text-base font-bold text-slate-900">Test side by side</div>
         <p className="text-xs sm:text-sm text-slate-600">
-          {floating
-            ? 'Pop the log form into a small window that stays on top, like a video call, and log as you test.'
-            : 'Pop the log form into a small window on the right and log as you test.'}
+          Open the test studio: the app on the left, the log form on the right, without leaving
+          TestPool. Or {floating ? 'float the log form on top of any window, like a video call' : 'pop the log form into a small window'}.
         </p>
         {note && <p className="text-xs font-semibold text-amber-700 mt-1">{note}</p>}
       </div>
@@ -39,10 +46,14 @@ export function SideBySideBar({campaignId, appUrl}: {campaignId: string; appUrl?
               setNote(how === 'blocked' ? 'Your browser blocked the window. Allow pop-ups for TestPool.' : ''),
             );
           }}
-          className={`${btn} bg-slate-900 hover:bg-slate-800 text-white`}
+          className={`${btn} hidden md:inline-flex bg-white border border-slate-300 text-slate-800 hover:bg-slate-50`}
         >
           <PictureInPicture2 className="w-4 h-4" />
-          Pop out log window
+          Pop out
+        </button>
+        <button type="button" onClick={onOpenStudio} className={`${btn} bg-slate-900 hover:bg-slate-800 text-white`}>
+          <Columns2 className="w-4 h-4" />
+          Open test studio
         </button>
       </div>
     </div>
