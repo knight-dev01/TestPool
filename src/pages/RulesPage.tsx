@@ -1,3 +1,4 @@
+import {CuteLoader} from '../components/CuteLoader.tsx';
 import {ArrowLeft, ExternalLink, FolderOpen, GitBranch, HardDrive, ShieldAlert} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
@@ -55,7 +56,7 @@ export function RulesPage({campaignId, onNavigate}: RulesPageProps) {
         userRole={userRole}
         onNavigate={onNavigate}
       >
-        <div className="h-64 bg-white border border-slate-200 rounded-2xl animate-pulse" />
+        <CuteLoader />
       </AppShell>
     );
   }

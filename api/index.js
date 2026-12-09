@@ -924,7 +924,44 @@ function calculateCampaignSummary(campaign, now = /* @__PURE__ */ new Date()) {
       campaign.endDate,
       todayStr
     );
-    const qualifiesForPerformance = daysLogged >= campaign.minDaysToQualify;
+    const perDay = /* @__PURE__ */ new Map();
+    for (const l of testerLogs) perDay.set(l.date, (perDay.get(l.date) ?? 0) + 1);
+    const minPerDay = Math.max(1, campaign.minLogsPerDay ?? 1);
+    const fullDays = [...perDay.values()].filter((n) => n >= minPerDay).length;
+    const bugsCount = testerLogs.filter(
+      (l) => l.testResult === "Fail" && !l.isDuplicate && l.severity !== "Improvement"
+    ).length;
+    const acceptedImprovements = testerLogs.filter(
+      (l) => l.severity === "Improvement" && l.accepted && !l.isDuplicate
+    ).length;
+    const ruleChecks = [
+      {
+        key: "days",
+        label: minPerDay > 1 ? `Days with ${minPerDay}+ logs` : "Days logged",
+        have: fullDays,
+        need: campaign.minDaysToQualify,
+        ok: fullDays >= campaign.minDaysToQualify
+      }
+    ];
+    if ((campaign.minBugsToQualify ?? 0) > 0) {
+      ruleChecks.push({
+        key: "bugs",
+        label: "Bugs",
+        have: bugsCount,
+        need: campaign.minBugsToQualify,
+        ok: bugsCount >= campaign.minBugsToQualify
+      });
+    }
+    if ((campaign.minImprovementsToQualify ?? 0) > 0) {
+      ruleChecks.push({
+        key: "improvements",
+        label: "Accepted improvements",
+        have: acceptedImprovements,
+        need: campaign.minImprovementsToQualify,
+        ok: acceptedImprovements >= campaign.minImprovementsToQualify
+      });
+    }
+    const qualifiesForPerformance = ruleChecks.every((r) => r.ok);
     const levelInfo = calculateLevel(totalXp);
     const badges = calculateBadges(testerLogs, daysLogged, totalDays);
     return {
@@ -932,6 +969,10 @@ function calculateCampaignSummary(campaign, now = /* @__PURE__ */ new Date()) {
       override,
       logs: testerLogs,
       casesCount: testerLogs.length,
+      bugsCount,
+      acceptedImprovements,
+      fullDays,
+      ruleChecks,
       daysLogged,
       streak: streakState.streak,
       loggedToday: streakState.loggedToday,
@@ -951,7 +992,10 @@ function calculateCampaignSummary(campaign, now = /* @__PURE__ */ new Date()) {
     0
   );
   const performancePot = Math.max(0, campaign.totalPool - totalParticipation);
-  const qualifiers = prelim.filter((p) => p.qualifiesForPerformance);
+  let qualifiers = prelim.filter((p) => p.qualifiesForPerformance);
+  const potSharedWithoutQualifiers = effectiveLocked && qualifiers.length === 0 && campaign.unclaimedPot !== "keep" && prelim.some((p) => p.totalXp > 0);
+  if (potSharedWithoutQualifiers) qualifiers = prelim.filter((p) => p.totalXp > 0);
+  const sharesPot = new Set(qualifiers.map((q2) => q2.tester.id));
   const totalQualifierXp = qualifiers.reduce((sum, p) => sum + p.totalXp, 0);
   const withEarnings = prelim.map((item) => {
     const ov = item.override;
@@ -978,7 +1022,7 @@ function calculateCampaignSummary(campaign, now = /* @__PURE__ */ new Date()) {
       }
       isManualPayout = true;
     } else {
-      performanceShare = !item.qualifiesForPerformance || totalQualifierXp <= 0 ? 0 : item.totalXp / totalQualifierXp * performancePot;
+      performanceShare = !sharesPot.has(item.tester.id) || totalQualifierXp <= 0 ? 0 : item.totalXp / totalQualifierXp * performancePot;
       totalEarnings = item.participationMoney + performanceShare;
       roundedPayout = mround(totalEarnings, campaign.roundingStep);
     }
@@ -991,6 +1035,13 @@ function calculateCampaignSummary(campaign, now = /* @__PURE__ */ new Date()) {
       manualSharePercent
     };
   });
+  if (sharingMode === "auto") {
+    const total = withEarnings.reduce((sum, i) => sum + i.roundedPayout, 0);
+    if (total > campaign.totalPool) {
+      const step = campaign.roundingStep > 0 ? campaign.roundingStep : 1;
+      for (const i of withEarnings) i.roundedPayout = Math.floor(i.totalEarnings / step) * step;
+    }
+  }
   withEarnings.sort((a, b) => {
     if (b.totalXp !== a.totalXp) return b.totalXp - a.totalXp;
     if (b.roundedPayout !== a.roundedPayout)
@@ -1017,6 +1068,10 @@ function calculateCampaignSummary(campaign, now = /* @__PURE__ */ new Date()) {
       totalXp: item.totalXp,
       participationMoney: item.participationMoney,
       qualifiesForPerformance: item.qualifiesForPerformance,
+      bugsCount: item.bugsCount,
+      acceptedImprovements: item.acceptedImprovements,
+      fullDays: item.fullDays,
+      ruleChecks: item.ruleChecks,
       performanceShare: item.performanceShare,
       totalEarnings: item.totalEarnings,
       roundedPayout: item.roundedPayout,
@@ -1027,7 +1082,10 @@ function calculateCampaignSummary(campaign, now = /* @__PURE__ */ new Date()) {
       manualSharePercent: item.manualSharePercent
     };
   });
+  const unclaimed = sharingMode === "auto" && effectiveLocked && qualifiers.length === 0 ? Math.round(performancePot) : 0;
   return {
+    unclaimed,
+    potSharedWithoutQualifiers,
     totalDays,
     totalParticipation,
     performancePot,
@@ -1697,6 +1755,9 @@ function buildJoinPreview(record, viewer) {
     streakBonus: record.streakBonus,
     minDaysToQualify: record.minDaysToQualify,
     minCasesToQualify: record.minCasesToQualify,
+    minBugsToQualify: record.minBugsToQualify,
+    minLogsPerDay: record.minLogsPerDay,
+    minImprovementsToQualify: record.minImprovementsToQualify,
     roundingStep: record.roundingStep,
     pointsConfig: record.pointsConfig,
     sharingMode: record.sharingMode,
@@ -2800,6 +2861,10 @@ function createApiApp() {
               existing.minCasesToQualify,
               1
             ),
+            minBugsToQualify: Math.min(500, Math.round(sanitizeNumber(body.minBugsToQualify, existing.minBugsToQualify ?? 0, 0))),
+            minLogsPerDay: Math.min(50, Math.round(sanitizeNumber(body.minLogsPerDay, existing.minLogsPerDay ?? 1, 1))),
+            minImprovementsToQualify: Math.min(50, Math.round(sanitizeNumber(body.minImprovementsToQualify, existing.minImprovementsToQualify ?? 0, 0))),
+            unclaimedPot: body.unclaimedPot === "keep" || body.unclaimedPot === "share" ? body.unclaimedPot : existing.unclaimedPot,
             roundingStep: sanitizeNumber(
               body.roundingStep,
               existing.roundingStep,
@@ -2878,6 +2943,10 @@ function createApiApp() {
           streakBonus: sanitizeNumber(body.streakBonus, 50, 0),
           minDaysToQualify: sanitizeNumber(body.minDaysToQualify, 7, 1),
           minCasesToQualify: sanitizeNumber(body.minCasesToQualify, 7, 1),
+          minBugsToQualify: Math.min(500, Math.round(sanitizeNumber(body.minBugsToQualify, 0, 0))),
+          minLogsPerDay: Math.min(50, Math.round(sanitizeNumber(body.minLogsPerDay, 1, 1))),
+          minImprovementsToQualify: Math.min(50, Math.round(sanitizeNumber(body.minImprovementsToQualify, 0, 0))),
+          unclaimedPot: body.unclaimedPot === "keep" ? "keep" : "share",
           roundingStep: sanitizeNumber(body.roundingStep, 500, 1),
           isLocked: false,
           allowEarlyTesting: Boolean(body.allowEarlyTesting),
@@ -2976,6 +3045,21 @@ function createApiApp() {
             type: "pool_updated",
             actorName: authUser.name,
             message: record.isLocked ? "Campaign locked for final payout review" : "Campaign unlocked for continued logging"
+          });
+        } else if (body.action === "toggle_accept" && body.logId) {
+          const target = record.logs.find((l) => l.id === body.logId);
+          if (!target || target.severity !== "Improvement") {
+            res.status(400).json({ error: "Only improvements can be accepted" });
+            return;
+          }
+          record.logs = record.logs.map(
+            (l) => l.id === body.logId ? { ...l, accepted: !l.accepted, version: (l.version ?? 1) + 1, updatedAt: nowIsoAction } : l
+          );
+          record.notifications = appendNotification(record.notifications, {
+            type: "version_updated",
+            actorName: authUser.name,
+            testCaseId: target.testCaseId,
+            message: `${target.testCaseId} improvement ${!target.accepted ? "accepted" : "no longer accepted"}`
           });
         } else if (body.action === "toggle_duplicate" && body.logId) {
           const target = record.logs.find((l) => l.id === body.logId);

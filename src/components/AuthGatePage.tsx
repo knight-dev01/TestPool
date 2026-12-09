@@ -1,3 +1,4 @@
+import {CuteLoader, Spinner} from './CuteLoader.tsx';
 import {
   ArrowLeft,
   Building2,
@@ -36,7 +37,7 @@ const inputClass =
   'w-full min-h-[44px] px-3.5 py-2 bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 rounded-xl text-sm focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10';
 const labelClass = 'block text-xs font-semibold text-slate-700 mb-1.5';
 const primaryBtn =
-  'w-full min-h-[46px] px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl cursor-pointer spring-btn disabled:opacity-60';
+  'w-full min-h-[46px] px-5 py-2.5 inline-flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl cursor-pointer spring-btn disabled:opacity-60';
 
 export function AuthGatePage({pendingGoogle, inviteHint}: AuthGatePageProps) {
   const [inviteInfo, setInviteInfo] = useState<PublicInvitePreview | null>(
@@ -239,6 +240,7 @@ export function AuthGatePage({pendingGoogle, inviteHint}: AuthGatePageProps) {
                 />
                 <ErrorText message={error} />
                 <button type="submit" disabled={busy} className={primaryBtn}>
+                  {busy && <Spinner />}
                   {busy ? 'Signing in…' : 'Sign in'}
                 </button>
               </form>
@@ -516,11 +518,7 @@ function InvitePanel({
             </p>
           </>
         ) : (
-          <div className="space-y-3 animate-pulse" aria-label="Loading invite">
-            <div className="h-6 w-2/3 bg-slate-100 rounded" />
-            <div className="h-4 w-1/2 bg-slate-100 rounded" />
-            <div className="h-24 bg-slate-100 rounded-xl" />
-          </div>
+          <CuteLoader label="Opening your invite…" className="min-h-[200px]" />
         )}
       </div>
     );

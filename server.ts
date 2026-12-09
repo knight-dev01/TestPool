@@ -877,6 +877,9 @@ function buildJoinPreview(
     streakBonus: record.streakBonus,
     minDaysToQualify: record.minDaysToQualify,
     minCasesToQualify: record.minCasesToQualify,
+    minBugsToQualify: record.minBugsToQualify,
+    minLogsPerDay: record.minLogsPerDay,
+    minImprovementsToQualify: record.minImprovementsToQualify,
     roundingStep: record.roundingStep,
     pointsConfig: record.pointsConfig,
     sharingMode: record.sharingMode,
@@ -2346,6 +2349,13 @@ export function createApiApp(): Express {
               existing.minCasesToQualify,
               1,
             ),
+            minBugsToQualify: Math.min(500, Math.round(sanitizeNumber(body.minBugsToQualify, existing.minBugsToQualify ?? 0, 0))),
+            minLogsPerDay: Math.min(50, Math.round(sanitizeNumber(body.minLogsPerDay, existing.minLogsPerDay ?? 1, 1))),
+            minImprovementsToQualify: Math.min(50, Math.round(sanitizeNumber(body.minImprovementsToQualify, existing.minImprovementsToQualify ?? 0, 0))),
+            unclaimedPot:
+              body.unclaimedPot === 'keep' || body.unclaimedPot === 'share'
+                ? body.unclaimedPot
+                : existing.unclaimedPot,
             roundingStep: sanitizeNumber(
               body.roundingStep,
               existing.roundingStep,
@@ -2491,6 +2501,10 @@ export function createApiApp(): Express {
           streakBonus: sanitizeNumber(body.streakBonus, 50, 0),
           minDaysToQualify: sanitizeNumber(body.minDaysToQualify, 7, 1),
           minCasesToQualify: sanitizeNumber(body.minCasesToQualify, 7, 1),
+          minBugsToQualify: Math.min(500, Math.round(sanitizeNumber(body.minBugsToQualify, 0, 0))),
+          minLogsPerDay: Math.min(50, Math.round(sanitizeNumber(body.minLogsPerDay, 1, 1))),
+          minImprovementsToQualify: Math.min(50, Math.round(sanitizeNumber(body.minImprovementsToQualify, 0, 0))),
+          unclaimedPot: body.unclaimedPot === 'keep' ? ('keep' as const) : ('share' as const),
           roundingStep: sanitizeNumber(body.roundingStep, 500, 1),
           isLocked: false,
           allowEarlyTesting: Boolean(body.allowEarlyTesting),
@@ -2609,6 +2623,24 @@ export function createApiApp(): Express {
             message: record.isLocked
               ? 'Campaign locked for final payout review'
               : 'Campaign unlocked for continued logging',
+          });
+        } else if (body.action === 'toggle_accept' && body.logId) {
+          // Only improvements can be accepted; accepted ones count for the rules.
+          const target = record.logs.find((l) => l.id === body.logId);
+          if (!target || target.severity !== 'Improvement') {
+            res.status(400).json({error: 'Only improvements can be accepted'});
+            return;
+          }
+          record.logs = record.logs.map((l) =>
+            l.id === body.logId
+              ? {...l, accepted: !l.accepted, version: (l.version ?? 1) + 1, updatedAt: nowIsoAction}
+              : l,
+          );
+          record.notifications = appendNotification(record.notifications, {
+            type: 'version_updated',
+            actorName: authUser.name,
+            testCaseId: target.testCaseId,
+            message: `${target.testCaseId} improvement ${!target.accepted ? 'accepted' : 'no longer accepted'}`,
           });
         } else if (body.action === 'toggle_duplicate' && body.logId) {
           const target = record.logs.find((l) => l.id === body.logId);

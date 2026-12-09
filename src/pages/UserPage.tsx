@@ -1,3 +1,4 @@
+import {CuteLoader} from '../components/CuteLoader.tsx';
 import {
   ArrowRight,
   Building2,
@@ -411,14 +412,7 @@ export function UserPage({onNavigate}: UserPageProps) {
         </div>
 
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {[1, 2].map((n) => (
-              <div
-                key={n}
-                className="h-40 bg-white border border-slate-200 rounded-2xl animate-pulse"
-              />
-            ))}
-          </div>
+          <CuteLoader label="Loading your campaigns…" />
         ) : enrichedEntries.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
             <p className="text-sm text-slate-600">

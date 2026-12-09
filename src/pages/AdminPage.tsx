@@ -1,3 +1,4 @@
+import {CuteLoader} from '../components/CuteLoader.tsx';
 import {
   Check,
   CopyPlus,
@@ -146,6 +147,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
   async function handleAction(
     action:
       | 'toggle_duplicate'
+      | 'toggle_accept'
       | 'update_severity'
       | 'toggle_lock'
       | 'delete_log'
@@ -391,7 +393,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
         userRole={isOwner ? 'admin' : 'tester'}
         onNavigate={onNavigate}
       >
-        <div className="h-72 bg-white border border-slate-200 rounded-2xl animate-pulse" />
+        <CuteLoader className="min-h-[300px]" />
       </AppShell>
     );
   }
@@ -756,6 +758,21 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                             >
                               {log.isDuplicate ? 'Duplicate' : 'Original'}
                             </button>
+                            {log.severity === 'Improvement' && (
+                              <button
+                                type="button"
+                                disabled={busyId === log.id}
+                                onClick={() => void handleAction('toggle_accept', log.id)}
+                                title="Accepted improvements count toward the bonus pot rules"
+                                className={`mt-1.5 min-h-[34px] px-3 py-1 rounded-lg border text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-40 block ${
+                                  log.accepted
+                                    ? 'bg-emerald-100 border-emerald-300 text-emerald-800'
+                                    : 'bg-white border-slate-300 text-slate-700 hover:border-slate-500'
+                                }`}
+                              >
+                                {log.accepted ? '✓ Accepted' : 'Accept'}
+                              </button>
+                            )}
                           </td>
 
                           <td className="py-3 px-4 text-right whitespace-nowrap">

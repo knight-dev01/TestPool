@@ -1,3 +1,4 @@
+import {CuteLoader} from '../components/CuteLoader.tsx';
 import {
   AlertTriangle,
   ArrowRight,
@@ -189,10 +190,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
         activeTab="dashboard"
         onNavigate={onNavigate}
       >
-        <div className="space-y-4">
-          <div className="h-24 bg-white border border-slate-200 rounded-2xl animate-pulse" />
-          <div className="h-44 bg-white border border-slate-200 rounded-2xl animate-pulse" />
-        </div>
+        <CuteLoader className="min-h-[320px]" />
       </AppShell>
     );
   }
@@ -736,7 +734,10 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                           </strong>{' '}
                           ({myStanding.qualifiesForPerformance
                             ? 'Qualified'
-                            : `Needs ${campaign.minDaysToQualify} days`})
+                            : `Needs ${myStanding.ruleChecks
+                                .filter((r) => !r.ok)
+                                .map((r) => `${r.label.toLowerCase()} ${r.have}/${r.need}`)
+                                .join(', ')}`})
                         </>
                       )}
                     </span>
@@ -790,7 +791,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                   sublabel={
                     (myStanding?.daysLogged ?? 0) >= summary.totalDays
                       ? `Full sprint complete (+${campaign.streakBonus} Pts bonus).`
-                      : `${campaign.minDaysToQualify} days required for ${formatCurrency(summary.performancePot, campaign.currency)} performance pot.`
+                      : `${campaign.minDaysToQualify} days (plus the other rules) to share the ${formatCurrency(summary.performancePot, campaign.currency)} bonus pot.`
                   }
                   color="#334155"
                 />

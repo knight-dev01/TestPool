@@ -1,3 +1,7 @@
+import {CuteLoader, Spinner} from '../components/CuteLoader.tsx';
+import {getCampaignTotalDays} from '../lib/calculate.ts';
+import {PayoutPlanner, payoutFromCampaign} from '../components/PayoutPlanner.tsx';
+import {checkPayout, type PayoutSettings} from '../lib/payoutPlan.ts';
 import {ArrowLeft, Check, GitBranch, Save} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {AdminOnlyGuard} from '../components/AdminOnlyGuard.tsx';
@@ -65,18 +69,11 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
   const [minUsers, setMinUsers] = useState(MIN_CAMPAIGN_USERS);
   const [maxUsers, setMaxUsers] = useState(MAX_CAMPAIGN_USERS);
   const [currency, setCurrency] = useState<CurrencySymbol>('₦');
-  const [totalPool, setTotalPool] = useState(50000);
-  const [dailyRate, setDailyRate] = useState(350);
-  const [maxParticipation, setMaxParticipation] = useState(2500);
-  const [streakBonus, setStreakBonus] = useState(50);
-  const [minDaysToQualify, setMinDaysToQualify] = useState(7);
-  const [minCasesToQualify, setMinCasesToQualify] = useState(7);
-  const [roundingStep, setRoundingStep] = useState(500);
+  const [pay, setPay] = useState<PayoutSettings | null>(null);
   const [allowEarlyTesting, setAllowEarlyTesting] = useState(false);
   const [manualStart, setManualStart] = useState(false);
   const [strictLogs, setStrictLogs] = useState(true);
   const [testerInfo, setTesterInfo] = useState<TesterInfo>({notes: '', links: []});
-  const [points, setPoints] = useState<PointsConfig | null>(null);
   const [visibleFields, setVisibleFields] =
     useState<VisibleFieldsConfig | null>(null);
   const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([]);
@@ -98,18 +95,11 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
     setMinUsers(c.minUsers ?? MIN_CAMPAIGN_USERS);
     setMaxUsers(c.maxUsers ?? MAX_CAMPAIGN_USERS);
     setCurrency(c.currency);
-    setTotalPool(c.totalPool);
-    setDailyRate(c.dailyRate);
-    setMaxParticipation(c.maxParticipation);
-    setStreakBonus(c.streakBonus);
-    setMinDaysToQualify(c.minDaysToQualify);
-    setMinCasesToQualify(c.minCasesToQualify);
-    setRoundingStep(c.roundingStep);
+    setPay(payoutFromCampaign(c));
     setAllowEarlyTesting(Boolean(c.allowEarlyTesting));
     setManualStart(Boolean(c.manualStart));
     setStrictLogs(c.strictLogs !== false);
     setTesterInfo(c.testerInfo ?? {notes: '', links: []});
-    setPoints(c.pointsConfig);
     setVisibleFields(c.visibleFields);
     setCustomFields(c.customFields ?? []);
     setGoogleDriveFolderUrl(c.googleDriveFolderUrl || '');
@@ -141,7 +131,17 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    if (!campaign || !points || !visibleFields) return;
+    if (!campaign || !pay || !visibleFields) return;
+    const payCheck = checkPayout(
+      pay,
+      maxUsers,
+      Math.max(1, getCampaignTotalDays(startDate, endDate)),
+      (n) => `${currency}${n}`,
+    );
+    if (payCheck.problems.length > 0) {
+      setError(payCheck.problems[0]);
+      return;
+    }
 
     const trimmedFolderUrl = googleDriveFolderUrl.trim();
     if (trimmedFolderUrl && !isValidGoogleDriveUrl(trimmedFolderUrl)) {
@@ -168,13 +168,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
         minUsers,
         maxUsers,
         currency,
-        totalPool,
-        dailyRate,
-        maxParticipation,
-        streakBonus,
-        minDaysToQualify,
-        minCasesToQualify,
-        roundingStep,
+        ...pay,
         soundEnabled: false,
         allowEarlyTesting,
         ...(campaign.startedAt ? {} : {manualStart}),
@@ -183,7 +177,6 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
           notes: testerInfo.notes,
           links: testerInfo.links.filter((l) => l.url.trim()),
         },
-        pointsConfig: points,
         visibleFields,
         customFields,
         googleDriveFolderUrl: trimmedFolderUrl,
@@ -214,12 +207,12 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
         userRole={isOwner ? 'admin' : 'tester'}
         onNavigate={onNavigate}
       >
-        <div className="h-72 bg-white border border-slate-200 rounded-2xl animate-pulse" />
+        <CuteLoader className="min-h-[300px]" />
       </AppShell>
     );
   }
 
-  if (!campaign || !points || !visibleFields) {
+  if (!campaign || !pay || !visibleFields) {
     return (
       <AppShell onNavigate={onNavigate}>
         <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center max-w-md mx-auto">
@@ -455,163 +448,22 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
             </div>
 
             <div className="pt-5 border-t border-slate-200">
-              <h2 className="font-display text-base font-bold text-slate-900 mb-3">
-                Pool & Qualification
+              <h2 className="font-display text-base font-bold text-slate-900 mb-1">
+                Prize pool &amp; payouts
               </h2>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Currency
-                  </label>
-                  <select
-                    value={currency}
-                    onChange={(e) =>
-                      setCurrency(e.target.value as CurrencySymbol)
-                    }
-                    className={`${inputClass} font-semibold`}
-                  >
-                    <option value="₦">₦</option>
-                    <option value="$">$</option>
-                    <option value="£">£</option>
-                    <option value="€">€</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Total Pool
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={totalPool}
-                    onChange={(e) => setTotalPool(Number(e.target.value) || 0)}
-                    className={`${inputClass} font-mono-num`}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Daily Rate
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={dailyRate}
-                    onChange={(e) => setDailyRate(Number(e.target.value) || 0)}
-                    className={`${inputClass} font-mono-num`}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Max Participation
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={maxParticipation}
-                    onChange={(e) =>
-                      setMaxParticipation(Number(e.target.value) || 0)
-                    }
-                    className={`${inputClass} font-mono-num`}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Full-Sprint Bonus (Pts)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={streakBonus}
-                    onChange={(e) => setStreakBonus(Number(e.target.value) || 0)}
-                    className={`${inputClass} font-mono-num`}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Min Days Qualify
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={minDaysToQualify}
-                    onChange={(e) =>
-                      setMinDaysToQualify(
-                        Math.max(1, Number(e.target.value) || 1),
-                      )
-                    }
-                    className={`${inputClass} font-mono-num`}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Min Cases Target
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={minCasesToQualify}
-                    onChange={(e) =>
-                      setMinCasesToQualify(
-                        Math.max(1, Number(e.target.value) || 1),
-                      )
-                    }
-                    className={`${inputClass} font-mono-num`}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Rounding Step
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={roundingStep}
-                    onChange={(e) =>
-                      setRoundingStep(Math.max(1, Number(e.target.value) || 1))
-                    }
-                    className={`${inputClass} font-mono-num`}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-5 border-t border-slate-200">
-              <h2 className="font-display text-base font-bold text-slate-900 mb-3">
-                Points Scoring Table
-              </h2>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {(
-                  [
-                    ['minorFull', 'Minor (Full)'],
-                    ['minorDup', 'Minor (Dup)'],
-                    ['majorFull', 'Major (Full)'],
-                    ['majorDup', 'Major (Dup)'],
-                    ['criticalFull', 'Critical (Full)'],
-                    ['criticalDup', 'Critical (Dup)'],
-                    ['improvementFull', 'Improvement (Full)'],
-                    ['improvementDup', 'Improvement (Dup)'],
-                    ['pass', 'Pass (Pts)'],
-                  ] as const
-                ).map(([key, label]) => (
-                  <div key={key}>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      {label}
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={points[key]}
-                      onChange={(e) =>
-                        setPoints({
-                          ...points,
-                          [key]: Math.max(0, Number(e.target.value) || 0),
-                        })
-                      }
-                      className={`${inputClass} font-mono-num`}
-                    />
-                  </div>
-                ))}
-              </div>
+              <p className="text-xs text-slate-500 mb-3">
+                Change the pool and tap Use recommended, or set any figure yourself; the maths is checked as you go.
+              </p>
+              <PayoutPlanner
+                value={pay}
+                onChange={setPay}
+                currency={currency}
+                onCurrencyChange={setCurrency}
+                maxTesters={maxUsers}
+                days={Math.max(1, getCampaignTotalDays(startDate, endDate))}
+                startRecommended={false}
+                inputClass={inputClass}
+              />
             </div>
 
             <div className="pt-5 border-t border-slate-200">
@@ -783,8 +635,8 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
               disabled={saving}
               className="w-full min-h-[48px] px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer spring-btn disabled:opacity-60"
             >
-              <Save className="w-4 h-4" />
-              {saving ? 'Saving...' : 'Save Settings & Recalculate'}
+              {saving ? <Spinner /> : <Save className="w-4 h-4" />}
+              {saving ? 'Saving…' : 'Save Settings & Recalculate'}
             </button>
           </form>
 

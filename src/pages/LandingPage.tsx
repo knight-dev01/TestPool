@@ -1,3 +1,4 @@
+import {CuteLoader} from '../components/CuteLoader.tsx';
 import {
   ArrowRight,
   Check,
@@ -521,14 +522,7 @@ export function LandingPage({onNavigate}: LandingPageProps) {
         </div>
 
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {[1, 2].map((n) => (
-              <div
-                key={n}
-                className="h-40 bg-white border border-slate-200 rounded-2xl animate-pulse"
-              />
-            ))}
-          </div>
+          <CuteLoader label="Loading your campaigns…" />
         ) : myOwnedCampaigns.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
             <p className="text-sm text-slate-600 mb-4">
@@ -726,9 +720,7 @@ export function LandingPage({onNavigate}: LandingPageProps) {
                     <th className="py-3 px-4">Email</th>
                     <th className="py-3 px-4">Assigned Campaigns</th>
                     <th className="py-3 px-4 text-right">Enroll</th>
-                    <th className="py-3 px-4 text-right">
-                      <span className="sr-only">Remove</span>
-                    </th>
+                    <th className="py-3 px-4 text-right" aria-label="Remove" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">

@@ -1,3 +1,4 @@
+import {CuteLoader, Spinner} from '../components/CuteLoader.tsx';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -16,6 +17,7 @@ import {BrandLogo} from '../components/BrandLogo.tsx';
 import {AppPreviewCard} from '../components/AppPreviewCard.tsx';
 import {TesterInfoCard} from '../components/TesterInfoCard.tsx';
 import {MyAssignmentCard, takeTaskForLog} from '../components/Assignments.tsx';
+import {RuleChecklist} from '../components/EarningsHero.tsx';
 import {RulesOverlayModal} from '../components/RulesOverlayModal.tsx';
 import {
   checkDriveLinkApi,
@@ -48,6 +50,7 @@ import {isValidGoogleDriveUrl} from '../lib/versioning.ts';
 import type {
   Campaign,
   TestLog,
+  TesterStanding,
   TestPriority,
   TestResult,
   TestSeverity,
@@ -159,6 +162,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     logsCount: number;
     daysLogged: number;
     qualified: boolean;
+    standing?: TesterStanding;
   } | null>(null);
   const [customValues, setCustomValues] = useState<Record<string, string>>({});
   const [showEnvironmentFields, setShowEnvironmentFields] = useState(false);
@@ -376,6 +380,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         logsCount: afterStanding?.casesCount ?? 0,
         daysLogged: afterStanding?.daysLogged ?? 0,
         qualified: Boolean(afterStanding?.qualifiesForPerformance),
+        standing: afterStanding,
       });
       setCampaign(result.campaign);
       setAttempted(false);
@@ -391,7 +396,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
   if (loading) {
     return (
       <AppShell campaignId={campaignId} activeTab="log" onNavigate={onNavigate}>
-        <div className="h-80 bg-white border border-slate-200 rounded-2xl animate-pulse" />
+        <CuteLoader className="min-h-[320px]" />
       </AppShell>
     );
   }
@@ -1354,9 +1359,9 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
               disabled={submitting || isExpiredOrLocked}
               className="w-full min-h-[48px] px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer spring-btn disabled:opacity-50"
             >
-              <CheckCircle2 className="w-5 h-5" />
+              {submitting ? <Spinner className="w-5 h-5" /> : <CheckCircle2 className="w-5 h-5" />}
               {submitting
-                ? 'Submitting...'
+                ? 'Logging your test…'
                 : `Submit Test Case (+${previewXp} Pts)`}
             </button>
           </form>
@@ -1422,13 +1427,12 @@ function RewardHero({
     logsCount: number;
     daysLogged: number;
     qualified: boolean;
+    standing?: TesterStanding;
   } | null;
 }) {
   const added = reward ? Math.max(0, reward.after - reward.before) : 0;
   const showMoney = added > 0;
   const shown = useCountUp(showMoney ? added : log.xp);
-  const casesLeft = Math.max(0, campaign.minCasesToQualify - (reward?.logsCount ?? 0));
-  const daysLeft = Math.max(0, campaign.minDaysToQualify - (reward?.daysLogged ?? 0));
   const resultLabel =
     log.testResult === 'Pass'
       ? 'Pass'
@@ -1450,25 +1454,11 @@ function RewardHero({
       </div>
       {reward && (
         <div className="mt-5 pt-4 border-t border-white/25 text-sm">
-          {reward.qualified || reward.after > 0 ? (
-            <>
-              <div className="text-emerald-100 text-xs">Your share so far</div>
-              <div className="font-mono-num text-2xl font-bold">
-                {formatCurrency(reward.after, campaign.currency)}
-              </div>
-            </>
-          ) : (
-            <div className="font-semibold">
-              {casesLeft > 0 || daysLeft > 0
-                ? `${[
-                    casesLeft > 0 ? `${casesLeft} more test${casesLeft === 1 ? '' : 's'}` : '',
-                    daysLeft > 0 ? `${daysLeft} more day${daysLeft === 1 ? '' : 's'}` : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' and ')} to unlock your share`
-                : 'Your share unlocks as the campaign runs'}
-            </div>
-          )}
+          <div className="text-emerald-100 text-xs">Your share so far</div>
+          <div className="font-mono-num text-2xl font-bold">
+            {formatCurrency(reward.after, campaign.currency)}
+          </div>
+          {reward.standing && <RuleChecklist standing={reward.standing} />}
           <div className="text-[11px] text-emerald-100 mt-1">
             {reward.points} pts · {reward.logsCount} test{reward.logsCount === 1 ? '' : 's'} ·{' '}
             {reward.daysLogged} day{reward.daysLogged === 1 ? '' : 's'}. Estimate; it moves as the team logs.

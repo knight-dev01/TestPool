@@ -162,6 +162,8 @@ export interface TestLog {
   screenshotUrl: string; // Required Google Drive evidence link
   /** Set when the file was uploaded into the admin's company Drive. */
   evidenceFileId?: string;
+  /** Admin accepted this improvement as substantial (counts for the rules). */
+  accepted?: boolean;
   /** Tester's description of what the evidence shows. */
   evidenceNote?: string;
   /** Uploaded file details (company Drive uploads). */
@@ -214,6 +216,12 @@ export interface Assignment {
 }
 
 export interface Campaign {
+  /** Bonus-pot rules (unset = not required). */
+  minBugsToQualify?: number;
+  minLogsPerDay?: number;
+  minImprovementsToQualify?: number;
+  /** If nobody meets the rules: share the bonus pot by points (default) or keep it. */
+  unclaimedPot?: 'share' | 'keep';
   /** Require full details on every log (default on). */
   strictLogs?: boolean;
   /** Keyed by tester id. Testers only receive their own. */
@@ -291,6 +299,9 @@ export interface CampaignJoinPreview {
   streakBonus: number;
   minDaysToQualify: number;
   minCasesToQualify: number;
+  minBugsToQualify?: number;
+  minLogsPerDay?: number;
+  minImprovementsToQualify?: number;
   roundingStep: number;
   pointsConfig: PointsConfig;
   sharingMode?: SharingMode;
@@ -358,6 +369,14 @@ export interface LevelProgress {
   isMax: boolean;
 }
 
+export interface QualifyCheck {
+  key: 'days' | 'bugs' | 'improvements';
+  label: string;
+  have: number;
+  need: number;
+  ok: boolean;
+}
+
 export interface TesterStanding {
   tester: Tester;
   rank: number;
@@ -373,6 +392,13 @@ export interface TesterStanding {
   manualSharePercent?: number;
   isManualPayout?: boolean;
   qualifiesForPerformance: boolean;
+  /** Real bugs: failed, not duplicate, not an improvement. */
+  bugsCount: number;
+  acceptedImprovements: number;
+  /** Days with at least minLogsPerDay logs. */
+  fullDays: number;
+  /** Each bonus-pot rule and how far along the tester is. */
+  ruleChecks: QualifyCheck[];
   participationMoney: number;
   performanceShare: number;
   totalEarnings: number;
@@ -384,6 +410,10 @@ export interface TesterStanding {
 }
 
 export interface CampaignSummary {
+  /** Bonus pot nobody earned (kept by the company). */
+  unclaimed: number;
+  /** True when nobody qualified and the pot was shared by points instead. */
+  potSharedWithoutQualifiers: boolean;
   totalDays: number;
   effectiveLocked: boolean;
   totalParticipation: number;

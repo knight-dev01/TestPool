@@ -1,3 +1,4 @@
+import {CuteLoader} from './components/CuteLoader.tsx';
 import {useCallback, useEffect, useState} from 'react';
 import {AuthGatePage} from './components/AuthGatePage.tsx';
 import {useAuth} from './lib/auth.ts';
@@ -69,7 +70,7 @@ export default function App() {
   if (!ready) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
-        <div className="w-full max-w-md h-48 bg-white border border-slate-200 rounded-2xl animate-pulse" />
+        <CuteLoader className="w-full max-w-md min-h-[220px]" />
       </div>
     );
   }

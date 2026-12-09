@@ -1,3 +1,4 @@
+import {CuteLoader} from '../components/CuteLoader.tsx';
 import {
   ArrowLeft,
   ArrowRight,
@@ -105,7 +106,7 @@ export function JoinPage({code, onNavigate}: JoinPageProps) {
         </button>
 
         {loading ? (
-          <div className="h-64 bg-white border border-slate-200 rounded-2xl animate-pulse" />
+          <CuteLoader label="Opening your invite…" />
         ) : !preview ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
             <h1 className="font-display text-2xl font-bold text-slate-900 mb-2">

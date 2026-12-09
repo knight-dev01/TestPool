@@ -1,4 +1,5 @@
 import type {
+  QualifyCheck,
   BadgeId,
   Campaign,
   CampaignSummary,
@@ -405,7 +406,45 @@ export function calculateCampaignSummary(
       todayStr,
     );
 
-    const qualifiesForPerformance = daysLogged >= campaign.minDaysToQualify;
+    // Bonus-pot rules. A "full day" has at least minLogsPerDay logs.
+    const perDay = new Map<string, number>();
+    for (const l of testerLogs) perDay.set(l.date, (perDay.get(l.date) ?? 0) + 1);
+    const minPerDay = Math.max(1, campaign.minLogsPerDay ?? 1);
+    const fullDays = [...perDay.values()].filter((n) => n >= minPerDay).length;
+    const bugsCount = testerLogs.filter(
+      (l) => l.testResult === 'Fail' && !l.isDuplicate && l.severity !== 'Improvement',
+    ).length;
+    const acceptedImprovements = testerLogs.filter(
+      (l) => l.severity === 'Improvement' && l.accepted && !l.isDuplicate,
+    ).length;
+    const ruleChecks: QualifyCheck[] = [
+      {
+        key: 'days',
+        label: minPerDay > 1 ? `Days with ${minPerDay}+ logs` : 'Days logged',
+        have: fullDays,
+        need: campaign.minDaysToQualify,
+        ok: fullDays >= campaign.minDaysToQualify,
+      },
+    ];
+    if ((campaign.minBugsToQualify ?? 0) > 0) {
+      ruleChecks.push({
+        key: 'bugs',
+        label: 'Bugs',
+        have: bugsCount,
+        need: campaign.minBugsToQualify!,
+        ok: bugsCount >= campaign.minBugsToQualify!,
+      });
+    }
+    if ((campaign.minImprovementsToQualify ?? 0) > 0) {
+      ruleChecks.push({
+        key: 'improvements',
+        label: 'Accepted improvements',
+        have: acceptedImprovements,
+        need: campaign.minImprovementsToQualify!,
+        ok: acceptedImprovements >= campaign.minImprovementsToQualify!,
+      });
+    }
+    const qualifiesForPerformance = ruleChecks.every((r) => r.ok);
     const levelInfo = calculateLevel(totalXp);
     const badges = calculateBadges(testerLogs, daysLogged, totalDays);
 
@@ -414,6 +453,10 @@ export function calculateCampaignSummary(
       override,
       logs: testerLogs,
       casesCount: testerLogs.length,
+      bugsCount,
+      acceptedImprovements,
+      fullDays,
+      ruleChecks,
       daysLogged,
       streak: streakState.streak,
       loggedToday: streakState.loggedToday,
@@ -435,7 +478,17 @@ export function calculateCampaignSummary(
     0,
   );
   const performancePot = Math.max(0, campaign.totalPool - totalParticipation);
-  const qualifiers = prelim.filter((p) => p.qualifiesForPerformance);
+  let qualifiers = prelim.filter((p) => p.qualifiesForPerformance);
+  // Nobody met the rules: share the pot by points among everyone who
+  // scored, unless the admin chose to keep it.
+  // Only once the campaign has ended: mid-campaign nobody can have qualified yet.
+  const potSharedWithoutQualifiers =
+    effectiveLocked &&
+    qualifiers.length === 0 &&
+    campaign.unclaimedPot !== 'keep' &&
+    prelim.some((p) => p.totalXp > 0);
+  if (potSharedWithoutQualifiers) qualifiers = prelim.filter((p) => p.totalXp > 0);
+  const sharesPot = new Set(qualifiers.map((q) => q.tester.id));
   const totalQualifierXp = qualifiers.reduce((sum, p) => sum + p.totalXp, 0);
 
   // Step 3: Earnings & Rounding (Automatic vs Manual % vs Manual Amount)
@@ -469,7 +522,7 @@ export function calculateCampaignSummary(
       isManualPayout = true;
     } else {
       performanceShare =
-        !item.qualifiesForPerformance || totalQualifierXp <= 0
+        !sharesPot.has(item.tester.id) || totalQualifierXp <= 0
           ? 0
           : (item.totalXp / totalQualifierXp) * performancePot;
       totalEarnings = item.participationMoney + performanceShare;
@@ -485,6 +538,16 @@ export function calculateCampaignSummary(
       manualSharePercent,
     };
   });
+
+  // Rounding to the nearest step can add up to more than the pool; if so,
+  // round everyone down instead so the payouts always fit.
+  if (sharingMode === 'auto') {
+    const total = withEarnings.reduce((sum, i) => sum + i.roundedPayout, 0);
+    if (total > campaign.totalPool) {
+      const step = campaign.roundingStep > 0 ? campaign.roundingStep : 1;
+      for (const i of withEarnings) i.roundedPayout = Math.floor(i.totalEarnings / step) * step;
+    }
+  }
 
   // Step 4: Sort leaderboard & assign ranks + top-3 promotion at campaign finish
   withEarnings.sort((a, b) => {
@@ -518,6 +581,10 @@ export function calculateCampaignSummary(
       totalXp: item.totalXp,
       participationMoney: item.participationMoney,
       qualifiesForPerformance: item.qualifiesForPerformance,
+      bugsCount: item.bugsCount,
+      acceptedImprovements: item.acceptedImprovements,
+      fullDays: item.fullDays,
+      ruleChecks: item.ruleChecks,
       performanceShare: item.performanceShare,
       totalEarnings: item.totalEarnings,
       roundedPayout: item.roundedPayout,
@@ -529,7 +596,12 @@ export function calculateCampaignSummary(
     };
   });
 
+  const unclaimed =
+    sharingMode === 'auto' && effectiveLocked && qualifiers.length === 0 ? Math.round(performancePot) : 0;
+
   return {
+    unclaimed,
+    potSharedWithoutQualifiers,
     totalDays,
     totalParticipation,
     performancePot,

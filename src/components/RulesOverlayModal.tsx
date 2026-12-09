@@ -115,7 +115,16 @@ export function RulesOverlayModal({
           <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
             <div className="text-slate-500 mb-0.5">Qualification</div>
             <div className="font-mono-num font-bold text-slate-900 text-sm">
-              {minDays} days · {minCases} cases
+              {[
+                `${minDays} days`,
+                (campaign?.minLogsPerDay ?? 1) > 1 ? `${campaign?.minLogsPerDay}+ logs a day` : '',
+                (campaign?.minBugsToQualify ?? 0) > 0 ? `${campaign?.minBugsToQualify} bugs` : `${minCases} cases`,
+                (campaign?.minImprovementsToQualify ?? 0) > 0
+                  ? `${campaign?.minImprovementsToQualify} accepted improvement${campaign?.minImprovementsToQualify === 1 ? '' : 's'}`
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
               <span className="text-[11px] font-normal text-slate-500 block">
                 +{streakBonus} Pts for all {totalDays} days
               </span>

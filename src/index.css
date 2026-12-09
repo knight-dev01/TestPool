@@ -170,3 +170,56 @@ html {
   position: relative;
   z-index: 2;
 }
+
+/* ---------- Cute loader ---------- */
+.tp-pool {
+  position: relative;
+  width: 112px;
+  height: 64px;
+  border-radius: 0 0 56px 56px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #ecfdf5 0%, #d1fae5 100%);
+  border: 2px solid #a7f3d0;
+  border-top: none;
+}
+.tp-bubble {
+  position: absolute;
+  bottom: 14px;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  animation: tp-bob 1.2s ease-in-out infinite;
+}
+.tp-b1 { left: 18px; background: #10b981; }
+.tp-b2 { left: 46px; background: #0ea5e9; animation-delay: 0.15s; }
+.tp-b3 { left: 74px; background: #f59e0b; animation-delay: 0.3s; }
+.tp-wave {
+  position: absolute;
+  left: -50%;
+  bottom: 0;
+  width: 200%;
+  height: 22px;
+  background: radial-gradient(circle at 12px -6px, transparent 13px, #6ee7b7 14px) 0 0 / 24px 22px repeat-x;
+  opacity: 0.85;
+  animation: tp-wave 1.6s linear infinite;
+}
+@keyframes tp-bob {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  45% { transform: translateY(-26px) scale(0.95, 1.05); }
+  60% { transform: translateY(-26px) scale(1, 1); }
+  90% { transform: translateY(0) scale(1.08, 0.9); }
+}
+@keyframes tp-wave {
+  from { transform: translateX(0); }
+  to { transform: translateX(24px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tp-bubble, .tp-wave { animation: none; }
+}
+
+/* Never let one wide element make the whole page wobble sideways on phones
+   (clip, unlike hidden, keeps sticky headers working). */
+html,
+body {
+  overflow-x: clip;
+}

@@ -16,9 +16,6 @@ export function EarningsHero({
 }) {
   const earned = standing?.roundedPayout ?? 0;
   const cases = standing?.casesCount ?? 0;
-  const days = standing?.daysLogged ?? 0;
-  const casesLeft = Math.max(0, campaign.minCasesToQualify - cases);
-  const daysLeft = Math.max(0, campaign.minDaysToQualify - days);
   const waiting = isAwaitingStart(campaign);
   const nextStep = waiting
     ? 'Waiting for the admin to start'
@@ -41,17 +38,7 @@ export function EarningsHero({
             {cases} test{cases === 1 ? '' : 's'} · {standing?.totalXp ?? 0} pts
             {standing && cases > 0 ? ` · #${standing.rank}` : ''}
           </div>
-          {!standing?.qualifiesForPerformance && (casesLeft > 0 || daysLeft > 0) && (
-            <div className="text-xs text-emerald-100 mt-1">
-              {[
-                casesLeft > 0 ? `${casesLeft} more test${casesLeft === 1 ? '' : 's'}` : '',
-                daysLeft > 0 ? `${daysLeft} more day${daysLeft === 1 ? '' : 's'}` : '',
-              ]
-                .filter(Boolean)
-                .join(' and ')}{' '}
-              to qualify for the bonus pot
-            </div>
-          )}
+          {standing && <RuleChecklist standing={standing} />}
         </div>
         <div className="flex flex-col items-stretch sm:items-end gap-1.5">
           {!locked && !waiting && (
@@ -68,5 +55,29 @@ export function EarningsHero({
         </div>
       </div>
     </section>
+  );
+}
+
+/** "Bugs 7/10 · Days 3/7 · Improvement 0/1" for the bonus pot. */
+export function RuleChecklist({standing}: {standing: TesterStanding}) {
+  return (
+    <div className="mt-3">
+      <div className="text-[11px] font-semibold text-emerald-100 mb-1.5">
+        {standing.qualifiesForPerformance ? 'You share the bonus pot ✓' : 'To share the bonus pot'}
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {standing.ruleChecks.map((r) => (
+          <span
+            key={r.key}
+            className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+              r.ok ? 'bg-white text-emerald-800' : 'bg-white/15 text-white'
+            }`}
+          >
+            {r.ok ? '✓ ' : ''}
+            {r.label} {Math.min(r.have, r.need)}/{r.need}
+          </span>
+        ))}
+      </div>
+    </div>
   );
 }

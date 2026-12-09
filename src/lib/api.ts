@@ -121,6 +121,7 @@ export async function runAdminActionApi(
   payload: {
     action:
       | 'toggle_duplicate'
+      | 'toggle_accept'
       | 'update_severity'
       | 'toggle_lock'
       | 'delete_log'

@@ -1,3 +1,4 @@
+import {CuteLoader} from '../components/CuteLoader.tsx';
 import {Crown, ExternalLink, RefreshCw} from 'lucide-react';
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
@@ -88,14 +89,7 @@ export function LeaderboardPage({
         userRole={isAdmin ? 'admin' : 'tester'}
         onNavigate={onNavigate}
       >
-        <div className="space-y-3">
-          {[1, 2, 3, 4].map((n) => (
-            <div
-              key={n}
-              className="h-24 bg-white border border-slate-200 rounded-2xl animate-pulse"
-            />
-          ))}
-        </div>
+        <CuteLoader label="Ranking the testers…" />
       </AppShell>
     );
   }
