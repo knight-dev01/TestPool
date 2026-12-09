@@ -16,6 +16,8 @@ export interface AuthUser {
   companyOwnerId?: string;
   createdByAdminId?: string;
   createdAt: string;
+  /** Set by the server from SUPER_ADMIN_EMAILS; never trusted from the client. */
+  isSuperAdmin?: boolean;
 }
 
 export type TestPriority = 'High' | 'Medium' | 'Low';

@@ -55,8 +55,69 @@ const KV_URL = process.env.KV_REST_API_URL?.trim() || '';
 const KV_TOKEN = process.env.KV_REST_API_TOKEN?.trim() || '';
 const USE_KV = Boolean(KV_URL && KV_TOKEN);
 
-const SESSION_SECRET =
-  process.env.SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+
+const SESSION_SECRET = (() => {
+  const configured = process.env.SESSION_SECRET?.trim() || '';
+  if (configured) return configured;
+  if (IS_PRODUCTION) {
+    // A random per-process secret logs everyone out on every restart and breaks
+    // sessions across multiple instances, so refuse to run without one.
+    console.error(
+      'FATAL: SESSION_SECRET must be set in production (e.g. `openssl rand -hex 32`).',
+    );
+    process.exit(1);
+  }
+  console.warn(
+    'SESSION_SECRET not set: using a random dev secret (sessions reset on restart).',
+  );
+  return crypto.randomBytes(32).toString('hex');
+})();
+
+if (IS_PRODUCTION && !USE_KV) {
+  console.warn(
+    'WARNING: KV_REST_API_URL/KV_REST_API_TOKEN not set. Data is stored in ' +
+      '.testpool-data.json on local disk, which is lost on serverless/container ' +
+      'hosts (Vercel, Cloud Run). Configure KV for production persistence.',
+  );
+}
+
+// Super admins can see and delete every company's data. Comma-separated list.
+const SUPER_ADMIN_EMAILS = new Set(
+  (process.env.SUPER_ADMIN_EMAILS ?? 'greatifet12@gmail.com')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean),
+);
+
+function isSuperAdminEmail(email: string | undefined): boolean {
+  return Boolean(email && SUPER_ADMIN_EMAILS.has(email.toLowerCase()));
+}
+
+// Minimal fixed-window rate limiter for auth endpoints (per IP, in memory).
+function rateLimit(maxRequests: number, windowMs: number) {
+  const hits = new Map<string, {count: number; resetAt: number}>();
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const now = Date.now();
+    const key = req.ip || 'unknown';
+    const entry = hits.get(key);
+    if (!entry || entry.resetAt <= now) {
+      hits.set(key, {count: 1, resetAt: now + windowMs});
+      if (hits.size > 10_000) {
+        for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
+      }
+      next();
+      return;
+    }
+    entry.count += 1;
+    if (entry.count > maxRequests) {
+      res.setHeader('Retry-After', String(Math.ceil((entry.resetAt - now) / 1000)));
+      res.status(429).json({error: 'Too many attempts. Please try again later.'});
+      return;
+    }
+    next();
+  };
+}
 
 function loadFirebaseProjectId(): string {
   try {
@@ -182,7 +243,7 @@ async function saveUserRecord(user: ServerUserRecord): Promise<void> {
 
 function sanitizeUser(user: ServerUserRecord): AuthUser {
   const {passwordHash: _ph, passwordSalt: _ps, updatedAt: _u, ...pub} = user;
-  return pub;
+  return {...pub, isSuperAdmin: isSuperAdminEmail(user.email)};
 }
 
 function hashPassword(password: string): {salt: string; hash: string} {
@@ -823,7 +884,21 @@ function recalculateAllLogs(record: ServerCampaignRecord): ServerCampaignRecord 
 
 async function createApp() {
   const app = express();
+  app.disable('x-powered-by');
+  // Behind a proxy (Vercel, Cloud Run, nginx) so req.ip is the client address.
+  app.set('trust proxy', 1);
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    next();
+  });
   app.use(express.json({limit: '6mb'}));
+  const authLimiter = rateLimit(20, 15 * 60 * 1000);
+  app.post(
+    ['/api/auth/login', '/api/auth/register', '/api/auth/google'],
+    authLimiter,
+  );
 
   // ---------- PUBLIC INVITE PREVIEW FOR AUTH GATE ----------
   app.get('/api/public/invite/:code', async (req: Request, res: Response) => {
@@ -1141,10 +1216,7 @@ async function createApp() {
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const authUser = req.authUser!;
-        if (
-          authUser.email.toLowerCase() !== 'greatifet12@gmail.com' &&
-          authUser.accountRole !== 'admin'
-        ) {
+        if (!isSuperAdminEmail(authUser.email)) {
           res.status(403).json({error: 'Super admin access required'});
           return;
         }
@@ -1164,7 +1236,7 @@ async function createApp() {
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const authUser = req.authUser!;
-        if (authUser.email.toLowerCase() !== 'greatifet12@gmail.com') {
+        if (!isSuperAdminEmail(authUser.email)) {
           res.status(403).json({error: 'Super admin access required'});
           return;
         }
@@ -2546,6 +2618,9 @@ async function createApp() {
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
+    app.use('/api', (_req: Request, res: Response) => {
+      res.status(404).json({error: 'Not found'});
+    });
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });

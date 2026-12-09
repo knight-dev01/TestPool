@@ -60,9 +60,7 @@ export function UserPage({onNavigate}: UserPageProps) {
   const [error, setError] = useState('');
 
   // Super admin state
-  const isSuperAdmin = Boolean(
-    user?.email && user.email.toLowerCase() === 'greatifet12@gmail.com',
-  );
+  const isSuperAdmin = Boolean(user?.isSuperAdmin);
   const [superAdminData, setSuperAdminData] = useState<{
     users: AuthUser[];
     campaigns: Campaign[];
@@ -82,10 +80,7 @@ export function UserPage({onNavigate}: UserPageProps) {
         if (active) setLoading(false);
       }
 
-      if (
-        user?.email &&
-        user.email.toLowerCase() === 'greatifet12@gmail.com'
-      ) {
+      if (user?.isSuperAdmin) {
         setLoadingSuperAdmin(true);
         fetchSuperAdminOverview()
           .then((data) => {
@@ -567,7 +562,7 @@ export function UserPage({onNavigate}: UserPageProps) {
         </div>
       </section>
 
-      {/* Super Admin Panel (Visible for super admin greatifet12@gmail.com) */}
+      {/* Super Admin Panel (visible to SUPER_ADMIN_EMAILS only) */}
       {isSuperAdmin && (
         <section className="mt-10 pt-8 border-t border-slate-200">
           <div className="flex items-center justify-between mb-4">
