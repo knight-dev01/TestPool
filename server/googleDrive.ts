@@ -327,6 +327,31 @@ export class DriveClient {
     return location;
   }
 
+  /** Give someone edit access to a folder TestPool created (e.g. a co-admin). */
+  async shareWith(fileId: string, email: string): Promise<void> {
+    await this.call(
+      `${DRIVE_API}/files/${encodeURIComponent(fileId)}/permissions?sendNotificationEmail=true&fields=id`,
+      {method: 'POST', body: JSON.stringify({role: 'writer', type: 'user', emailAddress: email})},
+    );
+  }
+
+  /** Remove a person's access (by email) from a folder TestPool created. */
+  async unshareWith(fileId: string, email: string): Promise<void> {
+    const data = await this.call<{permissions?: {id: string; emailAddress?: string; role?: string}[]}>(
+      `${DRIVE_API}/files/${encodeURIComponent(fileId)}/permissions?fields=permissions(id,emailAddress,role)`,
+    );
+    const target = email.toLowerCase();
+    for (const perm of data.permissions ?? []) {
+      if (perm.role !== 'owner' && perm.emailAddress?.toLowerCase() === target) {
+        const token = await this.getToken();
+        await fetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}/permissions/${perm.id}`, {
+          method: 'DELETE',
+          headers: {Authorization: `Bearer ${token}`},
+        });
+      }
+    }
+  }
+
   getFile(id: string): Promise<DriveFileMeta> {
     return this.call<DriveFileMeta>(
       `${DRIVE_API}/files/${encodeURIComponent(id)}?fields=id,name,mimeType,parents,trashed,webViewLink,appProperties`,

@@ -16,6 +16,7 @@ import {AppShell} from '../components/AppShell.tsx';
 import {BrandLogo} from '../components/BrandLogo.tsx';
 import {DeleteCampaignModal} from '../components/DeleteCampaignModal.tsx';
 import {GettingStarted} from '../components/GettingStarted.tsx';
+import {CompanyAdminsCard} from '../components/CompanyAdminsCard.tsx';
 import {CompanyDriveCard} from '../components/CompanyDriveCard.tsx';
 import {GoogleConnectControl} from '../components/GoogleSignInButton.tsx';
 import {QuickLinkModal} from '../components/QuickLinkModal.tsx';
@@ -149,7 +150,7 @@ export function LandingPage({onNavigate}: LandingPageProps) {
   }, [googleConnected]);
 
   const myOwnedCampaigns = useMemo(
-    () => campaigns.filter((c) => c.ownerId === user?.uid),
+    () => campaigns.filter((c) => c.canManage ?? c.ownerId === user?.uid),
     [campaigns, user?.uid],
   );
 
@@ -625,6 +626,10 @@ export function LandingPage({onNavigate}: LandingPageProps) {
       </section>
 
       {/* Admin Staff Accounts Section */}
+      <section className="mt-10">
+        <CompanyAdminsCard />
+      </section>
+
       <section className="mt-10">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
           <div>

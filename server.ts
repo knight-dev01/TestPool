@@ -178,6 +178,32 @@ function sanitizeUser(user: ServerUserRecord): AuthUser {
   return {...pub, isSuperAdmin: isSuperAdminEmail(user.email)};
 }
 
+/*
+ * Companies. The admin who signed up is the company's primary admin; the
+ * company ID is their uid. Co-admins are admin accounts whose companyOwnerId
+ * points at the primary. Any admin in a company can manage all its campaigns.
+ */
+function companyIdOfUser(u: {
+  uid: string;
+  accountRole: AccountRole;
+  companyOwnerId?: string;
+}): string {
+  return u.accountRole === 'admin' ? u.companyOwnerId || u.uid : u.companyOwnerId || '';
+}
+
+function campaignCompanyId(r: {companyId?: string; ownerId?: string}): string {
+  return r.companyId || r.ownerId || '';
+}
+
+function canManageCampaign(
+  r: {companyId?: string; ownerId?: string},
+  u: {uid: string; accountRole: AccountRole; companyOwnerId?: string} | null | undefined,
+): boolean {
+  if (!u) return false;
+  if (r.ownerId && r.ownerId === u.uid) return true;
+  return u.accountRole === 'admin' && companyIdOfUser(u) === campaignCompanyId(r);
+}
+
 function hashPassword(password: string): {salt: string; hash: string} {
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(password, salt, 64).toString('hex');
@@ -228,7 +254,7 @@ async function ensureDayFolder(
   record: ServerCampaignRecord,
   date: string,
 ): Promise<string> {
-  const root = evidenceFolders.root(record.ownerId || '');
+  const root = evidenceFolders.root(campaignCompanyId(record));
   const rootId = await client.ensureFolder(root.key, root.name, null);
   const camp = evidenceFolders.campaign(record);
   const campId = await client.ensureFolder(camp.key, camp.name, rootId);
@@ -561,13 +587,15 @@ async function findCampaignByCodeOrId(
 
 function sanitizeCampaign(
   record: ServerCampaignRecord,
-  viewerUid?: string,
+  viewer?: AuthUser,
 ): Campaign {
   const {adminPinHash: _h, adminPinSalt: _s, ...publicFields} = record;
-  const isOwner = Boolean(viewerUid && record.ownerId === viewerUid);
+  const viewerUid = viewer?.uid;
+  const isOwner = canManageCampaign(record, viewer);
   const limits = clampUserLimits(record.minUsers, record.maxUsers);
   return {
     ...publicFields,
+    canManage: isOwner,
     companyName: resolveCompanyName(record),
     ownerEmail: isOwner ? record.ownerEmail : undefined,
     minUsers: limits.minUsers,
@@ -697,20 +725,20 @@ function buildJoinPreview(
 ): CampaignJoinPreview {
   const limits = clampUserLimits(record.minUsers, record.maxUsers);
   const currentUserCount = getJoinedTesterCount(record);
-  const isOwner = record.ownerId === viewer.uid;
+  const isOwner = canManageCampaign(record, viewer);
   const isJoined = record.testers.some((t) => t.userId === viewer.uid);
   const isAdminBlocked = viewer.accountRole === 'admin';
   const companyConflict = Boolean(
     viewer.accountRole === 'user' &&
       viewer.companyOwnerId &&
       record.ownerId &&
-      viewer.companyOwnerId !== record.ownerId,
+      viewer.companyOwnerId !== campaignCompanyId(record),
   );
   return {
     id: record.id,
     name: record.name,
     companyName: resolveCompanyName(record),
-    companyOwnerId: record.ownerId,
+    companyOwnerId: campaignCompanyId(record),
     ownerName: record.ownerName,
     inviteCode: record.inviteCode,
     startDate: record.startDate,
@@ -1107,7 +1135,7 @@ export function createApiApp(): Express {
       if (accountRole === 'user' && inviteCode) {
         const invitedCampaign = await findCampaignByCodeOrId(inviteCode);
         if (invitedCampaign && invitedCampaign.ownerId) {
-          companyOwnerId = invitedCampaign.ownerId;
+          companyOwnerId = campaignCompanyId(invitedCampaign);
           companyName = resolveCompanyName(invitedCampaign);
         }
       }
@@ -1167,7 +1195,7 @@ export function createApiApp(): Express {
       if (user.accountRole === 'user' && inviteCode && !user.companyOwnerId) {
         const invitedCampaign = await findCampaignByCodeOrId(inviteCode);
         if (invitedCampaign && invitedCampaign.ownerId) {
-          user.companyOwnerId = invitedCampaign.ownerId;
+          user.companyOwnerId = campaignCompanyId(invitedCampaign);
           user.companyName = resolveCompanyName(invitedCampaign);
           user.updatedAt = new Date().toISOString();
           await saveUserRecord(user);
@@ -1216,7 +1244,7 @@ export function createApiApp(): Express {
         ) {
           const invitedCampaign = await findCampaignByCodeOrId(inviteCode);
           if (invitedCampaign && invitedCampaign.ownerId) {
-            existing.companyOwnerId = invitedCampaign.ownerId;
+            existing.companyOwnerId = campaignCompanyId(invitedCampaign);
             existing.companyName = resolveCompanyName(invitedCampaign);
             existing.updatedAt = nowIso;
             await saveUserRecord(existing);
@@ -1255,7 +1283,7 @@ export function createApiApp(): Express {
       if (accountRole === 'user' && inviteCode) {
         const invitedCampaign = await findCampaignByCodeOrId(inviteCode);
         if (invitedCampaign && invitedCampaign.ownerId) {
-          companyOwnerId = invitedCampaign.ownerId;
+          companyOwnerId = campaignCompanyId(invitedCampaign);
           companyName = resolveCompanyName(invitedCampaign);
         }
       }
@@ -1397,7 +1425,13 @@ export function createApiApp(): Express {
         }
         const allUsers = await listUsers();
         const staff = allUsers
-          .filter((u) => u.createdByAdminId === authUser.uid)
+          .filter(
+            (u) =>
+              u.accountRole !== 'admin' &&
+              (u.createdByAdminId === authUser.uid ||
+                (Boolean(u.createdByAdminId) &&
+                  u.companyOwnerId === companyIdOfUser(authUser))),
+          )
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
           .map(sanitizeUser);
         res.json({staff});
@@ -1462,7 +1496,7 @@ export function createApiApp(): Express {
             res.status(404).json({error: 'Selected campaign not found'});
             return;
           }
-          if (targetCampaign.ownerId !== authUser.uid) {
+          if (!canManageCampaign(targetCampaign, authUser)) {
             res.status(403).json({
               error: 'Only the campaign owner admin can add staff to it',
             });
@@ -1492,7 +1526,7 @@ export function createApiApp(): Express {
           name,
           accountRole: 'user',
           provider: 'password',
-          companyOwnerId: authUser.uid,
+          companyOwnerId: companyIdOfUser(authUser),
           companyName: boundCompanyName,
           createdByAdminId: authUser.uid,
           passwordSalt: salt,
@@ -1523,7 +1557,7 @@ export function createApiApp(): Express {
           targetCampaign.maxUsers = limits.maxUsers;
           targetCampaign.updatedAt = nowIso;
           await saveCampaignRecord(targetCampaign);
-          sanitizedCampaign = sanitizeCampaign(targetCampaign, authUser.uid);
+          sanitizedCampaign = sanitizeCampaign(targetCampaign, authUser);
         }
 
         res.status(201).json({
@@ -1563,7 +1597,7 @@ export function createApiApp(): Express {
           res.status(404).json({error: 'Campaign not found'});
           return;
         }
-        if (record.ownerId !== authUser.uid) {
+        if (!canManageCampaign(record, authUser)) {
           res.status(403).json({
             error: 'Only the campaign owner admin can add staff to this campaign',
           });
@@ -1571,7 +1605,11 @@ export function createApiApp(): Express {
         }
 
         const staffUser = await getUserByUid(staffUid);
-        if (!staffUser || staffUser.createdByAdminId !== authUser.uid) {
+        if (
+          !staffUser ||
+          (staffUser.createdByAdminId !== authUser.uid &&
+            staffUser.companyOwnerId !== companyIdOfUser(authUser))
+        ) {
           res
             .status(404)
             .json({error: 'Staff account not found under your admin profile'});
@@ -1584,14 +1622,14 @@ export function createApiApp(): Express {
           return;
         }
         if (!staffUser.companyOwnerId) {
-          staffUser.companyOwnerId = authUser.uid;
+          staffUser.companyOwnerId = companyIdOfUser(authUser);
           staffUser.companyName = resolveCompanyName(record);
           await saveUserRecord(staffUser);
         }
 
         const existing = record.testers.find((t) => t.userId === staffUser.uid);
         if (existing) {
-          res.json({campaign: sanitizeCampaign(record, authUser.uid)});
+          res.json({campaign: sanitizeCampaign(record, authUser)});
           return;
         }
 
@@ -1621,7 +1659,7 @@ export function createApiApp(): Express {
         record.updatedAt = nowIso;
         await saveCampaignRecord(record);
 
-        res.json({campaign: sanitizeCampaign(record, authUser.uid)});
+        res.json({campaign: sanitizeCampaign(record, authUser)});
       } catch (err) {
         console.error('POST /api/campaign/:id/add-staff error:', err);
         res.status(500).json({error: 'Failed to enroll staff in campaign'});
@@ -1642,16 +1680,16 @@ export function createApiApp(): Express {
         const records = await listCampaignRecords();
         const visible = records.filter((r) => {
           if (authUser.accountRole === 'admin') {
-            return r.ownerId === uid;
+            return canManageCampaign(r, authUser);
           }
           const isTester = r.testers.some((t) => t.userId === uid);
           if (!isTester) return false;
-          if (authUser.companyOwnerId && r.ownerId) {
-            return r.ownerId === authUser.companyOwnerId;
+          if (authUser.companyOwnerId && campaignCompanyId(r)) {
+            return campaignCompanyId(r) === authUser.companyOwnerId;
           }
           return true;
         });
-        res.json({campaigns: visible.map((r) => sanitizeCampaign(r, uid))});
+        res.json({campaigns: visible.map((r) => sanitizeCampaign(r, authUser))});
       } catch (err) {
         console.error('GET /api/campaigns error:', err);
         res.status(500).json({error: 'Failed to load campaigns'});
@@ -1720,7 +1758,7 @@ export function createApiApp(): Express {
 
         // Strict sticky company isolation: participants can only join campaigns inside their bound company
         const freshUser = await getUserByUid(authUser.uid);
-        const targetCompanyOwnerId = record.ownerId || '';
+        const targetCompanyOwnerId = campaignCompanyId(record);
         const targetCompanyName = resolveCompanyName(record);
         if (
           freshUser?.companyOwnerId &&
@@ -1784,7 +1822,7 @@ export function createApiApp(): Express {
         record.updatedAt = new Date().toISOString();
         await saveCampaignRecord(record);
         res.json({
-          campaign: sanitizeCampaign(record, authUser.uid),
+          campaign: sanitizeCampaign(record, authUser),
           tester: activeTester,
         });
       } catch (err) {
@@ -1812,7 +1850,7 @@ export function createApiApp(): Express {
           return;
         }
         const isMember =
-          record.ownerId === uid ||
+          canManageCampaign(record, req.authUser!) ||
           record.testers.some((t) => t.userId === uid);
         if (!isMember) {
           res.status(403).json({
@@ -1821,7 +1859,7 @@ export function createApiApp(): Express {
           });
           return;
         }
-        res.json({campaign: sanitizeCampaign(record, uid)});
+        res.json({campaign: sanitizeCampaign(record, req.authUser!)});
       } catch (err) {
         console.error('GET /api/campaign/:id error:', err);
         res.status(500).json({error: 'Failed to load campaign'});
@@ -1846,7 +1884,7 @@ export function createApiApp(): Express {
         const body = (req.body || {}) as Partial<Campaign>;
 
         if (existing) {
-          if (existing.ownerId !== authUser.uid) {
+          if (!canManageCampaign(existing, authUser)) {
             res.status(403).json({
               error: 'Only the campaign owner admin can modify settings',
             });
@@ -2105,7 +2143,7 @@ export function createApiApp(): Express {
           });
 
           await saveCampaignRecord(updated);
-          res.json({campaign: sanitizeCampaign(updated, authUser.uid)});
+          res.json({campaign: sanitizeCampaign(updated, authUser)});
           return;
         }
 
@@ -2169,6 +2207,7 @@ export function createApiApp(): Express {
           name,
           companyName,
           ownerId: authUser.uid,
+          companyId: companyIdOfUser(authUser),
           ownerEmail: authUser.email,
           ownerName,
           minUsers: limits.minUsers,
@@ -2235,7 +2274,7 @@ export function createApiApp(): Express {
 
         await saveCampaignRecord(created);
         res.status(201).json({
-          campaign: sanitizeCampaign(created, authUser.uid),
+          campaign: sanitizeCampaign(created, authUser),
         });
       } catch (err) {
         console.error('POST /api/campaign/:id error:', err);
@@ -2261,7 +2300,7 @@ export function createApiApp(): Express {
           res.status(404).json({error: 'Campaign not found'});
           return;
         }
-        if (existing.ownerId !== authUser.uid) {
+        if (!canManageCampaign(existing, authUser)) {
           res
             .status(403)
             .json({error: 'Only the campaign owner admin can delete it'});
@@ -2289,7 +2328,7 @@ export function createApiApp(): Express {
           res.status(404).json({error: 'Campaign not found'});
           return;
         }
-        if (record.ownerId !== authUser.uid) {
+        if (!canManageCampaign(record, authUser)) {
           res
             .status(403)
             .json({error: 'Only the campaign owner admin can perform this'});
@@ -2396,7 +2435,7 @@ export function createApiApp(): Express {
 
         const updated = recalculateAllLogs(record);
         await saveCampaignRecord(updated);
-        res.json({campaign: sanitizeCampaign(updated, authUser.uid)});
+        res.json({campaign: sanitizeCampaign(updated, authUser)});
       } catch (err) {
         console.error('POST /api/campaign/:id/admin-action error:', err);
         res.status(500).json({error: 'Failed to run admin action'});
@@ -2418,7 +2457,7 @@ export function createApiApp(): Express {
           return;
         }
         if (
-          source.ownerId !== authUser.uid ||
+          !canManageCampaign(source, authUser) ||
           authUser.accountRole !== 'admin'
         ) {
           res
@@ -2447,6 +2486,7 @@ export function createApiApp(): Express {
           id: newId,
           name: newName,
           ownerId: authUser.uid,
+          companyId: companyIdOfUser(authUser),
           ownerEmail: authUser.email,
           ownerName: (body.ownerName || source.ownerName).trim().slice(0, 60),
           minUsers: limits.minUsers,
@@ -2478,7 +2518,7 @@ export function createApiApp(): Express {
         await saveCampaignRecord(cloned);
         res
           .status(201)
-          .json({campaign: sanitizeCampaign(cloned, authUser.uid)});
+          .json({campaign: sanitizeCampaign(cloned, authUser)});
       } catch (err) {
         console.error('POST /api/campaign/:id/clone error:', err);
         res.status(500).json({error: 'Failed to clone campaign'});
@@ -2521,7 +2561,7 @@ export function createApiApp(): Express {
         if (
           authUser.companyOwnerId &&
           record.ownerId &&
-          authUser.companyOwnerId !== record.ownerId
+          authUser.companyOwnerId !== campaignCompanyId(record)
         ) {
           res.status(403).json({
             error: `You can only participate within your company (${authUser.companyName || 'assigned team'}).`,
@@ -2575,7 +2615,7 @@ export function createApiApp(): Express {
             res.status(409).json({error: 'This evidence is already attached to a log'});
             return;
           }
-          companyDrive = await companyDriveFor(record.ownerId || '');
+          companyDrive = await companyDriveFor(campaignCompanyId(record));
           if (!companyDrive) {
             res.status(400).json({
               error: 'Company Drive is not connected. Paste a Drive link instead.',
@@ -2769,12 +2809,144 @@ export function createApiApp(): Express {
         }
 
         res.status(201).json({
-          campaign: sanitizeCampaign(updated, authUser.uid),
+          campaign: sanitizeCampaign(updated, authUser),
           log: newLog,
         });
       } catch (err) {
         console.error('POST /api/log error:', err);
         res.status(500).json({error: 'Failed to save log'});
+      }
+    },
+  );
+
+  // ------------------------------------------------------------ co-admins -
+
+  // Admins in my company (primary first).
+  app.get(
+    '/api/admin/admins',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const authUser = req.authUser!;
+      if (authUser.accountRole !== 'admin') {
+        res.status(403).json({error: 'Admins only'});
+        return;
+      }
+      const companyId = companyIdOfUser(authUser);
+      const admins = (await listUsers())
+        .filter((u) => u.accountRole === 'admin' && companyIdOfUser(u) === companyId)
+        .map((u) => ({...sanitizeUser(u), isPrimary: u.uid === companyId}))
+        .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || a.createdAt.localeCompare(b.createdAt));
+      res.json({admins, canEdit: authUser.uid === companyId});
+    },
+  );
+
+  // Primary admin adds a co-admin. They can manage every company campaign.
+  app.post(
+    '/api/admin/admins',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const authUser = req.authUser!;
+        const companyId = companyIdOfUser(authUser);
+        if (authUser.accountRole !== 'admin' || authUser.uid !== companyId) {
+          res.status(403).json({error: 'Only the main admin can add admins'});
+          return;
+        }
+        const body = (req.body || {}) as {name?: string; email?: string; password?: string};
+        const name = String(body.name || '').trim().slice(0, 60);
+        const email = String(body.email || '').trim().toLowerCase();
+        const password = String(body.password || '');
+        if (!name) {
+          res.status(400).json({error: 'Name is required'});
+          return;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          res.status(400).json({error: 'Valid email is required'});
+          return;
+        }
+        if (password.length < 8) {
+          res.status(400).json({error: 'Password must be at least 8 characters'});
+          return;
+        }
+        if (await getUserByEmail(email)) {
+          res.status(409).json({error: 'An account with this email already exists.'});
+          return;
+        }
+        const {salt, hash} = hashPassword(password);
+        const nowIso = new Date().toISOString();
+        const admin: ServerUserRecord = {
+          uid: generateId('usr'),
+          email,
+          name,
+          accountRole: 'admin',
+          provider: 'password',
+          companyName: authUser.companyName || authUser.name,
+          companyOwnerId: companyId,
+          createdByAdminId: authUser.uid,
+          passwordSalt: salt,
+          passwordHash: hash,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        await saveUserRecord(admin);
+
+        // Give them the company evidence folder automatically.
+        let driveShared = false;
+        const primary = await getUserByUid(companyId);
+        const rootFolderId = primary?.companyDrive?.rootFolderId;
+        const drive = rootFolderId ? await companyDriveFor(companyId) : null;
+        if (drive && rootFolderId) {
+          driveShared = await drive.client
+            .shareWith(rootFolderId, email)
+            .then(() => true)
+            .catch((err: unknown) => {
+              console.error('Sharing TestPool folder failed:', err);
+              return false;
+            });
+        }
+        res.status(201).json({admin: sanitizeUser(admin), driveShared});
+      } catch (err) {
+        console.error('POST /api/admin/admins error:', err);
+        res.status(500).json({error: 'Failed to add admin'});
+      }
+    },
+  );
+
+  // Primary admin removes a co-admin. Their campaigns stay with the company.
+  app.delete(
+    '/api/admin/admins/:uid',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const authUser = req.authUser!;
+        const companyId = companyIdOfUser(authUser);
+        if (authUser.accountRole !== 'admin' || authUser.uid !== companyId) {
+          res.status(403).json({error: 'Only the main admin can remove admins'});
+          return;
+        }
+        const target = await getUserByUid(String(req.params.uid || ''));
+        if (
+          !target ||
+          target.uid === companyId ||
+          target.accountRole !== 'admin' ||
+          target.companyOwnerId !== companyId
+        ) {
+          res.status(404).json({error: 'Admin not found'});
+          return;
+        }
+        const primary = await getUserByUid(companyId);
+        const rootFolderId = primary?.companyDrive?.rootFolderId;
+        const drive = rootFolderId ? await companyDriveFor(companyId) : null;
+        if (drive && rootFolderId) {
+          await drive.client
+            .unshareWith(rootFolderId, target.email)
+            .catch((err: unknown) => console.error('Unsharing folder failed:', err));
+        }
+        await (await storage()).deleteUser(target.uid);
+        res.json({success: true});
+      } catch (err) {
+        console.error('DELETE /api/admin/admins error:', err);
+        res.status(500).json({error: 'Failed to remove admin'});
       }
     },
   );
@@ -2791,7 +2963,7 @@ export function createApiApp(): Express {
         res.status(403).json({error: 'Admins only'});
         return;
       }
-      const user = await getUserByUid(authUser.uid);
+      const user = await getUserByUid(companyIdOfUser(authUser));
       const conn = user?.companyDrive;
       res.json({
         configured: Boolean(getOAuthConfig()),
@@ -2822,7 +2994,7 @@ export function createApiApp(): Express {
       }
       const state = signPayload(
         {
-          uid: authUser.uid,
+          uid: companyIdOfUser(authUser),
           returnTo: safeReturnPath((req.body as {returnTo?: string})?.returnTo),
           n: crypto.randomBytes(8).toString('hex'),
           exp: Date.now() + 10 * 60 * 1000,
@@ -2888,6 +3060,16 @@ export function createApiApp(): Express {
       };
       user.updatedAt = new Date().toISOString();
       await saveUserRecord(user);
+      if (rootFolderId) {
+        const coAdmins = (await listUsers()).filter(
+          (u) => u.accountRole === 'admin' && u.uid !== user.uid && u.companyOwnerId === user.uid,
+        );
+        for (const a of coAdmins) {
+          await client.shareWith(rootFolderId, a.email).catch((err: unknown) =>
+            console.error('Sharing TestPool folder failed:', err),
+          );
+        }
+      }
       back('connected');
     } catch (err) {
       console.error('GET /api/drive/callback error:', err);
@@ -2901,9 +3083,13 @@ export function createApiApp(): Express {
     requireAuth,
     async (req: AuthenticatedRequest, res: Response) => {
       const authUser = req.authUser!;
-      const user = await getUserByUid(authUser.uid);
-      if (!user || user.accountRole !== 'admin') {
+      if (authUser.accountRole !== 'admin') {
         res.status(403).json({error: 'Admins only'});
+        return;
+      }
+      const user = await getUserByUid(companyIdOfUser(authUser));
+      if (!user) {
+        res.status(404).json({error: 'Company not found'});
         return;
       }
       if (user.companyDrive) {
@@ -2931,12 +3117,15 @@ export function createApiApp(): Express {
       const uid = req.authUser!.uid;
       if (
         !record ||
-        (record.ownerId !== uid && !record.testers.some((t) => t.userId === uid))
+        (!canManageCampaign(record, req.authUser!) &&
+          !record.testers.some((t) => t.userId === uid))
       ) {
         res.status(404).json({error: 'Campaign not found'});
         return;
       }
-      const owner = getOAuthConfig() ? await getUserByUid(record.ownerId || '') : null;
+      const owner = getOAuthConfig()
+        ? await getUserByUid(campaignCompanyId(record))
+        : null;
       res.json({mode: owner?.companyDrive ? 'company' : 'link'});
     },
   );
@@ -2984,7 +3173,7 @@ export function createApiApp(): Express {
           ? String(body.date)
           : today;
 
-        const drive = await companyDriveFor(record.ownerId || '');
+        const drive = await companyDriveFor(campaignCompanyId(record));
         if (!drive) {
           res.status(409).json({error: 'Company Drive is not connected'});
           return;

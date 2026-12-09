@@ -100,7 +100,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
   );
 
   // Keep the admin's live view fresh without a manual reload.
-  const ownsCampaign = Boolean(campaign && user && campaign.ownerId === user.uid);
+  const ownsCampaign = Boolean(campaign && user && (campaign.canManage ?? campaign.ownerId === user.uid));
   useEffect(() => {
     if (!ownsCampaign) return;
     const t = window.setInterval(() => {
@@ -114,7 +114,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
     return () => window.clearInterval(t);
   }, [ownsCampaign, campaignId]);
 
-  const isAdmin = Boolean(campaign && user && campaign.ownerId === user.uid);
+  const isAdmin = Boolean(campaign && user && (campaign.canManage ?? campaign.ownerId === user.uid));
 
   const myStanding = useMemo(() => {
     if (!summary || !user) return undefined;

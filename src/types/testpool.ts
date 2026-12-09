@@ -174,6 +174,10 @@ export const MIN_CAMPAIGN_USERS = 5;
 export const MAX_CAMPAIGN_USERS = 15;
 
 export interface Campaign {
+  /** Company (primary admin uid). Older campaigns fall back to ownerId. */
+  companyId?: string;
+  /** Set by the server: can the current viewer manage this campaign? */
+  canManage?: boolean;
   id: string;
   name: string;
   companyName?: string;

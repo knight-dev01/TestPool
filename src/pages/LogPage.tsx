@@ -350,7 +350,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     );
   }
 
-  const isAdmin = Boolean(campaign && user && campaign.ownerId === user.uid);
+  const isAdmin = Boolean(campaign && user && (campaign.canManage ?? campaign.ownerId === user.uid));
 
   if (user?.accountRole === 'admin' || isAdmin) {
     return (

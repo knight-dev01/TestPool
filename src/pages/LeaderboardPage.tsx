@@ -72,7 +72,7 @@ export function LeaderboardPage({
     return summary.standings[myStanding.rank - 2];
   }, [summary, myStanding]);
 
-  const isAdmin = Boolean(campaign && user && campaign.ownerId === user.uid);
+  const isAdmin = Boolean(campaign && user && (campaign.canManage ?? campaign.ownerId === user.uid));
   const sharingModeLabel =
     campaign?.sharingMode === 'manual_percent'
       ? 'Manual % Split'

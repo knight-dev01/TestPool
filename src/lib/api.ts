@@ -435,3 +435,35 @@ export async function uploadEvidenceApi(
   onProgress?.(100);
   return {fileId: ((await proxied.json()) as {id: string}).id};
 }
+
+// -------------------------------------------------------------- co-admins ---
+
+export type CompanyAdmin = AuthUser & {isPrimary: boolean};
+
+export async function fetchCompanyAdminsApi(): Promise<{admins: CompanyAdmin[]; canEdit: boolean}> {
+  const res = await fetch('/api/admin/admins', {headers: await authHeaders()});
+  if (!res.ok) throw new Error(await parseError(res, 'Could not load admins'));
+  return (await res.json()) as {admins: CompanyAdmin[]; canEdit: boolean};
+}
+
+export async function addCompanyAdminApi(payload: {
+  name: string;
+  email: string;
+  password: string;
+}): Promise<{admin: AuthUser; driveShared: boolean}> {
+  const res = await fetch('/api/admin/admins', {
+    method: 'POST',
+    headers: await authHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Could not add admin'));
+  return (await res.json()) as {admin: AuthUser; driveShared: boolean};
+}
+
+export async function removeCompanyAdminApi(uid: string): Promise<void> {
+  const res = await fetch(`/api/admin/admins/${encodeURIComponent(uid)}`, {
+    method: 'DELETE',
+    headers: await authHeaders(),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Could not remove admin'));
+}

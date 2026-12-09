@@ -379,7 +379,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     }
   }
 
-  const isOwner = Boolean(campaign && user && campaign.ownerId === user.uid);
+  const isOwner = Boolean(campaign && user && (campaign.canManage ?? campaign.ownerId === user.uid));
 
   if (loading) {
     return (

@@ -45,7 +45,7 @@ export function RulesPage({campaignId, onNavigate}: RulesPageProps) {
   }, [campaignId]);
 
   const userRole =
-    campaign && user && campaign.ownerId === user.uid ? 'admin' : 'tester';
+    campaign && user && (campaign.canManage ?? campaign.ownerId === user.uid) ? 'admin' : 'tester';
 
   if (loading) {
     return (

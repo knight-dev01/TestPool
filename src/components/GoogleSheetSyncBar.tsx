@@ -24,7 +24,7 @@ export function GoogleSheetSyncBar({
 }: GoogleSheetSyncBarProps) {
   const {user} = useAuth();
   const isCompanyAdmin = Boolean(
-    user && user.accountRole === 'admin' && campaign.ownerId === user.uid,
+    user && user.accountRole === 'admin' && (campaign.canManage ?? campaign.ownerId === user.uid),
   );
   const [connected, setConnected] = useState(() =>
     Boolean(getGoogleAccessToken()),
