@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.5.0';
+export const PLATFORM_VERSION = 'v1.6.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.6.0',
+    title: 'Shared Daily Pot & Payout Charts',
+    highlights: [
+      'The daily allowance is now a daily pot shared by whoever logs that day: fewer people logging means a bigger slice, and a day nobody logs goes to the bonus pot.',
+      'Payouts can be viewed as a list, a pie of each share of the pool, ranked bars (allowance + bonus), or a logs-per-day chart. Your choice is remembered.',
+    ],
+  },
   {
     version: 'v1.5.0',
     title: 'Fair Payouts, Company Drive & a Friendlier Look',

@@ -1,4 +1,5 @@
 import {Avatar} from '../components/Avatar.tsx';
+import {DailyActivity, PayoutBars, PayoutPie, PayoutViewSwitch, usePayoutView} from '../components/PayoutViews.tsx';
 import {TeamPoolArt} from '../components/Illustrations.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
 import {Crown, ExternalLink, RefreshCw} from 'lucide-react';
@@ -65,6 +66,7 @@ export function LeaderboardPage({
     [campaign],
   );
 
+  const [view, setView] = usePayoutView();
   const myStanding = useMemo(() => {
     if (!summary || !user) return undefined;
     return summary.standings.find((s) => s.tester.userId === user.uid);
@@ -247,8 +249,17 @@ export function LeaderboardPage({
         </div>
       )}
 
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h2 className="font-display text-lg font-bold text-slate-900">Standings</h2>
+        <PayoutViewSwitch view={view} onChange={setView} />
+      </div>
+
+      {view === 'pie' && <PayoutPie campaign={campaign} summary={summary} myId={myStanding?.tester.id} />}
+      {view === 'bars' && <PayoutBars campaign={campaign} summary={summary} myId={myStanding?.tester.id} />}
+      {view === 'daily' && <DailyActivity campaign={campaign} />}
+
       {/* Ranked Cards */}
-      <div className="space-y-3">
+      <div className={`space-y-3 ${view === 'list' ? '' : 'hidden'}`}>
         {summary.standings.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-3xl p-8 flex flex-col items-center text-center gap-3 text-sm text-slate-500">
             <TeamPoolArt className="w-48 h-auto" />
