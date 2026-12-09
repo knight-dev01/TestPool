@@ -3659,7 +3659,7 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path2.resolve(process.cwd(), "dist");
-    app.use(express.static(distDir));
+    app.use(express.static(distDir, { extensions: ["html"] }));
     app.get("*", (_req, res) => {
       res.sendFile(path2.join(distDir, "index.html"));
     });

@@ -3457,7 +3457,8 @@ async function startServer(): Promise<void> {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    // extensions: /privacy serves privacy.html (Vercel does this via cleanUrls)
+    app.use(express.static(distDir, {extensions: ['html']}));
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });

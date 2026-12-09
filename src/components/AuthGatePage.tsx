@@ -474,7 +474,16 @@ function HowItWorksPanel() {
         ))}
       </ol>
       <div className="mt-8 pt-4 border-t border-slate-200 flex items-center justify-between gap-3 text-xs text-slate-500">
-        <span>Private to your team. No public marketplace.</span>
+        <span>
+          Private to your team ·{' '}
+          <a href="/privacy" className="underline hover:text-slate-800">
+            Privacy
+          </a>{' '}
+          ·{' '}
+          <a href="/terms" className="underline hover:text-slate-800">
+            Terms
+          </a>
+        </span>
         <span className="font-mono-num font-semibold text-slate-600">
           {PLATFORM_VERSION}
         </span>
