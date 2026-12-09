@@ -8,6 +8,14 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#111827" />
+    <script>
+      // Apply dark mode before first paint (no white flash). Mirrors lib/theme.ts.
+      try {
+        var a = localStorage.getItem('testpool:appearance');
+        if (a === 'dark' || (a !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches))
+          document.documentElement.classList.add('dark');
+      } catch (e) {}
+    </script>
     <meta name="description" content="QA scorekeeping for small teams. Log tests, earn points, split the pool fairly." />
 
     <!-- Social previews (WhatsApp, X, LinkedIn, Slack). Image URL must be absolute. -->

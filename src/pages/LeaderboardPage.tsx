@@ -230,7 +230,7 @@ export function LeaderboardPage({
       )}
 
       {myStanding && (
-        <div className="bg-slate-900 text-white rounded-2xl p-4 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="tp-vivid bg-slate-900 text-white rounded-2xl p-4 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <p className="text-sm font-medium flex items-center gap-2">
             {myStanding.rank === 1 && (
               <Crown className="w-4 h-4 text-amber-400 shrink-0" />

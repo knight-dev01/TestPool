@@ -106,7 +106,7 @@ export function PayoutPie({campaign, summary, myId}: {campaign: Campaign; summar
     if (restTotal > 0) out.push({id: 'rest', label: `Everyone else (${rest.length})`, value: restTotal, color: OTHER});
     const used = out.reduce((a, s) => a + s.value, 0);
     const left = Math.max(0, campaign.totalPool - used);
-    if (left > 0) out.push({id: 'left', label: summary.effectiveLocked ? 'Not paid out' : 'Still to be won', value: left, color: '#e2e8f0'});
+    if (left > 0) out.push({id: 'left', label: summary.effectiveLocked ? 'Not paid out' : 'Still to be won', value: left, color: 'var(--color-slate-200)'});
     return out;
   }, [summary, campaign]);
 
@@ -145,7 +145,7 @@ export function PayoutPie({campaign, summary, myId}: {campaign: Campaign; summar
                 key={a.id}
                 d={path(a.a0, a.a1)}
                 fill={a.color}
-                stroke="#fff"
+                stroke="var(--color-white)"
                 strokeWidth={2}
                 opacity={hover && hover !== a.id ? 0.45 : 1}
                 onMouseEnter={() => setHover(a.id)}

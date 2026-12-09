@@ -26,7 +26,7 @@ export function EarningsHero({
         ? 'Logged today. Keep going for more.'
         : 'Log a test today to keep your streak';
   return (
-    <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 text-white p-5 sm:p-6 pb-7 shadow-lg mb-6">
+    <section className="tp-vivid relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 text-white p-5 sm:p-6 pb-7 shadow-lg mb-6">
       <WaveEdge />
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>

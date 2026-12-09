@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
-import {Palette} from 'lucide-react';
-import {THEMES, setThemeChoice, useTheme} from '../lib/theme.ts';
+import {Monitor, Moon, Palette, Sun} from 'lucide-react';
+import {THEMES, setAppearance, setThemeChoice, useAppearance, useTheme, type Appearance} from '../lib/theme.ts';
 
 /** Light snowfall for festive themes. Off for reduced-motion users. */
 function Snow() {
@@ -79,7 +79,13 @@ export function ThemeEffects() {
 /** Small header control to pick a theme. */
 export function ThemeSwitcher() {
   const {choice, theme} = useTheme();
+  const {appearance, dark} = useAppearance();
   const [open, setOpen] = useState(false);
+  const modes: {id: Appearance; label: string; Icon: typeof Sun}[] = [
+    {id: 'light', label: 'Light', Icon: Sun},
+    {id: 'dark', label: 'Dark', Icon: Moon},
+    {id: 'system', label: 'Auto', Icon: Monitor},
+  ];
   const options = [{id: 'auto', label: 'Auto (seasonal)', emoji: '✨'}, ...THEMES];
   return (
     <div className="relative">
@@ -89,9 +95,9 @@ export function ThemeSwitcher() {
         aria-label="Theme"
         aria-expanded={open}
         className="w-9 h-9 rounded-full border border-slate-200 bg-white hover:bg-slate-50 inline-flex items-center justify-center cursor-pointer text-base"
-        title={`Theme: ${theme.label}`}
+        title={`Theme: ${theme.label}${dark ? ', dark' : ''}`}
       >
-        {theme.id === 'classic' ? <Palette className="w-4 h-4 text-slate-700" /> : theme.emoji}
+        {theme.id !== 'classic' ? theme.emoji : dark ? <Moon className="w-4 h-4 text-slate-700" /> : <Palette className="w-4 h-4 text-slate-700" />}
       </button>
       {open && (
         <>
@@ -101,7 +107,27 @@ export function ThemeSwitcher() {
             className="fixed inset-0 z-40 cursor-default"
             onClick={() => setOpen(false)}
           />
-          <ul className="absolute right-0 mt-2 z-50 w-48 bg-white border border-slate-200 rounded-xl shadow-lg p-1">
+          <div className="absolute right-0 mt-2 z-50 w-56 bg-white border border-slate-200 rounded-xl shadow-lg p-1.5">
+          <div className="px-2 pt-1 pb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">Appearance</div>
+          <div role="radiogroup" aria-label="Appearance" className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 mb-2">
+            {modes.map(({id, label, Icon}) => (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={appearance === id}
+                onClick={() => setAppearance(id)}
+                className={`min-h-[36px] rounded-md text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${
+                  appearance === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="px-2 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">Theme</div>
+          <ul>
             {options.map((o) => (
               <li key={o.id}>
                 <button
@@ -120,6 +146,7 @@ export function ThemeSwitcher() {
               </li>
             ))}
           </ul>
+          </div>
         </>
       )}
     </div>

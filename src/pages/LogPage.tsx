@@ -1450,7 +1450,7 @@ function RewardHero({
         ? `${log.severity} bug`
         : 'Bug';
   return (
-    <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 text-white p-6 sm:p-8 shadow-lg">
+    <div className="tp-vivid relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 text-white p-6 sm:p-8 shadow-lg">
       <WaveEdge />
       <CelebrateArt className="w-28 sm:w-32 h-auto mx-auto -mt-2 mb-1 spring-enter" />
       <div className="text-xs font-semibold uppercase tracking-wider text-emerald-100">

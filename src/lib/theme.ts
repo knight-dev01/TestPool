@@ -86,3 +86,70 @@ export function useTheme(): {choice: ThemeChoice; theme: ThemeDef} {
   }, []);
   return {choice, theme: resolveTheme(choice)};
 }
+
+/* ---------- Appearance: light / dark / system (separate from the seasonal theme) ---------- */
+
+export type Appearance = 'light' | 'dark' | 'system';
+const APPEARANCE_KEY = 'testpool:appearance';
+const APPEARANCE_EVENT = 'testpool:appearance-change';
+
+export function getAppearance(): Appearance {
+  try {
+    const v = localStorage.getItem(APPEARANCE_KEY);
+    return v === 'light' || v === 'dark' ? v : 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+function systemPrefersDark(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+export function applyAppearance(a: Appearance = getAppearance()): boolean {
+  const dark = a === 'dark' || (a === 'system' && systemPrefersDark());
+  document.documentElement.classList.toggle('dark', dark);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', dark ? '#0b1020' : '#111827');
+  return dark;
+}
+
+export function setAppearance(a: Appearance): void {
+  try {
+    localStorage.setItem(APPEARANCE_KEY, a);
+  } catch {
+    // ignore
+  }
+  applyAppearance(a);
+  window.dispatchEvent(new Event(APPEARANCE_EVENT));
+}
+
+/** Call once at startup: follows the device setting while on "system". */
+export function watchSystemAppearance(): void {
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  const onChange = () => {
+    if (getAppearance() === 'system') applyAppearance('system');
+  };
+  mq.addEventListener('change', onChange);
+}
+
+export function useAppearance(): {appearance: Appearance; dark: boolean} {
+  const [appearance, setA] = useState<Appearance>(getAppearance);
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
+  useEffect(() => {
+    const sync = () => {
+      setA(getAppearance());
+      setDark(document.documentElement.classList.contains('dark'));
+    };
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    window.addEventListener(APPEARANCE_EVENT, sync);
+    window.addEventListener('storage', sync);
+    mq.addEventListener('change', sync);
+    return () => {
+      window.removeEventListener(APPEARANCE_EVENT, sync);
+      window.removeEventListener('storage', sync);
+      mq.removeEventListener('change', sync);
+    };
+  }, []);
+  return {appearance, dark};
+}
