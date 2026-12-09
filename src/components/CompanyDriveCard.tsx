@@ -14,6 +14,21 @@ const RESULT_TEXT: Record<string, {ok: boolean; text: string}> = {
   error: {ok: false, text: 'Could not connect. Try again.'},
 };
 
+// What to fix for the common failure codes.
+const REASON_HINT: Record<string, string> = {
+  google_invalid_client:
+    'The Google client ID or secret in Vercel is wrong (they must be from the same OAuth client).',
+  google_unauthorized_client: 'The OAuth client must be of type "Web application".',
+  google_redirect_uri_mismatch:
+    'Add https://testpool-xi.vercel.app/api/drive/callback to the OAuth client redirect URIs.',
+  google_invalid_grant: 'The sign-in expired. Try again straight away.',
+  state_invalid_or_expired: 'The connect link expired. Try again.',
+  oauth_not_configured: 'Add GOOGLE_OAUTH_CLIENT_ID and _SECRET in Vercel, then redeploy.',
+  drive_box_unticked: 'Tick the Google Drive box on the Google screen.',
+  access_denied: 'Google blocked or you cancelled. Add the account as a test user or publish the app.',
+  save_failed: 'Connected to Google but saving failed. Try again.',
+};
+
 /**
  * Admin: connect the company Google Drive that receives testers' evidence.
  * Testers never get access to it; TestPool files each upload into
@@ -33,8 +48,15 @@ export function CompanyDriveCard({
     const params = new URLSearchParams(window.location.search);
     const result = params.get('drive');
     if (result) {
-      setNotice(RESULT_TEXT[result] ?? RESULT_TEXT.error);
+      const reason = params.get('reason') || '';
+      const base = RESULT_TEXT[result] ?? RESULT_TEXT.error;
+      const hint = REASON_HINT[reason];
+      setNotice({
+        ok: base.ok,
+        text: base.ok ? base.text : `${base.text}${hint ? ` ${hint}` : ''}${reason ? ` (${reason})` : ''}`,
+      });
       params.delete('drive');
+      params.delete('reason');
       const qs = params.toString();
       window.history.replaceState(
         null,

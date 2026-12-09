@@ -3047,23 +3047,35 @@ export function createApiApp(): Express {
       String(req.query.state || ''),
       SESSION_SECRET,
     );
-    const back = (result: string) => {
+    // Result codes are shown to the admin so failures can be diagnosed
+    // without server logs. Only short, non-secret codes are passed.
+    const back = (result: string, reason = '') => {
       const target = state ? safeReturnPath(state.returnTo) : '/';
       const sep = target.includes('?') ? '&' : '?';
-      res.redirect(302, `${target}${sep}drive=${result}`);
+      const why = reason
+        ? `&reason=${encodeURIComponent(reason.replace(/[^a-z0-9_]/gi, '').slice(0, 40))}`
+        : '';
+      if (result !== 'connected') {
+        console.error(`Company Drive connect failed: ${result} ${reason}`);
+      }
+      res.redirect(302, `${target}${sep}drive=${result}${why}`);
     };
     const cfg = getOAuthConfig();
-    if (!state || !cfg) return back('error');
-    if (req.query.error || !req.query.code) return back('cancelled');
+    if (!state) return back('error', 'state_invalid_or_expired');
+    if (!cfg) return back('error', 'oauth_not_configured');
+    if (req.query.error || !req.query.code) {
+      return back('cancelled', String(req.query.error || 'no_code'));
+    }
     try {
       const user = await getUserByUid(state.uid);
-      if (!user || user.accountRole !== 'admin') return back('error');
+      if (!user) return back('error', 'company_admin_not_found');
+      if (user.accountRole !== 'admin') return back('error', 'not_admin');
       const tokens = await exchangeCode(
         cfg,
         String(req.query.code),
         `${publicOrigin(req)}/api/drive/callback`,
       );
-      if (!tokens.scope.includes('drive.file')) return back('missing_access');
+      if (!tokens.scope.includes('drive.file')) return back('missing_access', 'drive_box_unticked');
 
       // Replace any previous connection.
       if (user.companyDrive) {
@@ -3107,7 +3119,8 @@ export function createApiApp(): Express {
       back('connected');
     } catch (err) {
       console.error('GET /api/drive/callback error:', err);
-      back('error');
+      const code = (err as {code?: string})?.code;
+      back('error', code ? `google_${code}` : 'save_failed');
     }
   });
 

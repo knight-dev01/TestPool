@@ -460,7 +460,11 @@ async function exchangeCode(cfg, code, redirectUri) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.refresh_token || !data.access_token) {
-    throw new Error(`Google sign-in failed (${String(data.error || res.status)})`);
+    const err = new Error(
+      `Google token exchange failed: ${String(data.error || res.status)} ${String(data.error_description || "")}`
+    );
+    err.code = String(data.error || `http_${res.status}`);
+    throw err;
   }
   let email = "";
   try {
@@ -3312,23 +3316,31 @@ function createApiApp() {
       String(req.query.state || ""),
       SESSION_SECRET
     );
-    const back = (result) => {
+    const back = (result, reason = "") => {
       const target = state ? safeReturnPath(state.returnTo) : "/";
       const sep = target.includes("?") ? "&" : "?";
-      res.redirect(302, `${target}${sep}drive=${result}`);
+      const why = reason ? `&reason=${encodeURIComponent(reason.replace(/[^a-z0-9_]/gi, "").slice(0, 40))}` : "";
+      if (result !== "connected") {
+        console.error(`Company Drive connect failed: ${result} ${reason}`);
+      }
+      res.redirect(302, `${target}${sep}drive=${result}${why}`);
     };
     const cfg = getOAuthConfig();
-    if (!state || !cfg) return back("error");
-    if (req.query.error || !req.query.code) return back("cancelled");
+    if (!state) return back("error", "state_invalid_or_expired");
+    if (!cfg) return back("error", "oauth_not_configured");
+    if (req.query.error || !req.query.code) {
+      return back("cancelled", String(req.query.error || "no_code"));
+    }
     try {
       const user = await getUserByUid(state.uid);
-      if (!user || user.accountRole !== "admin") return back("error");
+      if (!user) return back("error", "company_admin_not_found");
+      if (user.accountRole !== "admin") return back("error", "not_admin");
       const tokens = await exchangeCode(
         cfg,
         String(req.query.code),
         `${publicOrigin(req)}/api/drive/callback`
       );
-      if (!tokens.scope.includes("drive.file")) return back("missing_access");
+      if (!tokens.scope.includes("drive.file")) return back("missing_access", "drive_box_unticked");
       if (user.companyDrive) {
         try {
           await revokeToken(decryptSecret(user.companyDrive.refreshTokenEnc, SESSION_SECRET));
@@ -3369,7 +3381,8 @@ function createApiApp() {
       back("connected");
     } catch (err) {
       console.error("GET /api/drive/callback error:", err);
-      back("error");
+      const code = err?.code;
+      back("error", code ? `google_${code}` : "save_failed");
     }
   });
   app.delete(

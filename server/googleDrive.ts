@@ -140,7 +140,11 @@ export async function exchangeCode(
   });
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok || !data.refresh_token || !data.access_token) {
-    throw new Error(`Google sign-in failed (${String(data.error || res.status)})`);
+    const err = new Error(
+      `Google token exchange failed: ${String(data.error || res.status)} ${String(data.error_description || '')}`,
+    ) as Error & {code?: string};
+    err.code = String(data.error || `http_${res.status}`);
+    throw err;
   }
   // The id_token comes straight from Google's token endpoint over TLS, so its
   // claims can be read without re-verifying the signature.
