@@ -18,6 +18,8 @@ import {AppPreviewCard} from '../components/AppPreviewCard.tsx';
 import {TesterInfoCard} from '../components/TesterInfoCard.tsx';
 import {MyAssignmentCard, takeTaskForLog} from '../components/Assignments.tsx';
 import {RuleChecklist} from '../components/EarningsHero.tsx';
+import {WaveEdge} from '../components/PoolArt.tsx';
+import {CelebrateArt, WaitingArt} from '../components/Illustrations.tsx';
 import {RulesOverlayModal} from '../components/RulesOverlayModal.tsx';
 import {
   checkDriveLinkApi,
@@ -589,7 +591,8 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         )}
 
         {awaitingStart && (
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-5 text-sm font-semibold text-amber-900">
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-5 flex items-center gap-4 text-sm font-semibold text-amber-900">
+            <WaitingArt className="w-24 h-auto shrink-0" />
             Not started yet. You can log once the admin starts the campaign.
           </div>
         )}
@@ -1441,6 +1444,8 @@ function RewardHero({
         : 'Bug';
   return (
     <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 text-white p-6 sm:p-8 shadow-lg">
+      <WaveEdge />
+      <CelebrateArt className="w-28 sm:w-32 h-auto mx-auto -mt-2 mb-1 spring-enter" />
       <div className="text-xs font-semibold uppercase tracking-wider text-emerald-100">
         {showMoney ? 'Added to your share' : 'Points earned'}
       </div>

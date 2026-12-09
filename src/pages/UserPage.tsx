@@ -1,3 +1,4 @@
+import {WaitingArt} from '../components/Illustrations.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
 import {
   ArrowRight,
@@ -414,7 +415,8 @@ export function UserPage({onNavigate}: UserPageProps) {
         {loading ? (
           <CuteLoader label="Loading your campaigns…" />
         ) : enrichedEntries.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
+<div className="bg-white border border-slate-200 rounded-3xl p-8 flex flex-col items-center text-center gap-3">
+            <WaitingArt className="w-48 h-auto" />
             <p className="text-sm text-slate-600">
               You haven&apos;t joined any testing campaigns yet. Paste a quick
               link or invite code from your campaign admin above.

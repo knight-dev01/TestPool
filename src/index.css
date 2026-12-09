@@ -1,10 +1,16 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
 @layer base {
   :root {
-    --font-display: 'Nunito', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    --font-body: 'Plus Jakarta Sans', 'Nunito', system-ui, -apple-system, sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    /* One friendly typeface everywhere; numbers use even-width digits. */
+    --font-display: 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --font-body: 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --font-mono: 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
     --ease-spring: cubic-bezier(0.22, 1.35, 0.36, 1);
     --ease-settle: cubic-bezier(0.16, 1, 0.3, 1);
     color-scheme: light;
@@ -30,6 +36,7 @@
   .font-mono-num {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
   }
 }
 
@@ -222,4 +229,49 @@ html {
 html,
 body {
   overflow-x: clip;
+}
+
+.tp-still .tp-bubble,
+.tp-still .tp-wave { animation: none; }
+
+/* Wave along the bottom of coloured hero cards */
+.tp-wave-edge {
+  pointer-events: none;
+  position: absolute;
+  left: -40px;
+  right: -40px;
+  bottom: -2px;
+  height: 18px;
+  background: radial-gradient(circle at 14px -8px, transparent 15px, rgba(255, 255, 255, 0.16) 16px) 0 0 / 28px 18px repeat-x;
+  animation: tp-wave-edge 3.5s linear infinite;
+}
+@keyframes tp-wave-edge {
+  from { transform: translateX(0); }
+  to { transform: translateX(28px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tp-wave-edge { animation: none; }
+}
+
+/* Carousels: swipe on touch, no visible scrollbar */
+.tp-snap {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.tp-snap::-webkit-scrollbar { display: none; }
+
+.tp-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0.7;
+  animation: tp-live 1.6s ease-in-out infinite;
+}
+@keyframes tp-live {
+  0%, 100% { transform: scale(1); opacity: 0.7; }
+  50% { transform: scale(1.6); opacity: 0.25; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tp-live-dot { animation: none; }
 }

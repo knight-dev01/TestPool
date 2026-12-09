@@ -1,3 +1,4 @@
+import {WaveEdge} from './PoolArt.tsx';
 import {Plus} from 'lucide-react';
 import {formatCurrency, isAwaitingStart} from '../lib/calculate.ts';
 import type {Campaign, TesterStanding} from '../types/testpool.ts';
@@ -25,7 +26,8 @@ export function EarningsHero({
         ? 'Logged today. Keep going for more.'
         : 'Log a test today to keep your streak';
   return (
-    <section className="rounded-3xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 text-white p-5 sm:p-6 shadow-lg mb-6">
+    <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 text-white p-5 sm:p-6 pb-7 shadow-lg mb-6">
+      <WaveEdge />
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <div className="text-xs font-semibold uppercase tracking-wider text-emerald-100">

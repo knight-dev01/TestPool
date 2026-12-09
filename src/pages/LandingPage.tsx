@@ -1,3 +1,4 @@
+import {TeamPoolArt, WaitingArt} from '../components/Illustrations.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
 import {
   ArrowRight,
@@ -524,8 +525,9 @@ export function LandingPage({onNavigate}: LandingPageProps) {
         {loading ? (
           <CuteLoader label="Loading your campaigns…" />
         ) : myOwnedCampaigns.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
-            <p className="text-sm text-slate-600 mb-4">
+<div className="bg-white border border-slate-200 rounded-3xl p-8 flex flex-col items-center text-center gap-3">
+            <TeamPoolArt className="w-48 h-auto" />
+            <p className="text-sm text-slate-600 mb-1">
               You haven&apos;t created any campaigns yet. Generate an instant
               quick link or create a custom pool for 5 to 15 users.
             </p>
@@ -697,8 +699,9 @@ export function LandingPage({onNavigate}: LandingPageProps) {
         )}
 
         {staffList.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
-            <p className="text-sm text-slate-600 mb-4">
+<div className="bg-white border border-slate-200 rounded-3xl p-8 flex flex-col items-center text-center gap-3">
+            <WaitingArt className="w-44 h-auto" />
+            <p className="text-sm text-slate-600 mb-1">
               No staff yet. Add people or import a list.
             </p>
             <button

@@ -1,3 +1,4 @@
+import {TeamPoolArt} from '../components/Illustrations.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
 import {Crown, ExternalLink, RefreshCw} from 'lucide-react';
 import {useCallback, useEffect, useMemo, useState} from 'react';
@@ -248,8 +249,9 @@ export function LeaderboardPage({
       {/* Ranked Cards */}
       <div className="space-y-3">
         {summary.standings.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-500">
-            No testers have joined this campaign yet.
+          <div className="bg-white border border-slate-200 rounded-3xl p-8 flex flex-col items-center text-center gap-3 text-sm text-slate-500">
+            <TeamPoolArt className="w-48 h-auto" />
+            The pool is empty. No testers have joined yet.
           </div>
         ) : (
           summary.standings.map((entry) => {

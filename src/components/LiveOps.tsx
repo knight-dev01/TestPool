@@ -1,4 +1,7 @@
-import {useEffect, useState} from 'react';
+import {PoolArt} from './PoolArt.tsx';
+import {WaitingArt} from './Illustrations.tsx';
+import {useEffect, useState, type ReactNode} from 'react';
+import {getCachedCampaign} from '../lib/storage.ts';
 import {getCampaignTotalDays, getLocalDateString, isAwaitingStart} from '../lib/calculate.ts';
 import type {Campaign, CampaignSummary} from '../types/testpool.ts';
 import {DuplicatePill, Meter, ResultPill, SeverityPill} from './Indicators.tsx';
@@ -203,7 +206,10 @@ export function AdminTodayPanel({
       <div>
         <div className="text-xs font-bold text-slate-900 mb-2">Activity</div>
         {feed.length === 0 ? (
-          <p className="text-xs text-slate-500">No logs yet.</p>
+          <div className="flex items-center gap-3 text-xs text-slate-500 py-2">
+            <PoolArt scale={0.45} animated={false} />
+            No logs yet. The first one makes a splash.
+          </div>
         ) : (
           <ol className="divide-y divide-slate-100">
             {feed.map((log) => {
@@ -270,6 +276,7 @@ export function StartCampaignCard({
   const days = getCampaignTotalDays(campaign.startDate, campaign.endDate);
   return (
     <div className="bg-white border-2 border-emerald-300 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <WaitingArt className="hidden sm:block w-24 h-auto shrink-0" />
       <div>
         <div className="font-display text-base font-bold text-slate-900">Ready to start?</div>
         <p className="text-xs sm:text-sm text-slate-600">
@@ -315,4 +322,78 @@ export function StartCampaignCard({
       </div>
     </div>
   );
+}
+
+/**
+ * Slim always-visible clock under the header on campaign pages. Reads the
+ * cached campaign (refreshed every 15s) and ticks every second.
+ */
+export function CampaignClockStrip({campaignId}: {campaignId: string}) {
+  const now = useNow(1000);
+  const [campaign, setCampaign] = useState<Campaign | null>(() => getCachedCampaign(campaignId));
+  useEffect(() => {
+    setCampaign(getCachedCampaign(campaignId));
+    const t = window.setInterval(() => setCampaign(getCachedCampaign(campaignId)), 15000);
+    return () => window.clearInterval(t);
+  }, [campaignId]);
+  if (!campaign) return null;
+
+  const totalDays = getCampaignTotalDays(campaign.startDate, campaign.endDate);
+  const start = new Date(`${campaign.startDate}T00:00:00`);
+  const end = new Date(`${campaign.endDate}T23:59:59`);
+  const endOfToday = new Date(now);
+  endOfToday.setHours(24, 0, 0, 0);
+  const todayLeft = endOfToday.getTime() - now.getTime();
+
+  let tone = 'bg-emerald-50 text-emerald-900 border-emerald-100';
+  let content: ReactNode;
+  if (isAwaitingStart(campaign)) {
+    tone = 'bg-slate-50 text-slate-700 border-slate-200';
+    content = <span>Waiting for the admin to start · {totalDays}-day timer</span>;
+  } else if (campaign.isLocked || now > end) {
+    tone = 'bg-slate-50 text-slate-600 border-slate-200';
+    content = <span>Campaign ended</span>;
+  } else if (now < start) {
+    tone = 'bg-sky-50 text-sky-900 border-sky-100';
+    content = (
+      <span>
+        Starts in <Clock ms={start.getTime() - now.getTime()} />
+      </span>
+    );
+  } else {
+    const day = Math.min(totalDays, Math.floor((now.getTime() - start.getTime()) / 86400000) + 1);
+    if (todayLeft < 3 * 3600 * 1000) tone = 'bg-amber-50 text-amber-900 border-amber-100';
+    content = (
+      <>
+        <span className="font-bold">
+          Day {day}/{totalDays}
+        </span>
+        <span aria-hidden="true">·</span>
+        <span>
+          Today closes in <Clock ms={todayLeft} />
+        </span>
+        <span aria-hidden="true" className="hidden sm:inline">
+          ·
+        </span>
+        <span className="hidden sm:inline">
+          Ends in <Clock ms={end.getTime() - now.getTime()} />
+        </span>
+      </>
+    );
+  }
+  return (
+    <div className={`border-t ${tone}`}>
+      <div
+        className="max-w-6xl mx-auto px-4 sm:px-6 h-8 flex items-center justify-center gap-2 text-xs font-semibold whitespace-nowrap overflow-hidden"
+        aria-live="off"
+      >
+        <span className="tp-live-dot" aria-hidden="true" />
+        {content}
+      </div>
+    </div>
+  );
+}
+
+function Clock({ms}: {ms: number}) {
+  return <span className="font-mono-num font-extrabold">{formatLeft(ms)}</span>;
 }

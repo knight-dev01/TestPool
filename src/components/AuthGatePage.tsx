@@ -1,3 +1,4 @@
+import {TeamPoolArt} from './Illustrations.tsx';
 import {CuteLoader, Spinner} from './CuteLoader.tsx';
 import {
   ArrowLeft,
@@ -452,9 +453,10 @@ function HowItWorksPanel() {
         <br />
         Test. Split it fairly.
       </h1>
-      <p className="text-sm sm:text-base text-slate-600 mt-3 mb-8 max-w-md leading-relaxed">
+      <p className="text-sm sm:text-base text-slate-600 mt-3 mb-6 max-w-md leading-relaxed">
         QA scorekeeping for small teams who test together and share a reward.
       </p>
+      <TeamPoolArt className="w-full max-w-[280px] h-auto mb-6 spring-enter" />
       <ol className="space-y-5 flex-1">
         {steps.map((s, i) => (
           <li key={s.title} className="flex gap-4">

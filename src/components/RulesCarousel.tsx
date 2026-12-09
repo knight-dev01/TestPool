@@ -1,0 +1,291 @@
+import {ArrowLeft, ArrowRight, CheckCircle2} from 'lucide-react';
+import {useEffect, useRef, useState, type ReactNode} from 'react';
+import {formatCurrency, getCampaignTotalDays} from '../lib/calculate.ts';
+import {DEFAULT_POINTS_CONFIG} from '../lib/seed.ts';
+import {
+  MAX_CAMPAIGN_USERS,
+  MIN_CAMPAIGN_USERS,
+  type Campaign,
+  type CampaignJoinPreview,
+} from '../types/testpool.ts';
+import {BugHuntArt, CelebrateArt, TeamPoolArt, WaitingArt} from './Illustrations.tsx';
+
+interface Slide {
+  key: string;
+  tint: string;
+  kicker: string;
+  title: string;
+  body: ReactNode;
+  art: (cls: string) => ReactNode;
+}
+
+/** The campaign rules as swipeable cards. */
+export function RulesCarousel({
+  campaign,
+  finishLabel,
+  onFinish,
+}: {
+  campaign?: Campaign | CampaignJoinPreview;
+  finishLabel?: string;
+  onFinish?: () => void;
+}) {
+  const track = useRef<HTMLDivElement>(null);
+  const [index, setIndex] = useState(0);
+  const c = campaign;
+  const currency = c?.currency ?? '₦';
+  const fmt = (n: number) => formatCurrency(Math.round(n), currency);
+  const pool = c?.totalPool ?? 0;
+  const days = c ? getCampaignTotalDays(c.startDate, c.endDate) : 7;
+  const maxUsers = c?.maxUsers ?? MAX_CAMPAIGN_USERS;
+  const minUsers = c?.minUsers ?? MIN_CAMPAIGN_USERS;
+  const daily = c?.dailyRate ?? 0;
+  const cap = Math.min(c?.maxParticipation || daily * days, daily * days);
+  const bonusMin = Math.max(0, pool - cap * maxUsers);
+  const p = c?.pointsConfig ?? DEFAULT_POINTS_CONFIG;
+  const perDay = Math.max(1, c?.minLogsPerDay ?? 1);
+  const bugs = c?.minBugsToQualify ?? 0;
+  const improvements = c?.minImprovementsToQualify ?? 0;
+  const minDays = c?.minDaysToQualify ?? days;
+
+  const slides: Slide[] = [
+    {
+      key: 'pool',
+      art: (cls) => <TeamPoolArt className={cls} />,
+      tint: 'from-emerald-50 to-teal-50 border-emerald-200',
+      kicker: 'The pool',
+      title: `${fmt(pool)} for the team`,
+      body: (
+        <>
+          <p>
+            Part of it pays you for showing up each day. The rest is a bonus pot for the best work.
+          </p>
+          <div className="grid grid-cols-2 gap-2 mt-3">
+            <Tile label="Daily allowances" value={`up to ${fmt(cap * maxUsers)}`} />
+            <Tile label="Bonus pot" value={`${fmt(bonusMin)}+`} />
+          </div>
+          <p className="text-[11px] text-slate-500 mt-3">
+            No money moves inside TestPool. Your admin pays you directly.
+          </p>
+        </>
+      ),
+    },
+    {
+      key: 'daily',
+      art: (cls) => <WaitingArt className={cls} />,
+      tint: 'from-sky-50 to-cyan-50 border-sky-200',
+      kicker: 'Show up',
+      title: `${fmt(daily)} for every day you log`,
+      body: (
+        <>
+          <p>
+            Log at least one test with evidence before midnight. Do all {days} days for{' '}
+            <strong>{fmt(cap)}</strong> plus a <strong>+{c?.streakBonus ?? 0} pts</strong> full-run bonus.
+          </p>
+          {c && (
+            <p className="text-[11px] text-slate-500 mt-3">
+              Logging is open {c.startDate} to {c.endDate}. No future dates.
+            </p>
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'bonus',
+      art: (cls) => <CelebrateArt className={cls} />,
+      tint: 'from-amber-50 to-orange-50 border-amber-200',
+      kicker: 'Unlock the bonus',
+      title: 'To share the bonus pot',
+      body: (
+        <>
+          <ul className="space-y-2">
+            <Check>
+              Log on <strong>{minDays} days</strong>
+              {perDay > 1 ? `, ${perDay}+ tests each day` : ''}
+            </Check>
+            {bugs > 0 && (
+              <Check>
+                Find <strong>{bugs} real bugs</strong> (failed tests, not duplicates)
+              </Check>
+            )}
+            {improvements > 0 && (
+              <Check>
+                Get <strong>{improvements} improvement{improvements === 1 ? '' : 's'}</strong> accepted by the admin.
+                Small suggestions don&apos;t count.
+              </Check>
+            )}
+          </ul>
+          <p className="text-[11px] text-slate-500 mt-3">
+            Everyone who qualifies splits the pot by points.
+          </p>
+        </>
+      ),
+    },
+    {
+      key: 'points',
+      art: (cls) => <BugHuntArt className={cls} />,
+      tint: 'from-violet-50 to-fuchsia-50 border-violet-200',
+      kicker: 'Points',
+      title: 'Bigger finds, bigger share',
+      body: (
+        <div className="grid grid-cols-2 gap-2">
+          <Pts label="Critical bug" full={p.criticalFull} dup={p.criticalDup} tone="text-rose-700" />
+          <Pts label="Major bug" full={p.majorFull} dup={p.majorDup} tone="text-amber-700" />
+          <Pts label="Minor bug" full={p.minorFull} dup={p.minorDup} tone="text-slate-800" />
+          <Pts label="Improvement" full={p.improvementFull} dup={p.improvementDup} tone="text-sky-700" />
+          <Pts label="Pass" full={p.pass} tone="text-emerald-700" />
+          <div className="text-[11px] text-slate-500 self-center px-1">Duplicates get half points.</div>
+        </div>
+      ),
+    },
+    {
+      key: 'fair',
+      art: (cls) => <BugHuntArt className={cls} />,
+      tint: 'from-slate-50 to-emerald-50 border-slate-200',
+      kicker: 'Play fair',
+      title: 'Proof on every log',
+      body: (
+        <ul className="space-y-2">
+          <Check>Attach evidence and say what it shows.</Check>
+          <Check>Fill in the steps, expected and actual result.</Check>
+          <Check>The first report wins; a repeat counts as a duplicate.</Check>
+          <Check>
+            {minUsers}–{maxUsers} testers per campaign.
+          </Check>
+        </ul>
+      ),
+    },
+  ];
+
+  useEffect(() => {
+    const el = track.current;
+    if (!el) return;
+    const onScroll = () => setIndex(Math.round(el.scrollLeft / Math.max(1, el.clientWidth)));
+    el.addEventListener('scroll', onScroll, {passive: true});
+    return () => el.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const go = (i: number) => {
+    const el = track.current;
+    if (!el) return;
+    const next = Math.max(0, Math.min(slides.length - 1, i));
+    el.scrollTo({left: next * el.clientWidth, behavior: 'smooth'});
+    setIndex(next);
+  };
+  const last = index >= slides.length - 1;
+
+  return (
+    <div
+      className="outline-none"
+      tabIndex={0}
+      aria-roledescription="carousel"
+      aria-label="Campaign rules"
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight') go(index + 1);
+        if (e.key === 'ArrowLeft') go(index - 1);
+      }}
+    >
+      <div ref={track} className="tp-snap flex overflow-x-auto snap-x snap-mandatory">
+        {slides.map((s, i) => (
+          <section
+            key={s.key}
+            aria-roledescription="slide"
+            aria-label={`${i + 1} of ${slides.length}: ${s.kicker}`}
+            className="snap-center shrink-0 w-full px-0.5"
+          >
+            <div className={`h-full rounded-2xl border bg-gradient-to-br ${s.tint} p-5 sm:p-6`}>
+              <div className="flex justify-center mb-2">{s.art('h-24 sm:h-28 w-auto')}</div>
+              <div className="mb-3">
+                <div>
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                    {i + 1}/{slides.length} · {s.kicker}
+                  </div>
+                  <h3 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight mt-1">
+                    {s.title}
+                  </h3>
+                </div>
+              </div>
+              <div className="text-sm text-slate-700 leading-relaxed">{s.body}</div>
+            </div>
+          </section>
+        ))}
+      </div>
+
+      <div className="flex items-center justify-between gap-3 mt-4">
+        <button
+          type="button"
+          onClick={() => go(index - 1)}
+          disabled={index === 0}
+          aria-label="Previous"
+          className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-300 bg-white text-slate-700 inline-flex items-center justify-center cursor-pointer disabled:opacity-30 spring-btn"
+        >
+          <ArrowLeft className="w-4 h-4" />
+        </button>
+        <div className="flex items-center gap-1.5" role="tablist">
+          {slides.map((s, i) => (
+            <button
+              key={s.key}
+              type="button"
+              role="tab"
+              aria-selected={i === index}
+              aria-label={`Go to ${s.kicker}`}
+              onClick={() => go(i)}
+              className={`h-2.5 rounded-full transition-all cursor-pointer ${
+                i === index ? 'w-6 bg-emerald-600' : 'w-2.5 bg-slate-300 hover:bg-slate-400'
+              }`}
+            />
+          ))}
+        </div>
+        {last && onFinish ? (
+          <button
+            type="button"
+            onClick={onFinish}
+            className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer spring-btn"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            {finishLabel || 'Got it'}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => go(index + 1)}
+            disabled={last}
+            className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-30 spring-btn"
+          >
+            Next
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Tile({label, value}: {label: string; value: string}) {
+  return (
+    <div className="bg-white/80 border border-white rounded-xl p-2.5">
+      <div className="text-[11px] font-semibold text-slate-500">{label}</div>
+      <div className="font-mono-num text-base font-extrabold text-slate-900">{value}</div>
+    </div>
+  );
+}
+
+function Check({children}: {children: ReactNode}) {
+  return (
+    <li className="flex items-start gap-2">
+      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+      <span>{children}</span>
+    </li>
+  );
+}
+
+function Pts({label, full, dup, tone}: {label: string; full: number; dup?: number; tone: string}) {
+  return (
+    <div className="bg-white/80 border border-white rounded-xl p-2.5">
+      <div className={`text-xs font-bold ${tone}`}>{label}</div>
+      <div className="font-mono-num text-lg font-extrabold text-slate-900">
+        {full} <span className="text-xs font-bold text-slate-500">pts</span>
+      </div>
+      {dup !== undefined && <div className="text-[10px] text-slate-500">duplicate {dup}</div>}
+    </div>
+  );
+}

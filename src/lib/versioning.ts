@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.4.0';
+export const PLATFORM_VERSION = 'v1.5.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,19 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.5.0',
+    title: 'Fair Payouts, Company Drive & a Friendlier Look',
+    highlights: [
+      'Enter the prize pool and the payout plan is worked out for you: daily allowance, bonus pot, points and rules, with every edit re-checked so it never runs over the pool.',
+      'Bonus-pot rules per campaign: total bugs, logs per day, days, and improvements the admin accepts.',
+      'Testers see what they earned first: "+₦X added to your share" after each log and "Earned so far" on their Overview.',
+      'Company Google Drive: evidence uploads are filed by campaign, tester and day; testers never see the Drive.',
+      'Manual campaign start, info and private assignments for testers, and removing testers or accounts.',
+      'Rules as swipeable cards, a live clock on every campaign page, pool-themed loaders and one friendly font.',
+      'Invite links show a proper preview; Privacy Policy and Terms pages.',
+    ],
+  },
   {
     version: 'v1.4.0',
     title: 'Evidence-First Drive Links, Custom Fields & Versioning',

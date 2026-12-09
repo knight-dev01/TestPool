@@ -1,3 +1,4 @@
+import {CampaignClockStrip} from './LiveOps.tsx';
 import {
   BookOpen,
   Home,
@@ -312,6 +313,7 @@ export function AppShell({
             ) : null}
           </div>
         </div>
+        {campaignId && <CampaignClockStrip campaignId={campaignId} />}
       </header>
 
       {/* Main Content */}

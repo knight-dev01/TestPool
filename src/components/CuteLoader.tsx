@@ -1,3 +1,4 @@
+import {PoolArt} from './PoolArt.tsx';
 import {useEffect, useState} from 'react';
 
 const MESSAGES = [
@@ -28,12 +29,7 @@ export function CuteLoader({
       aria-live="polite"
       className={`w-full flex flex-col items-center justify-center gap-4 bg-white/70 border border-slate-200 rounded-3xl spring-enter ${className}`}
     >
-      <div className="tp-pool" aria-hidden="true">
-        <span className="tp-bubble tp-b1" />
-        <span className="tp-bubble tp-b2" />
-        <span className="tp-bubble tp-b3" />
-        <span className="tp-wave" />
-      </div>
+      <PoolArt />
       <p className="text-sm font-semibold text-slate-600">{label || MESSAGES[i]}</p>
     </div>
   );
