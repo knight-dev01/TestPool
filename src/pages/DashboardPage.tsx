@@ -13,9 +13,10 @@ import {
 } from 'lucide-react';
 import {useEffect, useMemo, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
-import {AdminTodayPanel, LiveCountdowns} from '../components/LiveOps.tsx';
+import {AdminTodayPanel, LiveCountdowns, StartCampaignCard} from '../components/LiveOps.tsx';
+import {TesterInfoCard} from '../components/TesterInfoCard.tsx';
 import {AppPreviewCard} from '../components/AppPreviewCard.tsx';
-import {refreshAppPreviewApi} from '../lib/api.ts';
+import {refreshAppPreviewApi, startCampaignApi} from '../lib/api.ts';
 import {DuplicatePill, ResultPill, SeverityPill} from '../components/Indicators.tsx';
 import {CampaignActivityBar} from '../components/CampaignActivityBar.tsx';
 import {BadgeIcon, LevelIcon} from '../components/GameIcons.tsx';
@@ -34,6 +35,7 @@ import {
   calculateCampaignSummary,
   formatCurrency,
   getInitials,
+  isAwaitingStart,
 } from '../lib/calculate.ts';
 import {getQuickLinkPath, getQuickLinkUrl} from '../lib/quickLink.ts';
 import {getCachedCampaign} from '../lib/storage.ts';
@@ -247,7 +249,12 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
             {campaign.companyName || `${campaign.ownerName}'s Team`} · Team Pool{' '}
             {formatCurrency(campaign.totalPool, campaign.currency)} (tracked
             offline) · {campaign.startDate} to {campaign.endDate} ·{' '}
-            {summary.effectiveLocked ? 'Locked' : 'Active'} ·{' '}
+            {isAwaitingStart(campaign)
+              ? 'Not started'
+              : summary.effectiveLocked
+                ? 'Locked'
+                : 'Active'}{' '}
+            ·{' '}
             <span className="font-semibold text-slate-700">
               {isAdmin ? 'Admin Console' : 'Tester Workspace'}
             </span>
@@ -310,6 +317,12 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
       {/* ==================== ADMIN CAMPAIGN VIEW ==================== */}
       {isAdmin ? (
         <div className="space-y-6">
+          {isAwaitingStart(campaign) && (
+            <StartCampaignCard
+              campaign={campaign}
+              onStart={async () => setCampaign(await startCampaignApi(campaign.id))}
+            />
+          )}
           {campaign.appUrl ? (
             <AppPreviewCard
               url={campaign.appUrl}
@@ -337,6 +350,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
               + Add the link to the app testers should test
             </button>
           )}
+          <TesterInfoCard info={campaign.testerInfo} />
           {summary && (
             <AdminTodayPanel
               campaign={campaign}
@@ -559,6 +573,11 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
           <div className="mb-6">
             <LiveCountdowns campaign={campaign} />
           </div>
+          {campaign.testerInfo && (
+            <div className="mb-6">
+              <TesterInfoCard info={campaign.testerInfo} />
+            </div>
+          )}
           {/* Personal 4-Metric KPI Strip */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
             <div className="bg-white border border-slate-200 rounded-2xl p-4 spring-card">

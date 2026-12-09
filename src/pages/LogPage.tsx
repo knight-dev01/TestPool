@@ -14,6 +14,7 @@ import {useEffect, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
 import {BrandLogo} from '../components/BrandLogo.tsx';
 import {AppPreviewCard} from '../components/AppPreviewCard.tsx';
+import {TesterInfoCard} from '../components/TesterInfoCard.tsx';
 import {RulesOverlayModal} from '../components/RulesOverlayModal.tsx';
 import {
   checkDriveLinkApi,
@@ -29,6 +30,7 @@ import {useAuth} from '../lib/auth.ts';
 import {
   calculateLogXp,
   getLocalDateString,
+  isAwaitingStart,
   isCampaignExpiredByClock,
 } from '../lib/calculate.ts';
 import {
@@ -390,8 +392,9 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
 
   const isExpiredOrLocked =
     campaign.isLocked || isCampaignExpiredByClock(campaign);
+  const awaitingStart = isAwaitingStart(campaign);
   const isBeforeStart =
-    todayStr < campaign.startDate && !campaign.allowEarlyTesting;
+    !awaitingStart && todayStr < campaign.startDate && !campaign.allowEarlyTesting;
   const vf = campaign.visibleFields;
 
   const inputClass =
@@ -496,6 +499,12 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
           </div>
         )}
 
+        {awaitingStart && (
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-5 text-sm font-semibold text-amber-900">
+            Not started yet. You can log once the admin starts the campaign.
+          </div>
+        )}
+
         {isBeforeStart && !isExpiredOrLocked && (
           <div className="bg-slate-100 border border-slate-300 rounded-2xl p-4 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
@@ -531,6 +540,11 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         {campaign.appUrl && (
           <div className="mb-4">
             <AppPreviewCard url={campaign.appUrl} preview={campaign.appPreview} compact />
+          </div>
+        )}
+        {campaign.testerInfo && (
+          <div className="mb-4">
+            <TesterInfoCard info={campaign.testerInfo} />
           </div>
         )}
         <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-7 spring-enter spring-card">

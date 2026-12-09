@@ -6,7 +6,7 @@ import type {Express, NextFunction, Request, Response} from 'express';
 import firebaseAppletConfig from './firebase-applet-config.json' with {type: 'json'};
 import {getStorage} from './server/storage.ts';
 import {fetchLinkPreview, normalizeAppUrl} from './server/linkPreview.ts';
-import {cleanPastedUrl} from './src/lib/url.ts';
+import {cleanPastedUrl, normalizeAppLink} from './src/lib/url.ts';
 import {
   DriveAuthError,
   DriveClient,
@@ -27,10 +27,13 @@ import {
   verifyPayload,
 } from './server/googleDrive.ts';
 import {
+  addDaysToDateStr,
   calculateCampaignSummary,
   calculateLogXp,
+  getCampaignTotalDays,
   getDayNumberForDate,
   getLocalDateString,
+  isAwaitingStart,
   isCampaignExpiredByClock,
 } from './src/lib/calculate.ts';
 import {
@@ -62,6 +65,7 @@ import {
   type ServerUserRecord,
   type SharingMode,
   type TestLog,
+  type TesterInfo,
   type TestPriority,
   type TestResult,
   type TestSeverity,
@@ -299,6 +303,24 @@ async function fileEvidence(
       ? {addParent: dayFolder, removeParent: currentParent}
       : undefined,
   );
+}
+
+/** Clean the admin's "info for testers" (notes + named links). */
+function sanitizeTesterInfo(raw: unknown): TesterInfo | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as {notes?: unknown; links?: unknown};
+  const notes = typeof r.notes === 'string' ? r.notes.slice(0, 3000) : '';
+  const links = (Array.isArray(r.links) ? r.links : [])
+    .slice(0, 15)
+    .map((l) => {
+      const item = (l || {}) as {label?: unknown; url?: unknown};
+      const url = normalizeAppLink(String(item.url || ''));
+      return url
+        ? {label: String(item.label || '').trim().slice(0, 60), url}
+        : null;
+    })
+    .filter((l): l is {label: string; url: string} => Boolean(l));
+  return notes.trim() || links.length ? {notes, links} : undefined;
 }
 
 /** Public origin of this deployment, e.g. https://testpool-xi.vercel.app */
@@ -2150,6 +2172,15 @@ export function createApiApp(): Express {
               typeof body.allowEarlyTesting === 'boolean'
                 ? body.allowEarlyTesting
                 : existing.allowEarlyTesting,
+            // Manual start can only be switched before the campaign starts.
+            manualStart:
+              typeof body.manualStart === 'boolean' && !existing.startedAt
+                ? body.manualStart
+                : existing.manualStart,
+            testerInfo:
+              'testerInfo' in body
+                ? sanitizeTesterInfo(body.testerInfo)
+                : existing.testerInfo,
             soundEnabled:
               typeof body.soundEnabled === 'boolean'
                 ? body.soundEnabled
@@ -2274,6 +2305,10 @@ export function createApiApp(): Express {
           roundingStep: sanitizeNumber(body.roundingStep, 500, 1),
           isLocked: false,
           allowEarlyTesting: Boolean(body.allowEarlyTesting),
+          manualStart: body.manualStart === true,
+          ...(sanitizeTesterInfo(body.testerInfo)
+            ? {testerInfo: sanitizeTesterInfo(body.testerInfo)}
+            : {}),
           league: 'Bronze',
           pointsConfig: sanitizePointsConfig(
             body.pointsConfig,
@@ -2612,6 +2647,10 @@ export function createApiApp(): Express {
         }
 
         const todayStr = getLocalDateString();
+        if (isAwaitingStart(record)) {
+          res.status(403).json({error: 'Waiting for the admin to start the campaign'});
+          return;
+        }
         if (record.isLocked || isCampaignExpiredByClock(record)) {
           res
             .status(403)
@@ -3201,6 +3240,10 @@ export function createApiApp(): Express {
           res.status(403).json({error: 'Join this campaign as a tester first'});
           return;
         }
+        if (isAwaitingStart(record)) {
+          res.status(403).json({error: 'Waiting for the admin to start the campaign'});
+          return;
+        }
         if (record.isLocked || isCampaignExpiredByClock(record)) {
           res.status(403).json({error: 'Campaign is locked'});
           return;
@@ -3308,6 +3351,37 @@ export function createApiApp(): Express {
         console.error('POST /api/evidence/upload-proxy error:', err);
         res.status(502).json({error: 'Upload failed. Try again.'});
       }
+    },
+  );
+
+  // Admin: start a manual-start campaign now. Day 1 becomes today and the
+  // campaign keeps its planned length.
+  app.post(
+    '/api/campaign/:id/start',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const authUser = req.authUser!;
+      const record = await getCampaignRecord(String(req.params.id || ''));
+      if (!record || !canManageCampaign(record, authUser)) {
+        res.status(404).json({error: 'Campaign not found'});
+        return;
+      }
+      if (!isAwaitingStart(record)) {
+        res.status(409).json({error: 'Campaign has already started'});
+        return;
+      }
+      const days = Math.max(1, getCampaignTotalDays(record.startDate, record.endDate));
+      const today = getLocalDateString();
+      record.startDate = today;
+      record.endDate = addDaysToDateStr(today, days - 1);
+      record.startedAt = new Date().toISOString();
+      record.notifications = appendNotification(record.notifications, {
+        type: 'version_updated',
+        actorName: authUser.name,
+        message: `${authUser.name} started the campaign: ${days} day${days === 1 ? '' : 's'}, ${record.startDate} to ${record.endDate}`,
+      });
+      await saveCampaignRecord(record);
+      res.json({campaign: sanitizeCampaign(record, authUser)});
     },
   );
 

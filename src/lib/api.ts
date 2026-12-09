@@ -489,3 +489,12 @@ export async function refreshAppPreviewApi(campaignId: string): Promise<Campaign
   if (!res.ok) throw new Error(await parseError(res, 'Could not refresh preview'));
   return ((await res.json()) as {campaign: Campaign}).campaign;
 }
+
+export async function startCampaignApi(campaignId: string): Promise<Campaign> {
+  const res = await fetch(`/api/campaign/${encodeURIComponent(campaignId)}/start`, {
+    method: 'POST',
+    headers: await authHeaders(),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Could not start campaign'));
+  return ((await res.json()) as {campaign: Campaign}).campaign;
+}

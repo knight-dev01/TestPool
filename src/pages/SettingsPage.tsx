@@ -2,6 +2,7 @@ import {ArrowLeft, Check, GitBranch, Save} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {AdminOnlyGuard} from '../components/AdminOnlyGuard.tsx';
 import {AppLinkField} from '../components/AppLinkField.tsx';
+import {TesterInfoEditor} from '../components/TesterInfoCard.tsx';
 import {AppShell} from '../components/AppShell.tsx';
 import {CustomFieldsBuilder} from '../components/CustomFieldsBuilder.tsx';
 import {fetchCampaign, saveCampaignApi} from '../lib/api.ts';
@@ -17,6 +18,7 @@ import {
   type Campaign,
   type CurrencySymbol,
   type CustomFieldDefinition,
+  type TesterInfo,
   type PointsConfig,
   type VisibleFieldsConfig,
 } from '../types/testpool.ts';
@@ -71,6 +73,8 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
   const [minCasesToQualify, setMinCasesToQualify] = useState(7);
   const [roundingStep, setRoundingStep] = useState(500);
   const [allowEarlyTesting, setAllowEarlyTesting] = useState(false);
+  const [manualStart, setManualStart] = useState(false);
+  const [testerInfo, setTesterInfo] = useState<TesterInfo>({notes: '', links: []});
   const [points, setPoints] = useState<PointsConfig | null>(null);
   const [visibleFields, setVisibleFields] =
     useState<VisibleFieldsConfig | null>(null);
@@ -101,6 +105,8 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
     setMinCasesToQualify(c.minCasesToQualify);
     setRoundingStep(c.roundingStep);
     setAllowEarlyTesting(Boolean(c.allowEarlyTesting));
+    setManualStart(Boolean(c.manualStart));
+    setTesterInfo(c.testerInfo ?? {notes: '', links: []});
     setPoints(c.pointsConfig);
     setVisibleFields(c.visibleFields);
     setCustomFields(c.customFields ?? []);
@@ -169,6 +175,11 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
         roundingStep,
         soundEnabled: false,
         allowEarlyTesting,
+        ...(campaign.startedAt ? {} : {manualStart}),
+        testerInfo: {
+          notes: testerInfo.notes,
+          links: testerInfo.links.filter((l) => l.url.trim()),
+        },
         pointsConfig: points,
         visibleFields,
         customFields,
@@ -681,6 +692,37 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
                 </label>
               </div>
             </div>
+
+            <div className="pt-5 border-t border-slate-200">
+              <h2 className="font-display text-base font-bold text-slate-900 mb-1">
+                Info for testers
+              </h2>
+              <p className="text-xs text-slate-500 mb-3">
+                Logins, links and instructions. Shown on testers' Overview and log form.
+              </p>
+              <TesterInfoEditor
+                value={testerInfo}
+                onChange={setTesterInfo}
+                inputClass={inputClass}
+              />
+            </div>
+
+            {!campaign?.startedAt && (
+              <div className="pt-5 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setManualStart(!manualStart)}
+                  className={`w-full min-h-[44px] px-4 py-2.5 rounded-xl border font-semibold text-sm flex items-center justify-between gap-4 cursor-pointer transition-colors ${
+                    manualStart
+                      ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                      : 'bg-white border-slate-300 text-slate-700 hover:border-slate-400'
+                  }`}
+                >
+                  <span>Timer starts</span>
+                  <span className="text-xs">{manualStart ? 'When I click Start' : 'On the start date'}</span>
+                </button>
+              </div>
+            )}
 
             <div className="pt-5 border-t border-slate-200">
               <CustomFieldsBuilder

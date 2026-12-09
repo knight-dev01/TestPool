@@ -873,6 +873,9 @@ function promoteLeague(current) {
   if (idx < 0 || idx >= LEAGUE_ORDER.length - 1) return current;
   return LEAGUE_ORDER[idx + 1];
 }
+function isAwaitingStart(c) {
+  return Boolean(c.manualStart && !c.startedAt);
+}
 function isCampaignExpiredByClock(campaign, now = /* @__PURE__ */ new Date()) {
   const todayStr = getLocalDateString(now);
   return todayStr > campaign.endDate;
@@ -1271,6 +1274,17 @@ async function fileEvidence(client, record, log) {
     },
     currentParent !== dayFolder ? { addParent: dayFolder, removeParent: currentParent } : void 0
   );
+}
+function sanitizeTesterInfo(raw) {
+  if (!raw || typeof raw !== "object") return void 0;
+  const r = raw;
+  const notes = typeof r.notes === "string" ? r.notes.slice(0, 3e3) : "";
+  const links = (Array.isArray(r.links) ? r.links : []).slice(0, 15).map((l) => {
+    const item = l || {};
+    const url = normalizeAppLink(String(item.url || ""));
+    return url ? { label: String(item.label || "").trim().slice(0, 60), url } : null;
+  }).filter((l) => Boolean(l));
+  return notes.trim() || links.length ? { notes, links } : void 0;
 }
 function publicOrigin(req) {
   const configured = process.env.APP_URL?.trim().replace(/\/+$/, "");
@@ -2626,6 +2640,9 @@ function createApiApp() {
             ),
             isLocked: typeof body.isLocked === "boolean" ? body.isLocked : existing.isLocked,
             allowEarlyTesting: typeof body.allowEarlyTesting === "boolean" ? body.allowEarlyTesting : existing.allowEarlyTesting,
+            // Manual start can only be switched before the campaign starts.
+            manualStart: typeof body.manualStart === "boolean" && !existing.startedAt ? body.manualStart : existing.manualStart,
+            testerInfo: "testerInfo" in body ? sanitizeTesterInfo(body.testerInfo) : existing.testerInfo,
             soundEnabled: typeof body.soundEnabled === "boolean" ? body.soundEnabled : existing.soundEnabled,
             pointsConfig: nextPointsConfig,
             visibleFields: nextVisibleFields,
@@ -2696,6 +2713,8 @@ function createApiApp() {
           roundingStep: sanitizeNumber(body.roundingStep, 500, 1),
           isLocked: false,
           allowEarlyTesting: Boolean(body.allowEarlyTesting),
+          manualStart: body.manualStart === true,
+          ...sanitizeTesterInfo(body.testerInfo) ? { testerInfo: sanitizeTesterInfo(body.testerInfo) } : {},
           league: "Bronze",
           pointsConfig: sanitizePointsConfig(
             body.pointsConfig,
@@ -2964,6 +2983,10 @@ function createApiApp() {
           return;
         }
         const todayStr = getLocalDateString();
+        if (isAwaitingStart(record)) {
+          res.status(403).json({ error: "Waiting for the admin to start the campaign" });
+          return;
+        }
         if (record.isLocked || isCampaignExpiredByClock(record)) {
           res.status(403).json({ error: "Campaign is locked and no longer accepts logs" });
           return;
@@ -3444,6 +3467,10 @@ function createApiApp() {
           res.status(403).json({ error: "Join this campaign as a tester first" });
           return;
         }
+        if (isAwaitingStart(record)) {
+          res.status(403).json({ error: "Waiting for the admin to start the campaign" });
+          return;
+        }
         if (record.isLocked || isCampaignExpiredByClock(record)) {
           res.status(403).json({ error: "Campaign is locked" });
           return;
@@ -3540,6 +3567,34 @@ function createApiApp() {
         console.error("POST /api/evidence/upload-proxy error:", err);
         res.status(502).json({ error: "Upload failed. Try again." });
       }
+    }
+  );
+  app.post(
+    "/api/campaign/:id/start",
+    requireAuth,
+    async (req, res) => {
+      const authUser = req.authUser;
+      const record = await getCampaignRecord(String(req.params.id || ""));
+      if (!record || !canManageCampaign(record, authUser)) {
+        res.status(404).json({ error: "Campaign not found" });
+        return;
+      }
+      if (!isAwaitingStart(record)) {
+        res.status(409).json({ error: "Campaign has already started" });
+        return;
+      }
+      const days = Math.max(1, getCampaignTotalDays(record.startDate, record.endDate));
+      const today = getLocalDateString();
+      record.startDate = today;
+      record.endDate = addDaysToDateStr(today, days - 1);
+      record.startedAt = (/* @__PURE__ */ new Date()).toISOString();
+      record.notifications = appendNotification(record.notifications, {
+        type: "version_updated",
+        actorName: authUser.name,
+        message: `${authUser.name} started the campaign: ${days} day${days === 1 ? "" : "s"}, ${record.startDate} to ${record.endDate}`
+      });
+      await saveCampaignRecord(record);
+      res.json({ campaign: sanitizeCampaign(record, authUser) });
     }
   );
   app.post(

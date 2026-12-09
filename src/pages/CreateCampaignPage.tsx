@@ -39,6 +39,7 @@ export function CreateCampaignPage({onNavigate}: CreateCampaignPageProps) {
   const [ownerName, setOwnerName] = useState(() => user?.name || '');
   const [appUrl, setAppUrl] = useState('');
   const [startDate, setStartDate] = useState(today);
+  const [manualStart, setManualStart] = useState(true);
   const [endDate, setEndDate] = useState(addDaysToDateStr(today, 6));
   const [minUsers, setMinUsers] = useState(MIN_CAMPAIGN_USERS);
   const [maxUsers, setMaxUsers] = useState(MAX_CAMPAIGN_USERS);
@@ -136,6 +137,7 @@ export function CreateCampaignPage({onNavigate}: CreateCampaignPageProps) {
         maxUsers,
         inviteCode,
         startDate,
+        manualStart,
         endDate,
         totalPool,
         currency,
@@ -281,6 +283,26 @@ export function CreateCampaignPage({onNavigate}: CreateCampaignPageProps) {
                   onChange={(e) => setEndDate(e.target.value)}
                   className={`${inputClass} font-mono-num`}
                 />
+              </div>
+
+              <div className="sm:col-span-3">
+              <button
+                type="button"
+                onClick={() => setManualStart(!manualStart)}
+                className={`w-full min-h-[44px] px-4 py-2.5 rounded-xl border font-semibold text-sm flex items-center justify-between gap-4 cursor-pointer transition-colors ${
+                  manualStart
+                    ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                    : 'bg-white border-slate-300 text-slate-700 hover:border-slate-400'
+                }`}
+              >
+                <span>Timer starts</span>
+                <span className="text-xs">{manualStart ? 'When I click Start' : 'On the start date'}</span>
+              </button>
+                {manualStart && (
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Dates set the length. Day 1 becomes the day you click Start.
+                  </p>
+                )}
               </div>
             </div>
 

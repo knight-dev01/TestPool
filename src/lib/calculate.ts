@@ -317,6 +317,11 @@ export function promoteLeague(current: LeagueName): LeagueName {
   return LEAGUE_ORDER[idx + 1];
 }
 
+/** Manual-start campaign the admin hasn't started yet. */
+export function isAwaitingStart(c: {manualStart?: boolean; startedAt?: string}): boolean {
+  return Boolean(c.manualStart && !c.startedAt);
+}
+
 export function isCampaignExpiredByClock(
   campaign: Campaign,
   now: Date = new Date(),

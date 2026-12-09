@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {getLocalDateString} from '../lib/calculate.ts';
+import {getCampaignTotalDays, getLocalDateString, isAwaitingStart} from '../lib/calculate.ts';
 import type {Campaign, CampaignSummary} from '../types/testpool.ts';
 import {DuplicatePill, Meter, ResultPill, SeverityPill} from './Indicators.tsx';
 
@@ -26,6 +26,17 @@ function formatLeft(msLeft: number): string {
 /** Live countdowns: to the end of today's logging window and of the campaign. */
 export function LiveCountdowns({campaign}: {campaign: Campaign}) {
   const now = useNow(1000);
+  if (isAwaitingStart(campaign)) {
+    const days = getCampaignTotalDays(campaign.startDate, campaign.endDate);
+    return (
+      <div className="p-3.5 rounded-xl border bg-slate-50 border-slate-200">
+        <div className="text-[11px] font-semibold text-slate-600">Not started</div>
+        <div className="text-sm font-bold text-slate-900">
+          The {days}-day timer starts when the admin clicks Start.
+        </div>
+      </div>
+    );
+  }
   const endOfToday = new Date(now);
   endOfToday.setHours(24, 0, 0, 0);
   const campaignEnd = new Date(`${campaign.endDate}T23:59:59`);
@@ -242,5 +253,66 @@ export function AdminTodayPanel({
         )}
       </div>
     </section>
+  );
+}
+
+/** Admin: start a manual-start campaign (two taps, no browser dialog). */
+export function StartCampaignCard({
+  campaign,
+  onStart,
+}: {
+  campaign: Campaign;
+  onStart: () => Promise<void>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const days = getCampaignTotalDays(campaign.startDate, campaign.endDate);
+  return (
+    <div className="bg-white border-2 border-emerald-300 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div>
+        <div className="font-display text-base font-bold text-slate-900">Ready to start?</div>
+        <p className="text-xs sm:text-sm text-slate-600">
+          Day 1 will be today; the campaign runs {days} day{days === 1 ? '' : 's'}. Testers can
+          log once you start.
+        </p>
+        {error && <p className="text-xs font-semibold text-rose-600 mt-1">{error}</p>}
+      </div>
+      <div className="flex gap-2 shrink-0">
+        {confirming && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setConfirming(false)}
+            className="min-h-[44px] px-4 py-2 bg-white border border-slate-300 text-slate-700 text-sm font-semibold rounded-xl cursor-pointer"
+          >
+            Cancel
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            if (!confirming) {
+              setConfirming(true);
+              return;
+            }
+            setBusy(true);
+            setError('');
+            onStart()
+              .catch((err: unknown) =>
+                setError(err instanceof Error ? err.message : 'Could not start'),
+              )
+              .finally(() => {
+                setBusy(false);
+                setConfirming(false);
+              });
+          }}
+          className="min-h-[44px] px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold rounded-xl cursor-pointer spring-btn disabled:opacity-50"
+        >
+          {busy ? 'Starting…' : confirming ? `Yes, start now` : 'Start campaign'}
+        </button>
+      </div>
+    </div>
   );
 }

@@ -184,7 +184,18 @@ export interface LinkPreview {
   fetchedAt: string;
 }
 
+/** What the admin shares with testers: logins, links, instructions. */
+export interface TesterInfo {
+  notes: string;
+  links: {label: string; url: string}[];
+}
+
 export interface Campaign {
+  /** When true the campaign waits for the admin to click Start. */
+  manualStart?: boolean;
+  /** Set when the admin clicks Start (dates then begin that day). */
+  startedAt?: string;
+  testerInfo?: TesterInfo;
   /** The web app / app store link testers are testing. */
   appUrl?: string;
   appPreview?: LinkPreview;
