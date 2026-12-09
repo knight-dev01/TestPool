@@ -1,6 +1,7 @@
 import type {User} from 'firebase/auth';
 import {LogOut} from 'lucide-react';
 import {useEffect, useState} from 'react';
+import {useAuth} from '../lib/auth.ts';
 import {
   getCurrentGoogleUser,
   getGoogleAccessToken,
@@ -24,6 +25,9 @@ export function GoogleConnectControl({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const {user: appUser} = useAuth();
+  // Admin accounts get Drive + Sheets; everyone else Drive file access only.
+  const mode = appUser?.accountRole === 'admin' ? 'admin' : 'tester';
 
   useEffect(() => {
     const unsub = initGoogleAuth(
@@ -45,7 +49,7 @@ export function GoogleConnectControl({
     setBusy(true);
     setError('');
     try {
-      const res = await signInWithGoogleWorkspace();
+      const res = await signInWithGoogleWorkspace(mode);
       setUser(res.user);
       setConnected(true);
       onAuthChange?.(true, res.user);

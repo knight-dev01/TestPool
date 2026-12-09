@@ -1,14 +1,10 @@
-import {ArrowLeft, Check, FolderPlus, GitBranch, Save} from 'lucide-react';
+import {ArrowLeft, Check, GitBranch, Save} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {AdminOnlyGuard} from '../components/AdminOnlyGuard.tsx';
 import {AppShell} from '../components/AppShell.tsx';
 import {CustomFieldsBuilder} from '../components/CustomFieldsBuilder.tsx';
 import {fetchCampaign, saveCampaignApi} from '../lib/api.ts';
 import {useAuth} from '../lib/auth.ts';
-import {
-  createEvidenceDriveFolder,
-  getGoogleAccessToken,
-} from '../lib/googleWorkspace.ts';
 import {getCachedCampaign} from '../lib/storage.ts';
 import {
   extractDriveFolderId,
@@ -78,7 +74,6 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
     useState<VisibleFieldsConfig | null>(null);
   const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([]);
   const [googleDriveFolderUrl, setGoogleDriveFolderUrl] = useState('');
-  const [creatingDriveFolder, setCreatingDriveFolder] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
   const [error, setError] = useState('');
@@ -132,32 +127,6 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
       active = false;
     };
   }, [campaignId]);
-
-  async function handleCreateDriveFolder() {
-    if (!campaign) return;
-    setCreatingDriveFolder(true);
-    setError('');
-    try {
-      const folder = await createEvidenceDriveFolder(name.trim() || campaign.name);
-      setGoogleDriveFolderUrl(folder.webViewLink);
-      const res = await saveCampaignApi(campaign.id, {
-        googleDriveFolderId: folder.id,
-        googleDriveFolderUrl: folder.webViewLink,
-      });
-      setCampaign(res.campaign);
-      hydrate(res.campaign);
-      setSavedMsg('Shared Evidence Google Drive folder created and linked.');
-      window.setTimeout(() => setSavedMsg(''), 3500);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to create Google Drive folder',
-      );
-    } finally {
-      setCreatingDriveFolder(false);
-    }
-  }
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();

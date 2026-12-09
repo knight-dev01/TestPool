@@ -1,6 +1,7 @@
 import {ExternalLink, FileSpreadsheet, RefreshCw} from 'lucide-react';
 import {useState} from 'react';
 import {saveCampaignApi} from '../lib/api.ts';
+import {useAuth} from '../lib/auth.ts';
 import {
   createCampaignSpreadsheet,
   getGoogleAccessToken,
@@ -21,6 +22,10 @@ export function GoogleSheetSyncBar({
   summary,
   onCampaignUpdated,
 }: GoogleSheetSyncBarProps) {
+  const {user} = useAuth();
+  const isCompanyAdmin = Boolean(
+    user && user.accountRole === 'admin' && campaign.ownerId === user.uid,
+  );
   const [connected, setConnected] = useState(() =>
     Boolean(getGoogleAccessToken()),
   );
@@ -60,6 +65,9 @@ export function GoogleSheetSyncBar({
       setBusy(false);
     }
   }
+
+  // Company spreadsheet sync is for the campaign's admin only.
+  if (!isCompanyAdmin) return null;
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5">

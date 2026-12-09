@@ -4,15 +4,9 @@ import {
   ChevronUp,
   ExternalLink,
   FolderOpen,
-  FolderPlus,
   GitBranch,
 } from 'lucide-react';
 import {useMemo, useState} from 'react';
-import {saveCampaignApi} from '../lib/api.ts';
-import {
-  createEvidenceDriveFolder,
-  getGoogleAccessToken,
-} from '../lib/googleWorkspace.ts';
 import type {Campaign} from '../types/testpool.ts';
 
 interface CampaignActivityBarProps {
@@ -32,8 +26,6 @@ export function CampaignActivityBar({
 }: CampaignActivityBarProps) {
   const [openFeed, setOpenFeed] = useState(false);
   const [openHistory, setOpenHistory] = useState(false);
-  const [creatingFolder, setCreatingFolder] = useState(false);
-  const [folderError, setFolderError] = useState('');
 
   const [lastSeenIso, setLastSeenIso] = useState<string>(() => {
     try {
@@ -45,7 +37,6 @@ export function CampaignActivityBar({
 
   const notifications = campaign.notifications ?? [];
   const versionHistory = campaign.versionHistory ?? [];
-  const hasWorkspaceToken = Boolean(getGoogleAccessToken());
 
   const unreadCount = useMemo(() => {
     if (!lastSeenIso) return notifications.length;
@@ -64,27 +55,6 @@ export function CampaignActivityBar({
       } catch {
         // ignore storage errors
       }
-    }
-  }
-
-  async function handleCreateSharedFolder() {
-    setCreatingFolder(true);
-    setFolderError('');
-    try {
-      const folder = await createEvidenceDriveFolder(campaign.name);
-      const res = await saveCampaignApi(campaign.id, {
-        googleDriveFolderId: folder.id,
-        googleDriveFolderUrl: folder.webViewLink,
-      });
-      onCampaignUpdated(res.campaign);
-    } catch (err) {
-      setFolderError(
-        err instanceof Error
-          ? err.message
-          : 'Connect Google in Admin first to create a Drive folder',
-      );
-    } finally {
-      setCreatingFolder(false);
     }
   }
 
@@ -145,10 +115,6 @@ export function CampaignActivityBar({
           </button>
         </div>
       </div>
-
-      {folderError && (
-        <p className="text-xs font-medium text-rose-600">{folderError}</p>
-      )}
 
       {openFeed && (
         <div className="pt-3 border-t border-slate-200 space-y-2 spring-enter">

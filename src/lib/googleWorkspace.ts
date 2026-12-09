@@ -10,19 +10,36 @@ import firebaseConfig from '../../firebase-applet-config.json';
 import {formatCurrency} from './calculate.ts';
 import type {Campaign, CampaignSummary} from '../types/testpool.ts';
 
-export const SCOPES = [
-  'https://www.googleapis.com/auth/drive.file',
-  'https://www.googleapis.com/auth/spreadsheets',
-];
+const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+
+/**
+ * Google access by role. Testers only get drive.file (files TestPool creates
+ * in their own Drive, for evidence upload). Only admins get Sheets, so only
+ * they can create or sync the company spreadsheet.
+ */
+export type WorkspaceMode = 'admin' | 'tester';
+export const SCOPES_BY_MODE: Record<WorkspaceMode, string[]> = {
+  admin: [DRIVE_FILE_SCOPE, SHEETS_SCOPE],
+  tester: [DRIVE_FILE_SCOPE],
+};
 
 const workspaceApp = getApps().some((a) => a.name === 'workspace')
   ? getApp('workspace')
   : initializeApp(firebaseConfig, 'workspace');
 const auth = getAuth(workspaceApp);
 
-const provider = new GoogleAuthProvider();
-for (const scope of SCOPES) {
-  provider.addScope(scope);
+function providerFor(mode: WorkspaceMode): GoogleAuthProvider {
+  const p = new GoogleAuthProvider();
+  for (const scope of SCOPES_BY_MODE[mode]) p.addScope(scope);
+  return p;
+}
+
+let sheetsAccessGranted = false;
+
+/** True only after an admin-mode connection (Sheets scope requested). */
+export function hasSheetsAccess(): boolean {
+  return Boolean(cachedAccessToken) && sheetsAccessGranted;
 }
 
 let isSigningIn = false;
@@ -48,18 +65,21 @@ export function initGoogleAuth(
   });
 }
 
-export async function signInWithGoogleWorkspace(): Promise<{
+export async function signInWithGoogleWorkspace(
+  mode: WorkspaceMode = 'tester',
+): Promise<{
   user: User;
   accessToken: string;
 }> {
   isSigningIn = true;
   try {
-    const result = await signInWithPopup(auth, provider);
+    const result = await signInWithPopup(auth, providerFor(mode));
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new Error('Could not obtain Google Workspace access token');
     }
     cachedAccessToken = credential.accessToken;
+    sheetsAccessGranted = mode === 'admin';
     return {user: result.user, accessToken: cachedAccessToken};
   } finally {
     isSigningIn = false;
@@ -69,6 +89,7 @@ export async function signInWithGoogleWorkspace(): Promise<{
 export async function signOutGoogleWorkspace(): Promise<void> {
   await auth.signOut();
   cachedAccessToken = null;
+  sheetsAccessGranted = false;
 }
 
 export function getGoogleAccessToken(): string | null {
@@ -77,6 +98,13 @@ export function getGoogleAccessToken(): string | null {
 
 export function getCurrentGoogleUser(): User | null {
   return auth.currentUser;
+}
+
+async function requireSheetsToken(): Promise<string> {
+  if (!hasSheetsAccess()) {
+    throw new Error('Only admins can sync Google Sheets.');
+  }
+  return requireToken();
 }
 
 async function requireToken(): Promise<string> {
@@ -94,7 +122,7 @@ export interface DriveFileItem {
 }
 
 export async function listTestPoolSpreadsheets(): Promise<DriveFileItem[]> {
-  const token = await requireToken();
+  const token = await requireSheetsToken();
   const q = encodeURIComponent(
     "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false",
   );
@@ -112,35 +140,6 @@ export async function listTestPoolSpreadsheets(): Promise<DriveFileItem[]> {
   }
   const data = (await res.json()) as {files?: DriveFileItem[]};
   return data.files ?? [];
-}
-
-export async function createEvidenceDriveFolder(
-  campaignName: string,
-): Promise<{id: string; webViewLink: string}> {
-  const token = await requireToken();
-  const res = await fetch(
-    'https://www.googleapis.com/drive/v3/files?fields=id,webViewLink',
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        name: `TestPool Evidence - ${campaignName}`,
-        mimeType: 'application/vnd.google-apps.folder',
-      }),
-    },
-  );
-  if (!res.ok) {
-    throw new Error(`Failed to create Drive folder (${res.status})`);
-  }
-  const data = (await res.json()) as {id: string; webViewLink?: string};
-  return {
-    id: data.id,
-    webViewLink:
-      data.webViewLink || `https://drive.google.com/drive/folders/${data.id}`,
-  };
 }
 
 /**
@@ -375,7 +374,7 @@ export async function createCampaignSpreadsheet(
   campaign: Campaign,
   summary: CampaignSummary,
 ): Promise<{spreadsheetId: string; spreadsheetUrl: string}> {
-  const token = await requireToken();
+  const token = await requireSheetsToken();
   const createRes = await fetch(
     'https://sheets.googleapis.com/v4/spreadsheets',
     {
@@ -414,7 +413,7 @@ export async function writeCampaignToSpreadsheet(
   campaign: Campaign,
   summary: CampaignSummary,
 ): Promise<void> {
-  const token = await requireToken();
+  const token = await requireSheetsToken();
 
   // Inspect existing sheet tabs first (never assume fixed names blindly)
   const metaRes = await fetch(
