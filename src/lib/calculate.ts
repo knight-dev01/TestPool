@@ -1,0 +1,598 @@
+import type {
+  BadgeId,
+  Campaign,
+  CampaignSummary,
+  CurrencySymbol,
+  LeagueName,
+  LevelDefinition,
+  LevelProgress,
+  PointsConfig,
+  TestLog,
+  TestResult,
+  TestSeverity,
+  Tester,
+  TesterStanding,
+} from '../types/testpool.ts';
+
+export const LEVELS: LevelDefinition[] = [
+  {name: 'Newbie', minXp: 0, badge: 'L1'},
+  {name: 'Scout', minXp: 100, badge: 'L2'},
+  {name: 'Hunter', minXp: 250, badge: 'L3'},
+  {name: 'Guardian', minXp: 400, badge: 'L4'},
+  {name: 'Champion', minXp: 600, badge: 'L5'},
+];
+
+export const LEAGUE_ORDER: LeagueName[] = [
+  'Bronze',
+  'Silver',
+  'Gold',
+  'Diamond',
+];
+
+export const LEAGUE_META: Record<
+  LeagueName,
+  {emoji: string; label: string; colorClass: string}
+> = {
+  Bronze: {
+    emoji: 'BRZ',
+    label: 'Bronze',
+    colorClass: 'text-amber-700',
+  },
+  Silver: {
+    emoji: 'SLV',
+    label: 'Silver',
+    colorClass: 'text-slate-600',
+  },
+  Gold: {
+    emoji: 'GLD',
+    label: 'Gold',
+    colorClass: 'text-amber-600',
+  },
+  Diamond: {
+    emoji: 'DMD',
+    label: 'Diamond',
+    colorClass: 'text-sky-700',
+  },
+};
+
+export interface BadgeMeta {
+  id: BadgeId;
+  name: string;
+  emoji: string;
+  description: string;
+}
+
+export const BADGE_DEFINITIONS: BadgeMeta[] = [
+  {
+    id: 'first-bug',
+    name: 'First Report',
+    emoji: '01',
+    description: 'Logged your first failed test case or defect report.',
+  },
+  {
+    id: 'critical-hunter',
+    name: 'Critical Issue',
+    emoji: '02',
+    description: 'Documented a Critical severity issue with proof.',
+  },
+  {
+    id: '7-day-warrior',
+    name: 'Full Sprint',
+    emoji: '03',
+    description: 'Logged test cases on every day of the sprint.',
+  },
+  {
+    id: 'duplicate-slayer',
+    name: 'Original Finder',
+    emoji: '04',
+    description: 'Logged 3+ original non-duplicate findings.',
+  },
+  {
+    id: 'improvement-star',
+    name: 'Product Note',
+    emoji: '05',
+    description: 'Submitted a UX or product improvement suggestion.',
+  },
+];
+
+export function getLocalDateString(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function parseDateUtc(dateStr: string): number {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (!y || !m || !d) return NaN;
+  return Date.UTC(y, m - 1, d);
+}
+
+export function addDaysToDateStr(dateStr: string, offsetDays: number): string {
+  const ms = parseDateUtc(dateStr);
+  if (Number.isNaN(ms)) return dateStr;
+  const next = new Date(ms + offsetDays * 86_400_000);
+  const y = next.getUTCFullYear();
+  const m = String(next.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(next.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getCampaignTotalDays(startDate: string, endDate: string): number {
+  const startMs = parseDateUtc(startDate);
+  const endMs = parseDateUtc(endDate);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) {
+    return 1;
+  }
+  return Math.floor((endMs - startMs) / 86_400_000) + 1;
+}
+
+export function getDayNumberForDate(startDate: string, logDate: string): number {
+  const startMs = parseDateUtc(startDate);
+  const logMs = parseDateUtc(logDate);
+  if (Number.isNaN(startMs) || Number.isNaN(logMs)) return 1;
+  const diff = Math.floor((logMs - startMs) / 86_400_000) + 1;
+  return Math.max(1, diff);
+}
+
+export function calculateLogXp(
+  testResult: TestResult,
+  severity: TestSeverity,
+  isDuplicate: boolean,
+  pointsConfig: PointsConfig,
+  manualXp?: number | null,
+): number {
+  if (typeof manualXp === 'number' && Number.isFinite(manualXp) && manualXp >= 0) {
+    return Math.round(manualXp);
+  }
+  if (testResult === 'Pass') {
+    return pointsConfig.pass;
+  }
+  switch (severity) {
+    case 'Minor':
+      return isDuplicate ? pointsConfig.minorDup : pointsConfig.minorFull;
+    case 'Major':
+      return isDuplicate ? pointsConfig.majorDup : pointsConfig.majorFull;
+    case 'Critical':
+      return isDuplicate ? pointsConfig.criticalDup : pointsConfig.criticalFull;
+    case 'Improvement':
+      return isDuplicate
+        ? pointsConfig.improvementDup
+        : pointsConfig.improvementFull;
+    case 'None':
+    default:
+      return pointsConfig.pass;
+  }
+}
+
+export function mround(value: number, step: number): number {
+  if (!Number.isFinite(value)) return 0;
+  if (!step || step <= 0) return Math.round(value);
+  return Math.round(value / step) * step;
+}
+
+export function calculateLevel(totalXp: number): LevelProgress {
+  let currentIndex = 0;
+  for (let i = 0; i < LEVELS.length; i += 1) {
+    if (totalXp >= LEVELS[i].minXp) {
+      currentIndex = i;
+    }
+  }
+  const current = LEVELS[currentIndex];
+  const next =
+    currentIndex < LEVELS.length - 1 ? LEVELS[currentIndex + 1] : null;
+  if (!next) {
+    return {
+      current,
+      next: null,
+      progress: 1,
+      xpToNext: 0,
+      isMax: true,
+    };
+  }
+  const span = Math.max(1, next.minXp - current.minXp);
+  const progress = Math.min(1, Math.max(0, (totalXp - current.minXp) / span));
+  return {
+    current,
+    next,
+    progress,
+    xpToNext: Math.max(0, next.minXp - totalXp),
+    isMax: false,
+  };
+}
+
+export function calculateBadges(
+  testerLogs: TestLog[],
+  daysLogged: number,
+  totalDays: number,
+): BadgeId[] {
+  const badges: BadgeId[] = [];
+  const bugLogs = testerLogs.filter((l) => l.testResult === 'Fail');
+  if (bugLogs.length > 0) {
+    badges.push('first-bug');
+  }
+  if (
+    bugLogs.some((l) => l.severity === 'Critical')
+  ) {
+    badges.push('critical-hunter');
+  }
+  if (daysLogged >= Math.min(7, totalDays) && daysLogged >= totalDays) {
+    badges.push('7-day-warrior');
+  }
+  const uniqueFindings = bugLogs.filter(
+    (l) => !l.isDuplicate && l.severity !== 'None',
+  );
+  if (uniqueFindings.length >= 3) {
+    badges.push('duplicate-slayer');
+  }
+  if (testerLogs.some((l) => l.severity === 'Improvement')) {
+    badges.push('improvement-star');
+  }
+  return badges;
+}
+
+export function calculateStreakState(
+  uniqueDates: string[],
+  campaignStart: string,
+  campaignEnd: string,
+  todayStr: string,
+): {
+  streak: number;
+  loggedToday: boolean;
+  needsLogToday: boolean;
+  streakBroken: boolean;
+} {
+  const dateSet = new Set(uniqueDates);
+  const loggedToday = dateSet.has(todayStr);
+
+  // Determine anchor day to inspect streak up to
+  const inSprint = todayStr >= campaignStart && todayStr <= campaignEnd;
+  const afterSprint = todayStr > campaignEnd;
+
+  let anchor = todayStr;
+  if (afterSprint) {
+    anchor = campaignEnd;
+  }
+
+  const countBackwards = (startDay: string): number => {
+    let count = 0;
+    let cursor = startDay;
+    while (dateSet.has(cursor)) {
+      count += 1;
+      cursor = addDaysToDateStr(cursor, -1);
+    }
+    return count;
+  };
+
+  if (dateSet.has(anchor)) {
+    return {
+      streak: countBackwards(anchor),
+      loggedToday,
+      needsLogToday: inSprint && !loggedToday,
+      streakBroken: false,
+    };
+  }
+
+  const yesterday = addDaysToDateStr(anchor, -1);
+  if (dateSet.has(yesterday) && !afterSprint) {
+    return {
+      streak: countBackwards(yesterday),
+      loggedToday,
+      needsLogToday: inSprint && !loggedToday,
+      streakBroken: false,
+    };
+  }
+
+  // If before sprint or on day 1 with no logs yet
+  if (todayStr <= campaignStart) {
+    const sorted = [...dateSet].sort();
+    const latest = sorted[sorted.length - 1];
+    if (latest && (latest === todayStr || latest === yesterday)) {
+      return {
+        streak: countBackwards(latest),
+        loggedToday,
+        needsLogToday: !loggedToday,
+        streakBroken: false,
+      };
+    }
+    return {
+      streak: 0,
+      loggedToday,
+      needsLogToday: todayStr === campaignStart && !loggedToday,
+      streakBroken: false,
+    };
+  }
+
+  return {
+    streak: 0,
+    loggedToday,
+    needsLogToday: inSprint && !loggedToday,
+    streakBroken: uniqueDates.length > 0,
+  };
+}
+
+export function promoteLeague(current: LeagueName): LeagueName {
+  const idx = LEAGUE_ORDER.indexOf(current);
+  if (idx < 0 || idx >= LEAGUE_ORDER.length - 1) return current;
+  return LEAGUE_ORDER[idx + 1];
+}
+
+export function isCampaignExpiredByClock(
+  campaign: Campaign,
+  now: Date = new Date(),
+): boolean {
+  const todayStr = getLocalDateString(now);
+  return todayStr > campaign.endDate;
+}
+
+export function calculateCampaignSummary(
+  campaign: Campaign,
+  now: Date = new Date(),
+): CampaignSummary {
+  const todayStr = getLocalDateString(now);
+  const totalDays = getCampaignTotalDays(campaign.startDate, campaign.endDate);
+  const effectiveLocked =
+    campaign.isLocked || isCampaignExpiredByClock(campaign, now);
+
+  // Group logs by testerId
+  const logsByTester = new Map<string, TestLog[]>();
+  for (const tester of campaign.testers) {
+    logsByTester.set(tester.id, []);
+  }
+  for (const log of campaign.logs) {
+    const arr = logsByTester.get(log.testerId);
+    if (arr) {
+      arr.push(log);
+    } else {
+      logsByTester.set(log.testerId, [log]);
+    }
+  }
+
+  const sharingMode = campaign.sharingMode || 'auto';
+  const overrides = campaign.manualOverrides || {};
+
+  // Step 1: Compute base XP, Days Logged, Participation Money
+  const prelim = campaign.testers.map((tester: Tester) => {
+    const override = overrides[tester.id];
+    const testerLogs = (logsByTester.get(tester.id) ?? []).map((log) => ({
+      ...log,
+      xp: calculateLogXp(
+        log.testResult,
+        log.severity,
+        log.isDuplicate,
+        campaign.pointsConfig,
+        log.manualXp,
+      ),
+    }));
+
+    const uniqueDates = Array.from(new Set(testerLogs.map((l) => l.date)));
+    const daysLogged = uniqueDates.length;
+
+    const baseXp = testerLogs.reduce((sum, l) => sum + l.xp, 0);
+    const streakBonusApplied =
+      daysLogged >= totalDays ? campaign.streakBonus : 0;
+    const autoTotalXp = baseXp + streakBonusApplied;
+    const totalXp =
+      typeof override?.manualXp === 'number' &&
+      Number.isFinite(override.manualXp) &&
+      override.manualXp >= 0
+        ? Math.round(override.manualXp)
+        : autoTotalXp;
+
+    const autoParticipation =
+      daysLogged >= totalDays
+        ? campaign.maxParticipation
+        : daysLogged * campaign.dailyRate;
+
+    const participationMoney =
+      sharingMode === 'manual_percent'
+        ? 0
+        : sharingMode === 'manual_amount' &&
+            typeof override?.participationAmount === 'number' &&
+            Number.isFinite(override.participationAmount)
+          ? Math.max(0, override.participationAmount)
+          : autoParticipation;
+
+    const streakState = calculateStreakState(
+      uniqueDates,
+      campaign.startDate,
+      campaign.endDate,
+      todayStr,
+    );
+
+    const qualifiesForPerformance = daysLogged >= campaign.minDaysToQualify;
+    const levelInfo = calculateLevel(totalXp);
+    const badges = calculateBadges(testerLogs, daysLogged, totalDays);
+
+    return {
+      tester,
+      override,
+      logs: testerLogs,
+      casesCount: testerLogs.length,
+      daysLogged,
+      streak: streakState.streak,
+      loggedToday: streakState.loggedToday,
+      needsLogToday: streakState.needsLogToday,
+      streakBroken: streakState.streakBroken,
+      baseXp,
+      streakBonusApplied,
+      totalXp,
+      participationMoney,
+      qualifiesForPerformance,
+      levelInfo,
+      badges,
+    };
+  });
+
+  // Step 2: Performance Pot & Shares
+  const totalParticipation = prelim.reduce(
+    (sum, item) => sum + item.participationMoney,
+    0,
+  );
+  const performancePot = Math.max(0, campaign.totalPool - totalParticipation);
+  const qualifiers = prelim.filter((p) => p.qualifiesForPerformance);
+  const totalQualifierXp = qualifiers.reduce((sum, p) => sum + p.totalXp, 0);
+
+  // Step 3: Earnings & Rounding (Automatic vs Manual % vs Manual Amount)
+  const withEarnings = prelim.map((item) => {
+    const ov = item.override;
+    let performanceShare = 0;
+    let totalEarnings = 0;
+    let roundedPayout = 0;
+    let isManualPayout = false;
+    let manualSharePercent: number | undefined;
+
+    if (sharingMode === 'manual_percent') {
+      const pct = Math.max(0, ov?.sharePercent ?? 0);
+      manualSharePercent = pct;
+      performanceShare = (campaign.totalPool * pct) / 100;
+      totalEarnings = performanceShare;
+      roundedPayout = mround(totalEarnings, campaign.roundingStep);
+      isManualPayout = true;
+    } else if (sharingMode === 'manual_amount') {
+      performanceShare = Math.max(0, ov?.performanceAmount ?? 0);
+      if (
+        typeof ov?.finalPayout === 'number' &&
+        Number.isFinite(ov.finalPayout)
+      ) {
+        totalEarnings = Math.max(0, ov.finalPayout);
+        roundedPayout = Math.round(totalEarnings);
+      } else {
+        totalEarnings = item.participationMoney + performanceShare;
+        roundedPayout = mround(totalEarnings, campaign.roundingStep);
+      }
+      isManualPayout = true;
+    } else {
+      performanceShare =
+        !item.qualifiesForPerformance || totalQualifierXp <= 0
+          ? 0
+          : (item.totalXp / totalQualifierXp) * performancePot;
+      totalEarnings = item.participationMoney + performanceShare;
+      roundedPayout = mround(totalEarnings, campaign.roundingStep);
+    }
+
+    return {
+      ...item,
+      performanceShare,
+      totalEarnings,
+      roundedPayout,
+      isManualPayout,
+      manualSharePercent,
+    };
+  });
+
+  // Step 4: Sort leaderboard & assign ranks + top-3 promotion at campaign finish
+  withEarnings.sort((a, b) => {
+    if (b.totalXp !== a.totalXp) return b.totalXp - a.totalXp;
+    if (b.roundedPayout !== a.roundedPayout)
+      return b.roundedPayout - a.roundedPayout;
+    if (b.daysLogged !== a.daysLogged) return b.daysLogged - a.daysLogged;
+    if (b.casesCount !== a.casesCount) return b.casesCount - a.casesCount;
+    return a.tester.name.localeCompare(b.tester.name);
+  });
+
+  const standings: TesterStanding[] = withEarnings.map((item, idx) => {
+    const rank = idx + 1;
+    const effectiveLeague =
+      effectiveLocked && rank <= 3 && item.totalXp > 0
+        ? promoteLeague(item.tester.league)
+        : item.tester.league;
+
+    return {
+      rank,
+      tester: item.tester,
+      logs: item.logs,
+      casesCount: item.casesCount,
+      daysLogged: item.daysLogged,
+      streak: item.streak,
+      loggedToday: item.loggedToday,
+      needsLogToday: item.needsLogToday,
+      streakBroken: item.streakBroken,
+      baseXp: item.baseXp,
+      streakBonusApplied: item.streakBonusApplied,
+      totalXp: item.totalXp,
+      participationMoney: item.participationMoney,
+      qualifiesForPerformance: item.qualifiesForPerformance,
+      performanceShare: item.performanceShare,
+      totalEarnings: item.totalEarnings,
+      roundedPayout: item.roundedPayout,
+      levelInfo: item.levelInfo,
+      badges: item.badges,
+      effectiveLeague,
+      isManualPayout: item.isManualPayout,
+      manualSharePercent: item.manualSharePercent,
+    };
+  });
+
+  return {
+    totalDays,
+    totalParticipation,
+    performancePot,
+    totalQualifierXp,
+    qualifiersCount: qualifiers.length,
+    standings,
+    effectiveLocked,
+  };
+}
+
+export function formatCurrency(
+  amount: number,
+  currency: CurrencySymbol,
+): string {
+  const rounded = Math.round(amount);
+  return `${currency}${rounded.toLocaleString('en-US')}`;
+}
+
+export function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+export function getPooMascotMessage(
+  standing: TesterStanding | undefined,
+  campaign: Campaign,
+  todayStr: string,
+): {text: string; tone: 'alert' | 'success' | 'encourage'} {
+  if (!standing) {
+    return {
+      text: 'Join this campaign roster to start logging test cases with Drive evidence.',
+      tone: 'encourage',
+    };
+  }
+  if (campaign.isLocked || todayStr > campaign.endDate) {
+    return {
+      text: `Sprint complete. Final rank #${standing.rank} with ${standing.totalXp} pts.`,
+      tone: 'success',
+    };
+  }
+  if (todayStr < campaign.startDate && !campaign.allowEarlyTesting) {
+    return {
+      text: `Testing opens ${campaign.startDate}. Review the rules and Shared Drive before starting.`,
+      tone: 'encourage',
+    };
+  }
+  if (!standing.loggedToday) {
+    if (standing.streak > 0) {
+      return {
+        text: `No log submitted today yet. Keep your ${standing.streak}-day testing record continuous.`,
+        tone: 'alert',
+      };
+    }
+    return {
+      text: `Log 1 test with Google Drive proof today to record +${formatCurrency(campaign.dailyRate, campaign.currency)} participation.`,
+      tone: 'alert',
+    };
+  }
+  if (!standing.levelInfo.isMax && standing.levelInfo.xpToNext <= 40) {
+    return {
+      text: `${standing.levelInfo.xpToNext} pts away from the ${standing.levelInfo.next?.name} tier.`,
+      tone: 'success',
+    };
+  }
+  return {
+    text: `Today's participation is recorded toward the ${formatCurrency(campaign.totalPool, campaign.currency)} offline team split.`,
+    tone: 'success',
+  };
+}

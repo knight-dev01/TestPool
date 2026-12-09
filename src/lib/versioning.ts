@@ -1,0 +1,85 @@
+export const PLATFORM_VERSION = 'v1.4.0';
+
+export interface PlatformReleaseNote {
+  version: string;
+  title: string;
+  highlights: string[];
+}
+
+export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.4.0',
+    title: 'Evidence-First Drive Links, Custom Fields & Versioning',
+    highlights: [
+      'Required Google Drive evidence links on every logged test case.',
+      'Shared Evidence Drive folder linking so Drive permissions notify team authorities automatically, paired with an in-app Evidence & Activity feed.',
+      'Admin-defined custom fields (text, number, dropdown, URL) reflected in log forms, previews, CSVs, and Google Sheets.',
+      'Campaign rule versioning (v1, v2...) with change history and per-log version tracking.',
+      'Simple, professional onboarding narrative with responsive spring micro-physics.',
+    ],
+  },
+  {
+    version: 'v1.3.0',
+    title: 'Team Auth, Staff Accounts & 5–15 Capacity Controls',
+    highlights: [
+      'Two-step Admin and Staff/Tester authentication with Google Sign-In or email & password.',
+      'Admin-created staff tester logins with one-click credential copy and direct campaign enrollment.',
+      'Dedicated User Workspace (/my) separated from the Admin Studio.',
+      'Strict 5–15 user limits per campaign enforced on the server.',
+    ],
+  },
+  {
+    version: 'v1.2.0',
+    title: 'Structured QA Template, Rules Overlay & Split Modes',
+    highlights: [
+      'Standard QA execution header (Project, Module, Release Version, Designer, Pre-condition, Dependencies, Priority) and case row layout.',
+      'Mandatory Rules Set overlay shown before entering forms.',
+      'Admin-only Google Sheets management and Automatic vs Manual % / Manual Amount calculation modes.',
+    ],
+  },
+  {
+    version: 'v1.1.0',
+    title: 'Quick Links & Campaign Lifecycle',
+    highlights: [
+      'One-click shareable quick links (like Google Meet) with inline rename and copy.',
+      'Campaign cloning for follow-up rounds and permanent campaign deletion.',
+    ],
+  },
+  {
+    version: 'v1.0.0',
+    title: 'Core Pool Tracker & Fair Split Engine',
+    highlights: [
+      'Daily participation allowance, severity weighting, duplicate timestamp checks, and rounded payout distribution.',
+      'Live team standings and CSV exports.',
+    ],
+  },
+];
+
+export function isValidGoogleDriveUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'drive.google.com' ||
+      host.endsWith('.drive.google.com') ||
+      host === 'docs.google.com' ||
+      host.endsWith('.docs.google.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function extractDriveFolderId(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const folderMatch = trimmed.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+  if (folderMatch) return folderMatch[1];
+  const idParamMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (idParamMatch) return idParamMatch[1];
+  if (/^[a-zA-Z0-9_-]{10,80}$/.test(trimmed)) return trimmed;
+  return '';
+}

@@ -1,0 +1,111 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Nunito', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-body: 'Plus Jakarta Sans', 'Nunito', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --ease-spring: cubic-bezier(0.22, 1.35, 0.36, 1);
+    --ease-settle: cubic-bezier(0.16, 1, 0.3, 1);
+    color-scheme: light;
+  }
+
+  html,
+  body {
+    font-family: var(--font-body);
+    background-color: #f8fafc;
+    color: #0f172a;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes tpSpringIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes tpSpringModal {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.spring-enter {
+  animation: tpSpringIn 300ms var(--ease-settle) both;
+}
+
+.spring-modal {
+  animation: tpSpringModal 280ms var(--ease-spring) both;
+}
+
+.spring-card {
+  transition:
+    transform 240ms var(--ease-spring),
+    box-shadow 220ms var(--ease-settle),
+    border-color 180ms ease;
+  will-change: transform;
+}
+
+.spring-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px -14px rgba(15, 23, 42, 0.14);
+}
+
+.spring-card:active {
+  transform: translateY(0) scale(0.992);
+}
+
+.spring-btn {
+  transition:
+    transform 200ms var(--ease-spring),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 180ms var(--ease-settle);
+  will-change: transform;
+}
+
+.spring-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.spring-btn:active:not(:disabled) {
+  transform: scale(0.975) translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spring-enter,
+  .spring-modal {
+    animation: none !important;
+  }
+
+  .spring-card,
+  .spring-btn {
+    transition: background-color 150ms ease, border-color 150ms ease !important;
+    transform: none !important;
+  }
+}

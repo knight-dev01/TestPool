@@ -1,0 +1,1429 @@
+import {
+  Check,
+  CopyPlus,
+  Download,
+  ExternalLink,
+  Eye,
+  Lock,
+  RotateCcw,
+  Save,
+  Trash2,
+  Unlock,
+  X,
+} from 'lucide-react';
+import {useEffect, useMemo, useState} from 'react';
+import {AdminOnlyGuard} from '../components/AdminOnlyGuard.tsx';
+import {AppShell} from '../components/AppShell.tsx';
+import {BrandLogo} from '../components/BrandLogo.tsx';
+import {CampaignActivityBar} from '../components/CampaignActivityBar.tsx';
+import {DeleteCampaignModal} from '../components/DeleteCampaignModal.tsx';
+import {GoogleSheetSyncBar} from '../components/GoogleSheetSyncBar.tsx';
+import {
+  cloneCampaignApi,
+  deleteCampaignApi,
+  fetchCampaign,
+  runAdminActionApi,
+  saveCampaignApi,
+} from '../lib/api.ts';
+import {useAuth} from '../lib/auth.ts';
+import {
+  addDaysToDateStr,
+  calculateCampaignSummary,
+  formatCurrency,
+  getLocalDateString,
+} from '../lib/calculate.ts';
+import {getCachedCampaign} from '../lib/storage.ts';
+import {
+  MAX_CAMPAIGN_USERS,
+  MIN_CAMPAIGN_USERS,
+  type Campaign,
+  type ManualPayoutOverride,
+  type SharingMode,
+  type TestLog,
+  type TestSeverity,
+} from '../types/testpool.ts';
+
+interface AdminPageProps {
+  campaignId: string;
+  onNavigate: (path: string) => void;
+}
+
+export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
+  const {user} = useAuth();
+  const [campaign, setCampaign] = useState<Campaign | null>(() =>
+    getCachedCampaign(campaignId),
+  );
+  const [loading, setLoading] = useState(!campaign);
+  const [activeSection, setActiveSection] = useState<'logs' | 'payouts'>('logs');
+  const [search, setSearch] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [previewLog, setPreviewLog] = useState<TestLog | null>(null);
+  const [editingXpLogId, setEditingXpLogId] = useState<string | null>(null);
+  const [editingXpValue, setEditingXpValue] = useState('');
+
+  const [showClone, setShowClone] = useState(false);
+  const [cloneName, setCloneName] = useState('');
+  const [cloneStart, setCloneStart] = useState(getLocalDateString());
+  const [cloneEnd, setCloneEnd] = useState(
+    addDaysToDateStr(getLocalDateString(), 6),
+  );
+  const [cloning, setCloning] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deletingCampaign, setDeletingCampaign] = useState(false);
+
+  // Manual vs Auto Calculations & Sharing state
+  const [sharingMode, setSharingMode] = useState<SharingMode>('auto');
+  const [overridesDraft, setOverridesDraft] = useState<
+    Record<string, ManualPayoutOverride>
+  >({});
+  const [savingSharing, setSavingSharing] = useState(false);
+  const [sharingMsg, setSharingMsg] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const data = await fetchCampaign(campaignId);
+        if (active) {
+          setCampaign(data);
+          setCloneName(`${data.name} Round 2`);
+          setSharingMode(data.sharingMode || 'auto');
+          setOverridesDraft(data.manualOverrides || {});
+        }
+      } catch (err) {
+        if (active) {
+          setError(err instanceof Error ? err.message : 'Failed to load');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    if (campaign) {
+      setSharingMode(campaign.sharingMode || 'auto');
+      setOverridesDraft(campaign.manualOverrides || {});
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [campaignId]);
+
+  const summary = useMemo(
+    () => (campaign ? calculateCampaignSummary(campaign) : null),
+    [campaign],
+  );
+
+  const previewSummary = useMemo(() => {
+    if (!campaign) return null;
+    return calculateCampaignSummary({
+      ...campaign,
+      sharingMode,
+      manualOverrides: overridesDraft,
+    });
+  }, [campaign, sharingMode, overridesDraft]);
+
+  const filteredLogs = useMemo(() => {
+    if (!campaign) return [];
+    const q = search.trim().toLowerCase();
+    const sorted = [...campaign.logs].sort((a, b) =>
+      a.createdAt.localeCompare(b.createdAt),
+    );
+    if (!q) return sorted;
+    return sorted.filter(
+      (l) =>
+        l.testerName.toLowerCase().includes(q) ||
+        l.testCaseId.toLowerCase().includes(q) ||
+        (l.testTitle || '').toLowerCase().includes(q) ||
+        (l.moduleName || '').toLowerCase().includes(q) ||
+        l.description.toLowerCase().includes(q) ||
+        l.severity.toLowerCase().includes(q),
+    );
+  }, [campaign, search]);
+
+  async function handleAction(
+    action:
+      | 'toggle_duplicate'
+      | 'update_severity'
+      | 'toggle_lock'
+      | 'delete_log'
+      | 'set_manual_xp',
+    logId?: string,
+    severity?: TestSeverity,
+    manualXp?: number | null,
+  ) {
+    if (!campaign) return;
+    setBusyId(logId || action);
+    setError('');
+    try {
+      const updated = await runAdminActionApi(campaign.id, {
+        action,
+        logId,
+        severity,
+        manualXp,
+      });
+      setCampaign(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Action failed');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleSaveManualLogXp(logId: string) {
+    const trimmed = editingXpValue.trim();
+    const val = trimmed === '' ? null : Math.max(0, Number(trimmed) || 0);
+    await handleAction('set_manual_xp', logId, undefined, val);
+    setEditingXpLogId(null);
+    setEditingXpValue('');
+  }
+
+  function updateOverride(
+    testerId: string,
+    patch: Partial<ManualPayoutOverride>,
+  ) {
+    setOverridesDraft((prev) => ({
+      ...prev,
+      [testerId]: {
+        ...(prev[testerId] || {testerId}),
+        testerId,
+        ...patch,
+      },
+    }));
+  }
+
+  function handlePrefillFromAuto() {
+    if (!campaign) return;
+    const autoSummary = calculateCampaignSummary({
+      ...campaign,
+      sharingMode: 'auto',
+      manualOverrides: {},
+    });
+    const next: Record<string, ManualPayoutOverride> = {};
+    const totalPool = campaign.totalPool || 1;
+    for (const s of autoSummary.standings) {
+      next[s.tester.id] = {
+        testerId: s.tester.id,
+        manualXp: s.totalXp,
+        sharePercent: Number(((s.roundedPayout / totalPool) * 100).toFixed(1)),
+        participationAmount: Math.round(s.participationMoney),
+        performanceAmount: Math.round(s.performanceShare),
+        finalPayout: s.roundedPayout,
+      };
+    }
+    setOverridesDraft(next);
+  }
+
+  async function handleSaveSharing() {
+    if (!campaign) return;
+    setSavingSharing(true);
+    setError('');
+    setSharingMsg('');
+    try {
+      const res = await saveCampaignApi(campaign.id, {
+        sharingMode,
+        manualOverrides: overridesDraft,
+      });
+      setCampaign(res.campaign);
+      setSharingMode(res.campaign.sharingMode || 'auto');
+      setOverridesDraft(res.campaign.manualOverrides || {});
+      setSharingMsg('Calculation mode and payout splits saved.');
+      window.setTimeout(() => setSharingMsg(''), 3000);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to save payout settings',
+      );
+    } finally {
+      setSavingSharing(false);
+    }
+  }
+
+  function handleExportPayoutsCsv() {
+    if (!campaign || !summary) return;
+    const headers = [
+      'Name',
+      'Days',
+      'Points',
+      'Participation',
+      'Performance',
+      'Rounded Split',
+    ];
+    const rows = summary.standings.map((s) => [
+      `"${s.tester.name.replace(/"/g, '""')}"`,
+      s.daysLogged,
+      s.totalXp,
+      Math.round(s.participationMoney),
+      Math.round(s.performanceShare),
+      s.roundedPayout,
+    ]);
+    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], {type: 'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${campaign.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-payouts.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  function handleExportCasesCsv() {
+    if (!campaign) return;
+    const esc = (v: unknown) =>
+      `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const customFields = campaign.customFields ?? [];
+    const headers = [
+      'Project Name',
+      'Module Name',
+      'Release Version',
+      'Test Designed by',
+      'Test Designed date',
+      'Test Executed by',
+      'Test Execution date',
+      'Pre-condition',
+      'Dependencies',
+      'Test Priority',
+      'Test Case#',
+      'Test Title',
+      'Test Summary',
+      'Test Steps',
+      'Test Data',
+      'Expected Result',
+      'Post-condition',
+      'Actual Result',
+      'Status',
+      'Severity',
+      'Duplicate',
+      'Points',
+      'Google Drive Evidence',
+      'Log Version',
+      ...customFields.map((f) => f.label),
+    ];
+    const sorted = [...campaign.logs].sort((a, b) =>
+      a.createdAt.localeCompare(b.createdAt),
+    );
+    const rows = sorted.map((l) => [
+      esc(l.projectName || campaign.projectName || campaign.name),
+      esc(l.moduleName || campaign.moduleName || ''),
+      esc(l.releaseVersion || campaign.releaseVersion || ''),
+      esc(l.testDesignedBy || l.testerName),
+      esc(l.testDesignedDate || l.date),
+      esc(l.testerName),
+      esc(l.date),
+      esc(l.prerequisite),
+      esc(l.dependencies || ''),
+      esc(l.priority),
+      esc(l.testCaseId),
+      esc(l.testTitle || ''),
+      esc(l.description),
+      esc(l.steps),
+      esc(l.inputs),
+      esc(l.expectedOutput),
+      esc(l.postCondition || ''),
+      esc(l.actualOutput),
+      esc(l.testResult),
+      esc(l.severity),
+      esc(l.isDuplicate ? 'YES' : 'NO'),
+      l.xp,
+      esc(l.screenshotUrl.startsWith('data:image/') ? '[Inline Image]' : l.screenshotUrl),
+      l.version ?? 1,
+      ...customFields.map((f) => esc(l.customValues?.[f.id] ?? '')),
+    ]);
+    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], {type: 'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${campaign.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-test-cases.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleClone(e: React.FormEvent) {
+    e.preventDefault();
+    if (!campaign) return;
+    setCloning(true);
+    setError('');
+    try {
+      const cloned = await cloneCampaignApi(campaign.id, {
+        name: cloneName.trim() || `${campaign.name} Round 2`,
+        startDate: cloneStart,
+        endDate: cloneEnd,
+      });
+      setShowClone(false);
+      onNavigate(`/campaign/${cloned.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to clone campaign');
+    } finally {
+      setCloning(false);
+    }
+  }
+
+  async function handleDeleteCampaign() {
+    if (!campaign) return;
+    setDeletingCampaign(true);
+    setError('');
+    try {
+      await deleteCampaignApi(campaign.id);
+      setShowDeleteModal(false);
+      onNavigate('/');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete campaign');
+    } finally {
+      setDeletingCampaign(false);
+    }
+  }
+
+  const isOwner = Boolean(campaign && user && campaign.ownerId === user.uid);
+
+  if (loading) {
+    return (
+      <AppShell
+        campaignId={campaignId}
+        activeTab="admin"
+        userRole={isOwner ? 'admin' : 'tester'}
+        onNavigate={onNavigate}
+      >
+        <div className="h-72 bg-white border border-slate-200 rounded-2xl animate-pulse" />
+      </AppShell>
+    );
+  }
+
+  if (!campaign || !summary) {
+    return (
+      <AppShell onNavigate={onNavigate}>
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center max-w-md mx-auto">
+          <h1 className="font-display text-2xl font-bold text-slate-900 mb-2">
+            Campaign Access Restricted
+          </h1>
+          <p className="text-sm text-slate-600 mb-6">
+            {error || 'Only the Admin who created this campaign can access its Admin Console.'}
+          </p>
+          <button
+            type="button"
+            onClick={() =>
+              onNavigate(user?.accountRole === 'admin' ? '/' : '/my')
+            }
+            className="min-h-[44px] px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl cursor-pointer transition-colors"
+          >
+            Back Home
+          </button>
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (!isOwner) {
+    return (
+      <AdminOnlyGuard
+        campaignId={campaign.id}
+        campaignName={campaign.name}
+        inviteCode={campaign.inviteCode}
+        activeTab="admin"
+        onNavigate={onNavigate}
+      />
+    );
+  }
+
+  const testerCount = campaign.testers.filter((t) => t.role !== 'admin').length;
+  const minUsers = campaign.minUsers ?? MIN_CAMPAIGN_USERS;
+  const maxUsers = campaign.maxUsers ?? MAX_CAMPAIGN_USERS;
+
+  const totalPctAllocated = campaign.testers.reduce(
+    (sum, t) => sum + (overridesDraft[t.id]?.sharePercent ?? 0),
+    0,
+  );
+  const totalManualAllocated = (previewSummary?.standings ?? []).reduce(
+    (sum, s) => sum + s.roundedPayout,
+    0,
+  );
+
+  return (
+    <AppShell
+      campaignId={campaign.id}
+      activeTab="admin"
+      userRole="admin"
+      onNavigate={onNavigate}
+    >
+      {/* Admin Header & Controls */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-5 spring-enter">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
+              Admin Console
+            </h1>
+            <span className="font-mono-num text-xs font-semibold text-slate-500">
+              Config v{campaign.version ?? 1}
+            </span>
+          </div>
+          <p className="text-sm text-slate-500">
+            {campaign.name} · {testerCount}/{maxUsers} users (min {minUsers}) ·{' '}
+            {campaign.logs.length} logs · Manage duplicates, splits, and Sheets
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleAction('toggle_lock')}
+            disabled={busyId === 'toggle_lock'}
+            className={`min-h-[40px] px-3.5 py-2 border text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+              campaign.isLocked
+                ? 'bg-slate-900 border-slate-900 text-white hover:bg-slate-800'
+                : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'
+            }`}
+          >
+            {campaign.isLocked ? (
+              <>
+                <Unlock className="w-4 h-4" />
+                Unlock
+              </>
+            ) : (
+              <>
+                <Lock className="w-4 h-4" />
+                Lock
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportPayoutsCsv}
+            className="min-h-[40px] px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+          >
+            <Download className="w-4 h-4" />
+            Payouts CSV
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportCasesCsv}
+            className="min-h-[40px] px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+          >
+            <Download className="w-4 h-4" />
+            Cases CSV
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowClone(!showClone)}
+            className="min-h-[40px] px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+          >
+            <CopyPlus className="w-4 h-4" />
+            Clone
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowDeleteModal(true)}
+            className="min-h-[40px] px-3.5 py-2 bg-white hover:bg-rose-50 border border-rose-200 text-rose-600 text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+          >
+            <Trash2 className="w-4 h-4" />
+            Delete
+          </button>
+        </div>
+      </div>
+
+      {/* Admin-Only Google Sheets Management + Activity / Shared Drive */}
+      <div className="space-y-4 mb-5">
+        <GoogleSheetSyncBar
+          campaign={campaign}
+          summary={summary}
+          onCampaignUpdated={(updated) => setCampaign(updated)}
+        />
+        <CampaignActivityBar
+          campaign={campaign}
+          isAdmin
+          onCampaignUpdated={(updated) => setCampaign(updated)}
+        />
+      </div>
+
+      {/* Clone Campaign Drawer */}
+      {showClone && (
+        <form
+          onSubmit={handleClone}
+          className="bg-white border border-slate-300 rounded-2xl p-5 mb-6 space-y-4"
+        >
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-base font-bold text-slate-900">
+              Clone Settings into New Campaign
+            </h2>
+            <button
+              type="button"
+              onClick={() => setShowClone(false)}
+              className="text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="grid sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                New Campaign Name
+              </label>
+              <input
+                type="text"
+                required
+                value={cloneName}
+                onChange={(e) => setCloneName(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-sm focus:outline-none focus:border-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                New Start Date
+              </label>
+              <input
+                type="date"
+                required
+                value={cloneStart}
+                onChange={(e) => setCloneStart(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl font-mono-num text-sm focus:outline-none focus:border-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                New End Date
+              </label>
+              <input
+                type="date"
+                required
+                value={cloneEnd}
+                onChange={(e) => setCloneEnd(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl font-mono-num text-sm focus:outline-none focus:border-slate-900"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={cloning}
+            className="min-h-[42px] px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl cursor-pointer transition-colors"
+          >
+            {cloning ? 'Cloning...' : 'Create Cloned Campaign'}
+          </button>
+        </form>
+      )}
+
+      {/* Segmented Workspace Tabs: Logs Review vs Calculations & Sharing */}
+      <div className="inline-flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl mb-5">
+        <button
+          type="button"
+          onClick={() => setActiveSection('logs')}
+          className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+            activeSection === 'logs'
+              ? 'bg-white text-slate-900 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          Test Cases &amp; Points ({campaign.logs.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSection('payouts')}
+          className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+            activeSection === 'payouts'
+              ? 'bg-white text-slate-900 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          Calculations &amp; Sharing ({campaign.testers.length})
+        </button>
+      </div>
+
+      {error && (
+        <p className="text-sm font-medium text-rose-600 mb-4" role="alert">
+          {error}
+        </p>
+      )}
+
+      {/* SECTION 1: LOGS MODERATION TABLE */}
+      {activeSection === 'logs' && (
+        <>
+          <div className="mb-4">
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter by tester, Test Case#, title, module, or severity..."
+              className="w-full sm:max-w-md min-h-[42px] px-4 py-2 bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 rounded-xl text-sm focus:outline-none focus:border-slate-900"
+            />
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+            {filteredLogs.length === 0 ? (
+              <div className="p-8 text-center text-sm text-slate-500">
+                No test logs match this view yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-600">
+                      <th className="py-3 px-4">Execution</th>
+                      <th className="py-3 px-4">Tester</th>
+                      <th className="py-3 px-4">Test Case# &amp; Summary</th>
+                      <th className="py-3 px-4">Severity</th>
+                      <th className="py-3 px-4">Duplicate</th>
+                      <th className="py-3 px-4 text-right">Points (Auto / Manual)</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {filteredLogs.map((log) => {
+                      const isEditingXp = editingXpLogId === log.id;
+                      const hasManualXp = typeof log.manualXp === 'number';
+                      return (
+                        <tr key={log.id} className="hover:bg-slate-50">
+                          <td className="py-3 px-4 font-mono-num text-xs text-slate-500 whitespace-nowrap">
+                            <div>{log.date}</div>
+                            <div>
+                              {new Date(log.createdAt).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-4 font-semibold text-slate-900 whitespace-nowrap">
+                            {log.testerName}
+                          </td>
+
+                          <td className="py-3 px-4 min-w-[220px] max-w-sm">
+                            <div className="font-mono-num text-xs font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
+                              <span>
+                                {log.testCaseId} · {log.testResult}
+                                {log.moduleName ? ` · ${log.moduleName}` : ''}
+                              </span>
+                              <span className="text-[11px] font-normal text-slate-500">
+                                v{log.version ?? 1}
+                              </span>
+                            </div>
+                            {log.testTitle && (
+                              <div className="text-xs font-semibold text-slate-800 truncate">
+                                {log.testTitle}
+                              </div>
+                            )}
+                            <p className="text-xs text-slate-600 line-clamp-2">
+                              {log.description}
+                            </p>
+                          </td>
+
+                          <td className="py-3 px-4">
+                            <select
+                              value={log.severity}
+                              disabled={busyId === log.id}
+                              onChange={(e) =>
+                                void handleAction(
+                                  'update_severity',
+                                  log.id,
+                                  e.target.value as TestSeverity,
+                                )
+                              }
+                              aria-label={`Severity for ${log.testCaseId}`}
+                              className="min-h-[38px] px-2.5 py-1 border border-slate-300 rounded-lg bg-white text-slate-900 text-xs font-semibold"
+                            >
+                              <option value="None">None</option>
+                              <option value="Minor">Minor</option>
+                              <option value="Major">Major</option>
+                              <option value="Critical">Critical</option>
+                              <option value="Improvement">Improvement</option>
+                            </select>
+                          </td>
+
+                          <td className="py-3 px-4">
+                            <button
+                              type="button"
+                              disabled={
+                                busyId === log.id || log.testResult === 'Pass'
+                              }
+                              onClick={() =>
+                                void handleAction('toggle_duplicate', log.id)
+                              }
+                              className={`min-h-[38px] px-3 py-1 rounded-lg border text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-40 ${
+                                log.isDuplicate
+                                  ? 'bg-amber-50 border-amber-400 text-amber-800'
+                                  : 'bg-white border-slate-300 text-slate-700 hover:border-slate-500'
+                              }`}
+                            >
+                              {log.isDuplicate ? 'YES (50%)' : 'NO (Full)'}
+                            </button>
+                          </td>
+
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            {isEditingXp ? (
+                              <div className="inline-flex items-center gap-1">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={editingXpValue}
+                                  onChange={(e) =>
+                                    setEditingXpValue(e.target.value)
+                                  }
+                                  placeholder="Auto"
+                                  className="w-16 min-h-[34px] px-2 py-1 border border-slate-400 rounded-lg font-mono-num text-xs text-slate-900"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleSaveManualLogXp(log.id)
+                                  }
+                                  title="Save XP"
+                                  className="p-1.5 rounded-lg bg-slate-900 text-white cursor-pointer"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingXpLogId(null)}
+                                  title="Cancel"
+                                  className="p-1.5 rounded-lg border border-slate-300 text-slate-600 cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingXpLogId(log.id);
+                                    setEditingXpValue(
+                                      hasManualXp
+                                        ? String(log.manualXp)
+                                        : String(log.xp),
+                                    );
+                                  }}
+                                  title="Click to override XP manually"
+                                  className="font-mono-num font-bold text-slate-900 hover:underline cursor-pointer"
+                                >
+                                  +{log.xp}
+                                </button>
+                                {hasManualXp && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleAction(
+                                        'set_manual_xp',
+                                        log.id,
+                                        undefined,
+                                        null,
+                                      )
+                                    }
+                                    title="Reset to automatic formula XP"
+                                    className="text-slate-400 hover:text-slate-800 cursor-pointer"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </td>
+
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setPreviewLog(log)}
+                                title="Inspect full test case"
+                                className="min-h-[36px] min-w-[36px] p-1.5 rounded-lg border border-slate-300 text-slate-700 hover:text-slate-900 hover:bg-slate-100 inline-flex items-center justify-center cursor-pointer"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === log.id}
+                                onClick={() =>
+                                  void handleAction('delete_log', log.id)
+                                }
+                                title="Delete log"
+                                className="min-h-[36px] min-w-[36px] p-1.5 rounded-lg border border-slate-300 text-rose-600 hover:bg-rose-50 inline-flex items-center justify-center cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* SECTION 2: AUTOMATIC OR MANUAL CALCULATIONS & SHARING */}
+      {activeSection === 'payouts' && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                Pool Calculation &amp; Sharing Mode
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500">
+                Choose automatic formula scoring or input percentage shares and
+                exact payouts manually.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {sharingMode !== 'auto' && (
+                <button
+                  type="button"
+                  onClick={handlePrefillFromAuto}
+                  className="min-h-[38px] px-3.5 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-xl cursor-pointer transition-colors"
+                >
+                  Copy Auto Numbers
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={savingSharing}
+                onClick={() => void handleSaveSharing()}
+                className="min-h-[40px] px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+              >
+                <Save className="w-4 h-4" />
+                {savingSharing ? 'Saving...' : 'Save Calculations'}
+              </button>
+            </div>
+          </div>
+
+          {/* 3-Way Sharing Mode Selector */}
+          <div className="grid sm:grid-cols-3 gap-3">
+            {(
+              [
+                {
+                  id: 'auto',
+                  title: 'Automatic (Formula)',
+                  desc: 'Daily allowance + points-weighted split of the remaining performance pot.',
+                },
+                {
+                  id: 'manual_percent',
+                  title: 'Manual % Split',
+                  desc: 'Enter each tester’s percentage share of the offline team pool.',
+                },
+                {
+                  id: 'manual_amount',
+                  title: 'Manual Amounts',
+                  desc: 'Directly input points, daily allowance, performance, or final split amounts.',
+                },
+              ] as const
+            ).map((opt) => {
+              const active = sharingMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSharingMode(opt.id)}
+                  className={`p-4 rounded-xl border text-left transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-slate-900 border-slate-900 text-white'
+                      : 'bg-slate-50 border-slate-200 text-slate-800 hover:border-slate-400'
+                  }`}
+                >
+                  <div className="font-display text-sm font-bold mb-1">
+                    {opt.title}
+                  </div>
+                  <p
+                    className={`text-xs leading-relaxed ${
+                      active ? 'text-slate-300' : 'text-slate-500'
+                    }`}
+                  >
+                    {opt.desc}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+
+          {sharingMsg && (
+            <p className="text-sm font-semibold text-emerald-700">
+              {sharingMsg}
+            </p>
+          )}
+
+          {/* Allocation Summary Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm">
+            <div>
+              Total Pool:{' '}
+              <strong className="font-mono-num text-slate-900">
+                {formatCurrency(campaign.totalPool, campaign.currency)}
+              </strong>
+            </div>
+            {sharingMode === 'manual_percent' && (
+              <div className="font-mono-num">
+                Allocated:{' '}
+                <strong
+                  className={
+                    Math.abs(totalPctAllocated - 100) < 0.05
+                      ? 'text-emerald-700'
+                      : 'text-amber-700'
+                  }
+                >
+                  {totalPctAllocated.toFixed(1)}%
+                </strong>{' '}
+                / 100%
+              </div>
+            )}
+            <div className="font-mono-num">
+              Total Projected Payouts:{' '}
+              <strong className="text-slate-900">
+                {formatCurrency(totalManualAllocated, campaign.currency)}
+              </strong>
+            </div>
+          </div>
+
+          {/* Per-Tester Table */}
+          <div className="border border-slate-200 rounded-xl overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
+                  <th className="py-3 px-4">Tester</th>
+                  <th className="py-3 px-4 text-right">Days / Logs</th>
+                  <th className="py-3 px-4 text-right">
+                    {sharingMode === 'auto' ? 'Auto Points' : 'Points (Override)'}
+                  </th>
+                  {sharingMode === 'manual_percent' ? (
+                    <th className="py-3 px-4 text-right">Pool Share (%)</th>
+                  ) : sharingMode === 'manual_amount' ? (
+                    <>
+                      <th className="py-3 px-4 text-right">
+                        Daily ({campaign.currency})
+                      </th>
+                      <th className="py-3 px-4 text-right">
+                        Perf ({campaign.currency})
+                      </th>
+                      <th className="py-3 px-4 text-right">
+                        Final Payout ({campaign.currency})
+                      </th>
+                    </>
+                  ) : (
+                    <>
+                      <th className="py-3 px-4 text-right">Daily</th>
+                      <th className="py-3 px-4 text-right">Perf</th>
+                      <th className="py-3 px-4 text-right">Rounded Payout</th>
+                    </>
+                  )}
+                  {sharingMode === 'manual_percent' && (
+                    <th className="py-3 px-4 text-right">Computed Payout</th>
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {(previewSummary?.standings ?? []).map((st) => {
+                  const ov = overridesDraft[st.tester.id];
+                  return (
+                    <tr key={st.tester.id}>
+                      <td className="py-3 px-4 font-semibold text-slate-900 whitespace-nowrap">
+                        {st.tester.name}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono-num text-xs text-slate-600 whitespace-nowrap">
+                        {st.daysLogged}d · {st.casesCount}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono-num">
+                        {sharingMode === 'auto' ? (
+                          <span className="font-bold text-slate-900">
+                            {st.totalXp}
+                          </span>
+                        ) : (
+                          <input
+                            type="number"
+                            min={0}
+                            value={ov?.manualXp ?? ''}
+                            placeholder={String(st.totalXp)}
+                            onChange={(e) =>
+                              updateOverride(st.tester.id, {
+                                manualXp:
+                                  e.target.value === ''
+                                    ? undefined
+                                    : Math.max(0, Number(e.target.value) || 0),
+                              })
+                            }
+                            className="w-20 min-h-[36px] px-2.5 py-1 border border-slate-300 rounded-lg text-right font-mono-num text-xs text-slate-900"
+                          />
+                        )}
+                      </td>
+
+                      {sharingMode === 'manual_percent' ? (
+                        <>
+                          <td className="py-3 px-4 text-right">
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              step="0.5"
+                              value={ov?.sharePercent ?? ''}
+                              placeholder="0"
+                              onChange={(e) =>
+                                updateOverride(st.tester.id, {
+                                  sharePercent:
+                                    e.target.value === ''
+                                      ? undefined
+                                      : Math.max(
+                                          0,
+                                          Number(e.target.value) || 0,
+                                        ),
+                                })
+                              }
+                              className="w-24 min-h-[36px] px-2.5 py-1 border border-slate-300 rounded-lg text-right font-mono-num text-xs text-slate-900"
+                            />
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono-num font-bold text-slate-900 whitespace-nowrap">
+                            {formatCurrency(
+                              st.roundedPayout,
+                              campaign.currency,
+                            )}
+                          </td>
+                        </>
+                      ) : sharingMode === 'manual_amount' ? (
+                        <>
+                          <td className="py-3 px-4 text-right">
+                            <input
+                              type="number"
+                              min={0}
+                              value={ov?.participationAmount ?? ''}
+                              placeholder={String(
+                                Math.round(st.participationMoney),
+                              )}
+                              onChange={(e) =>
+                                updateOverride(st.tester.id, {
+                                  participationAmount:
+                                    e.target.value === ''
+                                      ? undefined
+                                      : Math.max(
+                                          0,
+                                          Number(e.target.value) || 0,
+                                        ),
+                                })
+                              }
+                              className="w-24 min-h-[36px] px-2.5 py-1 border border-slate-300 rounded-lg text-right font-mono-num text-xs text-slate-900"
+                            />
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <input
+                              type="number"
+                              min={0}
+                              value={ov?.performanceAmount ?? ''}
+                              placeholder="0"
+                              onChange={(e) =>
+                                updateOverride(st.tester.id, {
+                                  performanceAmount:
+                                    e.target.value === ''
+                                      ? undefined
+                                      : Math.max(
+                                          0,
+                                          Number(e.target.value) || 0,
+                                        ),
+                                })
+                              }
+                              className="w-24 min-h-[36px] px-2.5 py-1 border border-slate-300 rounded-lg text-right font-mono-num text-xs text-slate-900"
+                            />
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <input
+                              type="number"
+                              min={0}
+                              value={ov?.finalPayout ?? ''}
+                              placeholder={String(st.roundedPayout)}
+                              onChange={(e) =>
+                                updateOverride(st.tester.id, {
+                                  finalPayout:
+                                    e.target.value === ''
+                                      ? undefined
+                                      : Math.max(
+                                          0,
+                                          Number(e.target.value) || 0,
+                                        ),
+                                })
+                              }
+                              className="w-28 min-h-[36px] px-2.5 py-1 border border-slate-400 rounded-lg text-right font-mono-num font-bold text-xs text-slate-900"
+                            />
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="py-3 px-4 text-right font-mono-num text-slate-700 whitespace-nowrap">
+                            {formatCurrency(
+                              st.participationMoney,
+                              campaign.currency,
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono-num text-slate-700 whitespace-nowrap">
+                            {formatCurrency(
+                              st.performanceShare,
+                              campaign.currency,
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono-num font-bold text-slate-900 whitespace-nowrap">
+                            {formatCurrency(
+                              st.roundedPayout,
+                              campaign.currency,
+                            )}
+                          </td>
+                        </>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Inspect Log & Full Template Modal */}
+      {previewLog && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-2xl w-full max-h-[88vh] overflow-y-auto shadow-xl spring-modal">
+            <div className="flex items-start justify-between gap-3 mb-4 pb-3 border-b border-slate-200">
+              <div className="flex items-center gap-3">
+                <BrandLogo size="sm" />
+                <div>
+                  <div className="font-mono-num text-xs font-bold text-slate-500">
+                    {previewLog.testCaseId} · {previewLog.testResult} · +
+                    {previewLog.xp} Pts · Log v{previewLog.version ?? 1}
+                  </div>
+                  <h3 className="font-display text-lg font-bold text-slate-900">
+                    {previewLog.testTitle || previewLog.description}
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewLog(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Structured Template Header Block */}
+            <div className="grid sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs mb-4">
+              <div className="space-y-1">
+                <div>
+                  <span className="text-slate-500">Project Name:</span>{' '}
+                  <strong className="text-slate-900">
+                    {previewLog.projectName ||
+                      campaign.projectName ||
+                      campaign.name}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-slate-500">Module Name:</span>{' '}
+                  <strong className="text-slate-900">
+                    {previewLog.moduleName || campaign.moduleName || '—'}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-slate-500">Release Version:</span>{' '}
+                  <strong className="font-mono-num text-slate-900">
+                    {previewLog.releaseVersion ||
+                      campaign.releaseVersion ||
+                      '—'}
+                  </strong>
+                </div>
+              </div>
+              <div className="space-y-1">
+                <div>
+                  <span className="text-slate-500">Test Designed by:</span>{' '}
+                  <strong className="text-slate-900">
+                    {previewLog.testDesignedBy || previewLog.testerName}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-slate-500">Test Designed date:</span>{' '}
+                  <strong className="font-mono-num text-slate-900">
+                    {previewLog.testDesignedDate || previewLog.date}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-slate-500">Test Executed by:</span>{' '}
+                  <strong className="text-slate-900">
+                    {previewLog.testerName}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-slate-500">Test Execution date:</span>{' '}
+                  <strong className="font-mono-num text-slate-900">
+                    {previewLog.date}
+                  </strong>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 text-xs mb-4">
+              <div className="p-2.5 rounded-lg border border-slate-200">
+                <div className="text-slate-500 font-semibold">
+                  Pre-condition
+                </div>
+                <div className="text-slate-900 mt-0.5">
+                  {previewLog.prerequisite || 'NA'}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg border border-slate-200">
+                <div className="text-slate-500 font-semibold">Dependencies</div>
+                <div className="text-slate-900 mt-0.5">
+                  {previewLog.dependencies || 'NA'}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg border border-slate-200">
+                <div className="text-slate-500 font-semibold">
+                  Test Priority
+                </div>
+                <div className="text-slate-900 font-semibold mt-0.5">
+                  {previewLog.priority}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-3 text-sm text-slate-700">
+              <div>
+                <div className="text-xs font-bold text-slate-500">
+                  Test Summary
+                </div>
+                <p>{previewLog.description}</p>
+              </div>
+              {previewLog.steps && (
+                <div>
+                  <div className="text-xs font-bold text-slate-500">
+                    Test Steps
+                  </div>
+                  <p className="whitespace-pre-line">{previewLog.steps}</p>
+                </div>
+              )}
+              {previewLog.inputs && (
+                <div>
+                  <div className="text-xs font-bold text-slate-500">
+                    Test Data
+                  </div>
+                  <p className="whitespace-pre-line">{previewLog.inputs}</p>
+                </div>
+              )}
+              <div className="grid sm:grid-cols-3 gap-3">
+                <div>
+                  <div className="text-xs font-bold text-slate-500">
+                    Expected Result
+                  </div>
+                  <p>{previewLog.expectedOutput || '—'}</p>
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-500">
+                    Post-condition
+                  </div>
+                  <p>{previewLog.postCondition || '—'}</p>
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-500">
+                    Actual Result
+                  </div>
+                  <p>{previewLog.actualOutput || '—'}</p>
+                </div>
+              </div>
+              {previewLog.device && (
+                <div>
+                  <div className="text-xs font-bold text-slate-500">
+                    Device / Browser
+                  </div>
+                  <p>{previewLog.device}</p>
+                </div>
+              )}
+              {campaign.customFields &&
+                campaign.customFields.length > 0 &&
+                previewLog.customValues &&
+                Object.keys(previewLog.customValues).length > 0 && (
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div className="text-xs font-bold text-slate-600">
+                      Custom Campaign Fields
+                    </div>
+                    <div className="grid sm:grid-cols-2 gap-2.5 text-xs">
+                      {campaign.customFields.map((field) => {
+                        const val = previewLog.customValues?.[field.id];
+                        if (!val) return null;
+                        return (
+                          <div key={field.id}>
+                            <div className="text-slate-500">{field.label}</div>
+                            {field.type === 'url' &&
+                            /^https?:\/\//i.test(val) ? (
+                              <a
+                                href={val}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-semibold text-slate-900 hover:underline inline-flex items-center gap-1 break-all"
+                              >
+                                {val}
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                              </a>
+                            ) : (
+                              <div className="font-semibold text-slate-900 break-words">
+                                {val}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              <div>
+                <div className="text-xs font-bold text-slate-500 mb-0.5">
+                  Version &amp; Proof Timestamp
+                </div>
+                <p className="font-mono-num text-xs text-slate-700">
+                  Log v{previewLog.version ?? 1} · Created{' '}
+                  {new Date(previewLog.createdAt).toLocaleString()}
+                  {previewLog.updatedAt &&
+                    previewLog.updatedAt !== previewLog.createdAt &&
+                    ` · Updated ${new Date(previewLog.updatedAt).toLocaleString()}`}
+                </p>
+              </div>
+              {previewLog.screenshotUrl && (
+                <div>
+                  <div className="text-xs font-bold text-slate-500 mb-1.5">
+                    Google Drive Evidence
+                  </div>
+                  {previewLog.screenshotUrl.startsWith('data:image/') ? (
+                    <img
+                      src={previewLog.screenshotUrl}
+                      alt="Test log screenshot"
+                      className="w-full rounded-xl border border-slate-200 max-h-72 object-contain bg-slate-50"
+                    />
+                  ) : (
+                    <a
+                      href={previewLog.screenshotUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-900"
+                    >
+                      Open Google Drive Proof
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showDeleteModal && (
+        <DeleteCampaignModal
+          campaignName={campaign.name}
+          deleting={deletingCampaign}
+          error={error}
+          onCancel={() => setShowDeleteModal(false)}
+          onConfirm={() => void handleDeleteCampaign()}
+        />
+      )}
+    </AppShell>
+  );
+}

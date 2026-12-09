@@ -1,0 +1,916 @@
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  Copy,
+  ExternalLink,
+  Plus,
+  Settings,
+  Share2,
+  Shield,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import {useEffect, useMemo, useState} from 'react';
+import {AppShell} from '../components/AppShell.tsx';
+import {CampaignActivityBar} from '../components/CampaignActivityBar.tsx';
+import {BadgeIcon, LevelIcon} from '../components/GameIcons.tsx';
+import {GoalRing} from '../components/GoalRings.tsx';
+import {GoogleSheetSyncBar} from '../components/GoogleSheetSyncBar.tsx';
+import {QuickLinkModal} from '../components/QuickLinkModal.tsx';
+import {StaffAccountModal} from '../components/StaffAccountModal.tsx';
+import {
+  addStaffToCampaignApi,
+  fetchCampaign,
+  fetchMyStaffApi,
+} from '../lib/api.ts';
+import {useAuth} from '../lib/auth.ts';
+import {
+  BADGE_DEFINITIONS,
+  calculateCampaignSummary,
+  formatCurrency,
+  getInitials,
+} from '../lib/calculate.ts';
+import {getQuickLinkPath, getQuickLinkUrl} from '../lib/quickLink.ts';
+import {getCachedCampaign} from '../lib/storage.ts';
+import {
+  MAX_CAMPAIGN_USERS,
+  MIN_CAMPAIGN_USERS,
+  type AuthUser,
+  type Campaign,
+  type TestLog,
+} from '../types/testpool.ts';
+
+interface DashboardPageProps {
+  campaignId: string;
+  onNavigate: (path: string) => void;
+}
+
+export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
+  const {user} = useAuth();
+  const [campaign, setCampaign] = useState<Campaign | null>(() =>
+    getCachedCampaign(campaignId),
+  );
+  const [loading, setLoading] = useState(!campaign);
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
+  const [showStaffModal, setShowStaffModal] = useState(false);
+  const [myStaff, setMyStaff] = useState<AuthUser[]>([]);
+  const [selectedStaffUid, setSelectedStaffUid] = useState('');
+  const [addingStaff, setAddingStaff] = useState(false);
+  const [staffError, setStaffError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const data = await fetchCampaign(campaignId);
+        if (active) {
+          setCampaign(data);
+          setError('');
+        }
+        if (user?.accountRole === 'admin') {
+          const staff = await fetchMyStaffApi().catch(() => []);
+          if (active) setMyStaff(staff);
+        }
+      } catch (err) {
+        if (active && !campaign) {
+          setError(
+            err instanceof Error ? err.message : 'Failed to load campaign',
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [campaignId, user?.accountRole]);
+
+  const summary = useMemo(
+    () => (campaign ? calculateCampaignSummary(campaign) : null),
+    [campaign],
+  );
+
+  const isAdmin = Boolean(campaign && user && campaign.ownerId === user.uid);
+
+  const myStanding = useMemo(() => {
+    if (!summary || !user) return undefined;
+    return summary.standings.find((s) => s.tester.userId === user.uid);
+  }, [summary, user]);
+
+  function handleCopyInvite() {
+    if (!campaign) return;
+    const url = getQuickLinkUrl(campaign.inviteCode);
+    void navigator.clipboard?.writeText(url);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
+  }
+
+  async function handleAddExistingStaff() {
+    if (!campaign || !selectedStaffUid) return;
+    setAddingStaff(true);
+    setStaffError('');
+    try {
+      const updated = await addStaffToCampaignApi(campaign.id, selectedStaffUid);
+      setCampaign(updated);
+      setSelectedStaffUid('');
+    } catch (err) {
+      setStaffError(
+        err instanceof Error ? err.message : 'Failed to enroll staff member',
+      );
+    } finally {
+      setAddingStaff(false);
+    }
+  }
+
+  const logsByDay = useMemo(() => {
+    if (!myStanding) return [];
+    const groups = new Map<
+      number,
+      {dayNumber: number; date: string; logs: TestLog[]}
+    >();
+    const sorted = [...myStanding.logs].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    );
+    for (const log of sorted) {
+      const existing = groups.get(log.dayNumber);
+      if (existing) {
+        existing.logs.push(log);
+      } else {
+        groups.set(log.dayNumber, {
+          dayNumber: log.dayNumber,
+          date: log.date,
+          logs: [log],
+        });
+      }
+    }
+    return Array.from(groups.values()).sort(
+      (a, b) => b.dayNumber - a.dayNumber,
+    );
+  }, [myStanding]);
+
+  if (loading) {
+    return (
+      <AppShell
+        campaignId={campaignId}
+        activeTab="dashboard"
+        onNavigate={onNavigate}
+      >
+        <div className="space-y-4">
+          <div className="h-24 bg-white border border-slate-200 rounded-2xl animate-pulse" />
+          <div className="h-44 bg-white border border-slate-200 rounded-2xl animate-pulse" />
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (!campaign || !summary) {
+    return (
+      <AppShell onNavigate={onNavigate}>
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center max-w-md mx-auto">
+          <h1 className="font-display text-2xl font-bold text-slate-900 mb-2">
+            Campaign Access Restricted
+          </h1>
+          <p className="text-sm text-slate-600 mb-6">
+            {error || 'Join this campaign using its quick link first.'}
+          </p>
+          <button
+            type="button"
+            onClick={() =>
+              onNavigate(user?.accountRole === 'admin' ? '/' : '/my')
+            }
+            className="min-h-[44px] px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl cursor-pointer transition-colors"
+          >
+            Back Home
+          </button>
+        </div>
+      </AppShell>
+    );
+  }
+
+  const testerCount = campaign.testers.filter((t) => t.role !== 'admin').length;
+  const minUsers = campaign.minUsers ?? MIN_CAMPAIGN_USERS;
+  const maxUsers = campaign.maxUsers ?? MAX_CAMPAIGN_USERS;
+  const needsMoreUsers = testerCount < minUsers;
+  const sharingModeLabel =
+    campaign.sharingMode === 'manual_percent'
+      ? 'Manual % Split'
+      : campaign.sharingMode === 'manual_amount'
+        ? 'Manual Amounts'
+        : 'Automatic Split';
+  const levelName = myStanding?.levelInfo.current.name ?? 'Newbie';
+
+  return (
+    <AppShell
+      campaignId={campaign.id}
+      activeTab="dashboard"
+      userRole={isAdmin ? 'admin' : 'tester'}
+      onNavigate={onNavigate}
+    >
+      {/* Header Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 spring-enter">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
+              {campaign.name}
+            </h1>
+            <span className="font-mono-num text-xs font-semibold text-slate-500">
+              Config v{campaign.version ?? 1}
+            </span>
+          </div>
+          <p className="text-xs sm:text-sm text-slate-500">
+            {campaign.companyName || `${campaign.ownerName}'s Team`} · Team Pool{' '}
+            {formatCurrency(campaign.totalPool, campaign.currency)} (tracked
+            offline) · {campaign.startDate} to {campaign.endDate} ·{' '}
+            {summary.effectiveLocked ? 'Locked' : 'Active'} ·{' '}
+            <span className="font-semibold text-slate-700">
+              {isAdmin ? 'Admin Console' : 'Tester Workspace'}
+            </span>
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleCopyInvite}
+            className="min-h-[40px] px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 flex items-center gap-1.5 whitespace-nowrap cursor-pointer spring-btn"
+          >
+            {copied ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-700" />
+                Quick Link Copied
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                /{campaign.inviteCode}
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowShareModal(true)}
+            className="min-h-[40px] px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 flex items-center gap-1.5 whitespace-nowrap cursor-pointer spring-btn"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            Share
+          </button>
+        </div>
+      </div>
+
+      {/* Team Minimum/Maximum Status Notice */}
+      {needsMoreUsers && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 mb-5 flex items-start gap-3">
+          <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+          <div className="text-xs sm:text-sm text-amber-900">
+            <span className="font-bold">
+              Team Roster: {testerCount} / {maxUsers} users joined
+            </span>{' '}
+            — Minimum {minUsers} users required (
+            {Math.max(0, minUsers - testerCount)} more needed).
+          </div>
+        </div>
+      )}
+
+      {/* Shared Drive Evidence, Notifications & Versioning */}
+      <div className="mb-6">
+        <CampaignActivityBar
+          campaign={campaign}
+          isAdmin={isAdmin}
+          onCampaignUpdated={(updated) => setCampaign(updated)}
+        />
+      </div>
+
+      {/* ==================== ADMIN CAMPAIGN VIEW ==================== */}
+      {isAdmin ? (
+        <div className="space-y-6">
+          <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
+                  Campaign Administration
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Only you ({campaign.ownerName}) administer this pool ·{' '}
+                  {testerCount}/{maxUsers} users joined (min {minUsers})
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigate(`/campaign/${campaign.id}/admin`)}
+                  className="min-h-[40px] px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  <Shield className="w-4 h-4" />
+                  Review Logs &amp; Payouts
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onNavigate(`/campaign/${campaign.id}/settings`)
+                  }
+                  className="min-h-[40px] px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs sm:text-sm font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  <Settings className="w-4 h-4" />
+                  Settings
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-slate-200">
+              <div>
+                <div className="text-xs text-slate-500">Team Users</div>
+                <div className="font-mono-num text-lg font-bold text-slate-900">
+                  {testerCount} / {maxUsers}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Min {minUsers} required
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-500">Team Logs</div>
+                <div className="font-mono-num text-lg font-bold text-slate-900">
+                  {campaign.logs.length}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-500">Performance Pot</div>
+                <div className="font-mono-num text-lg font-bold text-slate-900">
+                  {formatCurrency(summary.performancePot, campaign.currency)}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-500">Sharing Mode</div>
+                <div className="text-sm font-bold text-slate-900 mt-0.5">
+                  {sharingModeLabel}
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-2">
+              <GoogleSheetSyncBar
+                campaign={campaign}
+                summary={summary}
+                onCampaignUpdated={(updated) => setCampaign(updated)}
+              />
+            </div>
+          </section>
+
+          {/* Joined Users Roster Table */}
+          <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+            <div className="p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Users className="w-4 h-4 text-slate-900" />
+                <h2 className="font-display text-base font-bold text-slate-900">
+                  Joined Users ({testerCount} / {maxUsers})
+                </h2>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {(() => {
+                  const unjoinedStaff = myStaff.filter(
+                    (s) => !campaign.testers.some((t) => t.userId === s.uid),
+                  );
+                  const isFull = testerCount >= maxUsers;
+                  return (
+                    <>
+                      {unjoinedStaff.length > 0 && !isFull && (
+                        <div className="inline-flex items-center gap-1.5">
+                          <select
+                            value={selectedStaffUid}
+                            onChange={(e) => setSelectedStaffUid(e.target.value)}
+                            aria-label="Select existing staff member"
+                            className="min-h-[36px] px-2.5 py-1 border border-slate-300 rounded-lg bg-white text-xs text-slate-800 max-w-[170px]"
+                          >
+                            <option value="">Add existing staff...</option>
+                            {unjoinedStaff.map((s) => (
+                              <option key={s.uid} value={s.uid}>
+                                {s.name} ({s.email})
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={!selectedStaffUid || addingStaff}
+                            onClick={() => void handleAddExistingStaff()}
+                            className="min-h-[36px] px-3 py-1 bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 text-xs font-semibold rounded-lg cursor-pointer disabled:opacity-40 transition-colors"
+                          >
+                            {addingStaff ? 'Adding...' : 'Add'}
+                          </button>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isFull}
+                        onClick={() => setShowStaffModal(true)}
+                        className="min-h-[36px] px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-40 transition-colors"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        {isFull ? 'Team Full' : 'Create Staff Account'}
+                      </button>
+                    </>
+                  );
+                })()}
+                <button
+                  type="button"
+                  onClick={() =>
+                    onNavigate(`/campaign/${campaign.id}/leaderboard`)
+                  }
+                  className="text-xs font-semibold text-slate-900 hover:underline inline-flex items-center gap-1 cursor-pointer ml-1"
+                >
+                  Full Payout Standings
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {staffError && (
+              <div className="px-5 py-2.5 bg-rose-50 border-b border-rose-200 text-xs font-medium text-rose-700">
+                {staffError}
+              </div>
+            )}
+
+            {summary.standings.length === 0 ? (
+              <div className="p-8 text-center text-sm text-slate-500">
+                No users have joined yet. Share your quick link{' '}
+                <span className="font-mono-num font-semibold text-slate-900">
+                  {getQuickLinkPath(campaign.inviteCode)}
+                </span>{' '}
+                to invite {minUsers} to {maxUsers} testers.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
+                      <th className="py-3 px-4">Rank</th>
+                      <th className="py-3 px-4">User</th>
+                      <th className="py-3 px-4 text-right">Days</th>
+                      <th className="py-3 px-4 text-right">Cases</th>
+                      <th className="py-3 px-4 text-right">Points</th>
+                      <th className="py-3 px-4 text-right">Est. Split</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {summary.standings.map((st) => (
+                      <tr key={st.tester.id} className="hover:bg-slate-50">
+                        <td className="py-3 px-4 font-mono-num font-bold text-slate-600">
+                          #{st.rank}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-slate-900">
+                            {st.tester.name}
+                          </div>
+                          {st.tester.email && (
+                            <div className="text-xs text-slate-500">
+                              {st.tester.email}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono-num text-slate-700">
+                          {st.daysLogged}/{summary.totalDays}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono-num text-slate-700">
+                          {st.casesCount}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono-num font-bold text-slate-900">
+                          {st.totalXp}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono-num font-bold text-slate-900">
+                          {formatCurrency(st.roundedPayout, campaign.currency)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      ) : (
+        /* ==================== USER (TESTER) CAMPAIGN WORKSPACE ==================== */
+        <>
+          {campaign.googleSheetUrl && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 mb-6 flex items-center justify-between gap-3">
+              <div className="text-xs sm:text-sm text-slate-600">
+                Campaign Google Sheet is live with updated standings and logs.
+              </div>
+              <a
+                href={campaign.googleSheetUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[38px] px-3.5 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              >
+                Open Sheet
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          )}
+
+          {/* Personal 4-Metric KPI Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 spring-card">
+              <div className="text-xs font-medium text-slate-500 mb-1">
+                My Days Logged
+              </div>
+              <div className="font-mono-num text-xl sm:text-2xl font-bold text-slate-900">
+                {myStanding?.daysLogged ?? 0}
+                <span className="text-sm font-normal text-slate-500 ml-1">
+                  / {summary.totalDays}
+                </span>
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 spring-card">
+              <div className="text-xs font-medium text-slate-500 mb-1">
+                My Score
+              </div>
+              <div className="font-mono-num text-xl sm:text-2xl font-bold text-slate-900">
+                {myStanding?.totalXp ?? 0}
+                <span className="text-sm font-normal text-slate-500 ml-1">
+                  Pts
+                </span>
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 spring-card">
+              <div className="text-xs font-medium text-slate-500 mb-1">
+                Daily Allowance
+              </div>
+              <div className="font-mono-num text-xl sm:text-2xl font-bold text-slate-900">
+                {formatCurrency(
+                  myStanding?.participationMoney ?? 0,
+                  campaign.currency,
+                )}
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 spring-card">
+              <div className="text-xs font-medium text-slate-700 mb-1">
+                Est. Offline Split
+              </div>
+              <div className="font-mono-num text-xl sm:text-2xl font-bold text-slate-900">
+                {formatCurrency(
+                  myStanding?.roundedPayout ?? 0,
+                  campaign.currency,
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Main Two-Column Grid */}
+          <div className="grid lg:grid-cols-12 gap-6 items-start mb-8">
+            <div className="lg:col-span-7 space-y-4">
+              <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 spring-card">
+                <div className="flex items-center justify-between gap-4 mb-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-11 h-11 rounded-xl bg-slate-100 border border-slate-200 text-slate-900 font-display font-bold text-base flex items-center justify-center shrink-0">
+                      {getInitials(
+                        myStanding?.tester.name || user?.name || 'TP',
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-display text-lg font-bold text-slate-900 truncate">
+                        {myStanding?.tester.name || user?.name}
+                      </div>
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                        <LevelIcon
+                          name={levelName}
+                          className="w-3.5 h-3.5 shrink-0"
+                        />
+                        <span>{levelName}</span>
+                        {myStanding && (
+                          <span>
+                            · Rank #{myStanding.rank} of{' '}
+                            {summary.standings.length} ({testerCount}/{maxUsers}{' '}
+                            users)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="text-right shrink-0">
+                    <div className="font-mono-num text-sm font-bold text-slate-900">
+                      {myStanding?.totalXp ?? 0}
+                      {myStanding?.levelInfo.next
+                        ? ` / ${myStanding.levelInfo.next.minXp} Pts`
+                        : ' Pts'}
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {myStanding?.levelInfo.isMax
+                        ? 'Top tier reached'
+                        : `${myStanding?.levelInfo.xpToNext ?? 100} Pts to ${myStanding?.levelInfo.next?.name ?? 'Scout'}`}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-slate-900 rounded-full transition-all duration-300"
+                    style={{
+                      width: `${Math.round((myStanding?.levelInfo.progress ?? 0) * 100)}%`,
+                    }}
+                  />
+                </div>
+
+                {myStanding && (
+                  <div className="mt-4 pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                    <span>
+                      {myStanding.isManualPayout ? (
+                        <>
+                          Manual payout ({sharingModeLabel})
+                          {typeof myStanding.manualSharePercent === 'number'
+                            ? ` · ${myStanding.manualSharePercent}% of pool`
+                            : ''}
+                        </>
+                      ) : (
+                        <>
+                          Daily{' '}
+                          <strong className="font-mono-num text-slate-900">
+                            {formatCurrency(
+                              myStanding.participationMoney,
+                              campaign.currency,
+                            )}
+                          </strong>{' '}
+                          + Performance{' '}
+                          <strong className="font-mono-num text-slate-900">
+                            {formatCurrency(
+                              myStanding.performanceShare,
+                              campaign.currency,
+                            )}
+                          </strong>{' '}
+                          ({myStanding.qualifiesForPerformance
+                            ? 'Qualified'
+                            : `Needs ${campaign.minDaysToQualify} days`})
+                        </>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onNavigate(`/campaign/${campaign.id}/leaderboard`)
+                      }
+                      className="font-semibold text-slate-900 hover:underline cursor-pointer"
+                    >
+                      View Payout Standings
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={summary.effectiveLocked}
+                onClick={() => onNavigate(`/campaign/${campaign.id}/log`)}
+                className="w-full min-h-[48px] px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white font-display text-base font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer spring-btn disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Plus className="w-5 h-5" />
+                {summary.effectiveLocked
+                  ? 'Campaign Locked'
+                  : 'Log Test Case & Drive Proof'}
+              </button>
+            </div>
+
+            {/* Right Column: Goal Rings + Milestones */}
+            <div className="lg:col-span-5 space-y-4">
+              <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-5 spring-card">
+                <GoalRing
+                  value={myStanding?.loggedToday ? 1 : 0}
+                  max={1}
+                  label="Daily Target"
+                  sublabel={
+                    myStanding?.loggedToday
+                      ? `Today logged (+${formatCurrency(campaign.dailyRate, campaign.currency)} allowance).`
+                      : `Log 1 test today for +${formatCurrency(campaign.dailyRate, campaign.currency)} allowance.`
+                  }
+                  color={myStanding?.loggedToday ? '#0F172A' : '#D97706'}
+                />
+
+                <div className="h-px bg-slate-200" />
+
+                <GoalRing
+                  value={myStanding?.daysLogged ?? 0}
+                  max={summary.totalDays}
+                  label="Sprint Qualification"
+                  sublabel={
+                    (myStanding?.daysLogged ?? 0) >= summary.totalDays
+                      ? `Full sprint complete (+${campaign.streakBonus} Pts bonus).`
+                      : `${campaign.minDaysToQualify} days required for ${formatCurrency(summary.performancePot, campaign.currency)} performance pot.`
+                  }
+                  color="#334155"
+                />
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-2xl p-4">
+                <div className="flex items-center justify-between mb-3">
+                  <h2 className="font-display text-sm font-bold text-slate-900">
+                    Milestones
+                  </h2>
+                  <span className="font-mono-num text-xs text-slate-500">
+                    {myStanding?.badges.length ?? 0}/{BADGE_DEFINITIONS.length}
+                  </span>
+                </div>
+                <div className="grid grid-cols-5 gap-2">
+                  {BADGE_DEFINITIONS.map((b) => {
+                    const earned = myStanding?.badges.includes(b.id) ?? false;
+                    return (
+                      <div
+                        key={b.id}
+                        title={`${b.name}: ${b.description}`}
+                        className={`flex flex-col items-center text-center p-2 rounded-xl border ${
+                          earned
+                            ? 'bg-slate-900 border-slate-900 text-white'
+                            : 'bg-slate-50 border-slate-200 text-slate-400'
+                        }`}
+                      >
+                        <BadgeIcon id={b.id} className="w-4 h-4 mb-1" />
+                        <span
+                          className={`text-[10px] font-medium leading-tight ${
+                            earned ? 'text-white' : 'text-slate-500'
+                          }`}
+                        >
+                          {b.name}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* My Logs Grouped By Day */}
+          <section>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                My Submitted Test Cases
+              </h2>
+              <span className="font-mono-num text-xs text-slate-500">
+                {myStanding?.casesCount ?? 0} cases
+              </span>
+            </div>
+
+            {logsByDay.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
+                <p className="text-sm text-slate-600 mb-4">
+                  No test logs submitted in this campaign yet.
+                </p>
+                <button
+                  type="button"
+                  disabled={summary.effectiveLocked}
+                  onClick={() => onNavigate(`/campaign/${campaign.id}/log`)}
+                  className="min-h-[40px] px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl cursor-pointer transition-colors disabled:opacity-50"
+                >
+                  Log First Test Case
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-5">
+                {logsByDay.map((group) => (
+                  <div key={group.dayNumber}>
+                    <div className="text-xs font-semibold text-slate-500 mb-2">
+                      Day {group.dayNumber} · {group.date} · {group.logs.length}{' '}
+                      {group.logs.length === 1 ? 'case' : 'cases'}
+                    </div>
+                    <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-200">
+                      {group.logs.map((log) => (
+                        <div
+                          key={log.id}
+                          className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-semibold text-slate-900">
+                              <span className="font-mono-num">
+                                {log.testCaseId}
+                              </span>
+                              {log.testTitle && (
+                                <>
+                                  <span className="text-slate-300">·</span>
+                                  <span className="text-slate-900">
+                                    {log.testTitle}
+                                  </span>
+                                </>
+                              )}
+                              {log.moduleName && (
+                                <>
+                                  <span className="text-slate-300">·</span>
+                                  <span className="text-xs font-medium text-slate-500">
+                                    {log.moduleName}
+                                  </span>
+                                </>
+                              )}
+                              <span className="text-slate-300">·</span>
+                              <span
+                                className={
+                                  log.severity === 'Critical'
+                                    ? 'text-rose-600'
+                                    : log.severity === 'Major'
+                                      ? 'text-amber-700'
+                                      : log.severity === 'Improvement'
+                                        ? 'text-sky-700'
+                                        : 'text-slate-500'
+                                }
+                              >
+                                {log.severity}
+                              </span>
+                              <span className="text-slate-300">·</span>
+                              <span
+                                className={
+                                  log.testResult === 'Pass'
+                                    ? 'text-emerald-700'
+                                    : 'text-rose-600'
+                                }
+                              >
+                                {log.testResult}
+                              </span>
+                              {log.isDuplicate && (
+                                <>
+                                  <span className="text-slate-300">·</span>
+                                  <span className="text-amber-700">
+                                    Duplicate (50% Pts)
+                                  </span>
+                                </>
+                              )}
+                              <span className="text-slate-300">·</span>
+                              <span className="font-mono-num text-[11px] text-slate-500">
+                                v{log.version ?? 1}
+                              </span>
+                            </div>
+                            <p className="text-sm text-slate-600 mt-0.5 line-clamp-2">
+                              {log.description}
+                            </p>
+                            {log.screenshotUrl &&
+                              !log.screenshotUrl.startsWith('data:image/') && (
+                                <a
+                                  href={log.screenshotUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-slate-800 hover:underline"
+                                >
+                                  Drive Proof
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                          </div>
+
+                          <div className="shrink-0 text-left sm:text-right">
+                            <div className="font-mono-num text-sm font-bold text-slate-900">
+                              +{log.xp} Pts
+                            </div>
+                            <div className="font-mono-num text-[11px] text-slate-500">
+                              {new Date(log.createdAt).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      {showStaffModal && (
+        <StaffAccountModal
+          fixedCampaign={campaign}
+          onClose={() => setShowStaffModal(false)}
+          onCreated={({staff, campaign: updatedCamp}) => {
+            setMyStaff((prev) => [staff, ...prev]);
+            if (updatedCamp) {
+              setCampaign(updatedCamp);
+            }
+          }}
+        />
+      )}
+
+      {showShareModal && (
+        <QuickLinkModal
+          campaign={campaign}
+          title="Share Quick Link"
+          onClose={() => setShowShareModal(false)}
+          onOpenCampaign={() => setShowShareModal(false)}
+          onOpenSettings={
+            isAdmin
+              ? (id) => {
+                  setShowShareModal(false);
+                  onNavigate(`/campaign/${id}/settings`);
+                }
+              : undefined
+          }
+        />
+      )}
+    </AppShell>
+  );
+}

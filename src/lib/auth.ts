@@ -1,0 +1,315 @@
+import {getApp, getApps, initializeApp} from 'firebase/app';
+import {
+  GoogleAuthProvider,
+  getAuth,
+  onAuthStateChanged,
+  signInWithPopup,
+} from 'firebase/auth';
+import {useEffect, useState} from 'react';
+import firebaseConfig from '../../firebase-applet-config.json';
+import type {AccountRole, AuthUser} from '../types/testpool.ts';
+import {signOutGoogleWorkspace} from './googleWorkspace.ts';
+import {clearStorageOnSignOut} from './storage.ts';
+import {deleteAccountApi, updateProfileApi} from './api.ts';
+
+const primaryApp = getApps().some((a) => a.name === '[DEFAULT]')
+  ? getApp()
+  : initializeApp(firebaseConfig);
+const primaryAuth = getAuth(primaryApp);
+
+const googleAuthProvider = new GoogleAuthProvider();
+googleAuthProvider.addScope('profile');
+googleAuthProvider.addScope('email');
+
+export interface PendingGoogleProfile {
+  uid: string;
+  email: string;
+  name: string;
+}
+
+export interface AuthSnapshot {
+  ready: boolean;
+  user: AuthUser | null;
+  pendingGoogle: PendingGoogleProfile | null;
+}
+
+// Custom password session Bearer token stored strictly in JS memory
+let memoryToken: string | null = null;
+let currentUser: AuthUser | null = null;
+let pendingGoogle: PendingGoogleProfile | null = null;
+let authReady = false;
+let initialized = false;
+let signingInWithGoogle = false;
+
+const listeners = new Set<() => void>();
+
+function notify() {
+  for (const fn of listeners) {
+    fn();
+  }
+}
+
+export function getAuthSnapshot(): AuthSnapshot {
+  return {
+    ready: authReady,
+    user: currentUser,
+    pendingGoogle,
+  };
+}
+
+export function subscribeAuth(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export async function getAuthToken(): Promise<string | null> {
+  if (memoryToken) return memoryToken;
+  const fbUser = primaryAuth.currentUser;
+  if (!fbUser) return null;
+  try {
+    return await fbUser.getIdToken();
+  } catch {
+    return null;
+  }
+}
+
+export function initAuth(): void {
+  if (initialized) return;
+  initialized = true;
+
+  onAuthStateChanged(primaryAuth, (fbUser) => {
+    if (memoryToken && currentUser) {
+      authReady = true;
+      notify();
+      return;
+    }
+
+    if (signingInWithGoogle) {
+      return;
+    }
+
+    if (!fbUser) {
+      currentUser = null;
+      pendingGoogle = null;
+      authReady = true;
+      notify();
+      return;
+    }
+
+    void (async () => {
+      try {
+        const idToken = await fbUser.getIdToken();
+        const res = await fetch('/api/auth/me', {
+          headers: {Authorization: `Bearer ${idToken}`},
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {user: AuthUser};
+          currentUser = data.user;
+          pendingGoogle = null;
+        } else if (res.status === 404) {
+          currentUser = null;
+          pendingGoogle = {
+            uid: fbUser.uid,
+            email: fbUser.email || '',
+            name: fbUser.displayName || fbUser.email?.split('@')[0] || 'User',
+          };
+        } else {
+          currentUser = null;
+          pendingGoogle = null;
+        }
+      } catch {
+        currentUser = null;
+      } finally {
+        authReady = true;
+        notify();
+      }
+    })();
+  });
+}
+
+async function parseAuthError(res: Response, fallback: string): Promise<string> {
+  try {
+    const data = (await res.json()) as {error?: string};
+    return data.error || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function registerWithPassword(payload: {
+  name: string;
+  email: string;
+  password: string;
+  accountRole: AccountRole;
+  companyName?: string;
+  inviteCode?: string;
+}): Promise<AuthUser> {
+  if (primaryAuth.currentUser) {
+    await primaryAuth.signOut();
+  }
+  const res = await fetch('/api/auth/register', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await parseAuthError(res, 'Failed to create account'));
+  }
+  const data = (await res.json()) as {token: string; user: AuthUser};
+  clearStorageOnSignOut();
+  memoryToken = data.token;
+  currentUser = data.user;
+  pendingGoogle = null;
+  authReady = true;
+  notify();
+  return data.user;
+}
+
+export async function loginWithPassword(payload: {
+  email: string;
+  password: string;
+  inviteCode?: string;
+}): Promise<AuthUser> {
+  if (primaryAuth.currentUser) {
+    await primaryAuth.signOut();
+  }
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await parseAuthError(res, 'Invalid email or password'));
+  }
+  const data = (await res.json()) as {token: string; user: AuthUser};
+  clearStorageOnSignOut();
+  memoryToken = data.token;
+  currentUser = data.user;
+  pendingGoogle = null;
+  authReady = true;
+  notify();
+  return data.user;
+}
+
+export async function signInWithGoogleAccount(
+  accountRole: AccountRole,
+  options?: {companyName?: string; inviteCode?: string},
+): Promise<AuthUser> {
+  signingInWithGoogle = true;
+  try {
+    const result = await signInWithPopup(primaryAuth, googleAuthProvider);
+    const idToken = await result.user.getIdToken();
+    const res = await fetch('/api/auth/google', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        accountRole,
+        name: result.user.displayName || '',
+        companyName: options?.companyName,
+        inviteCode: options?.inviteCode,
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(await parseAuthError(res, 'Google sign-in failed'));
+    }
+    const data = (await res.json()) as {user: AuthUser};
+    clearStorageOnSignOut();
+    memoryToken = null;
+    currentUser = data.user;
+    pendingGoogle = null;
+    authReady = true;
+    notify();
+    return data.user;
+  } finally {
+    signingInWithGoogle = false;
+  }
+}
+
+export async function completePendingGoogleOnboarding(
+  accountRole: AccountRole,
+  options?: {companyName?: string; inviteCode?: string},
+): Promise<AuthUser> {
+  const fbUser = primaryAuth.currentUser;
+  if (!fbUser) {
+    throw new Error('Google session expired. Please sign in again.');
+  }
+  const idToken = await fbUser.getIdToken();
+  const res = await fetch('/api/auth/google', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      accountRole,
+      name: fbUser.displayName || '',
+      companyName: options?.companyName,
+      inviteCode: options?.inviteCode,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(await parseAuthError(res, 'Could not complete sign-in'));
+  }
+  const data = (await res.json()) as {user: AuthUser};
+  clearStorageOnSignOut();
+  memoryToken = null;
+  currentUser = data.user;
+  pendingGoogle = null;
+  authReady = true;
+  notify();
+  return data.user;
+}
+
+export async function signOutAccount(): Promise<void> {
+  memoryToken = null;
+  currentUser = null;
+  pendingGoogle = null;
+  clearStorageOnSignOut();
+  try {
+    await primaryAuth.signOut();
+  } catch {
+    // ignore
+  }
+  try {
+    await signOutGoogleWorkspace();
+  } catch {
+    // ignore
+  }
+  authReady = true;
+  notify();
+}
+
+export async function updateProfile(payload: {
+  name?: string;
+  companyName?: string;
+}): Promise<AuthUser> {
+  const updated = await updateProfileApi(payload);
+  currentUser = updated;
+  notify();
+  return updated;
+}
+
+export async function deleteAccount(): Promise<void> {
+  await deleteAccountApi();
+  await signOutAccount();
+}
+
+
+export function useAuth(): AuthSnapshot {
+  const [snap, setSnap] = useState<AuthSnapshot>(() => getAuthSnapshot());
+
+  useEffect(() => {
+    initAuth();
+    setSnap(getAuthSnapshot());
+    return subscribeAuth(() => {
+      setSnap(getAuthSnapshot());
+    });
+  }, []);
+
+  return snap;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "TestPool",
+  "description": "Put money in the pool. Test. Split it fairly. A gamified, reusable QA testing and prize-pool payout platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

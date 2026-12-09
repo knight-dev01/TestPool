@@ -1,0 +1,325 @@
+export type CurrencySymbol = '₦' | '$' | '£' | '€';
+
+export type LeagueName = 'Bronze' | 'Silver' | 'Gold' | 'Diamond';
+
+export type AccountRole = 'admin' | 'user';
+
+export type TesterRole = 'admin' | 'tester';
+
+export interface AuthUser {
+  uid: string;
+  email: string;
+  name: string;
+  accountRole: AccountRole;
+  provider: 'google' | 'password';
+  companyName?: string;
+  companyOwnerId?: string;
+  createdByAdminId?: string;
+  createdAt: string;
+}
+
+export type TestPriority = 'High' | 'Medium' | 'Low';
+
+export type TestResult = 'Pass' | 'Fail';
+
+export type TestSeverity =
+  | 'Minor'
+  | 'Major'
+  | 'Critical'
+  | 'None'
+  | 'Improvement';
+
+export type SharingMode = 'auto' | 'manual_percent' | 'manual_amount';
+
+export interface ManualPayoutOverride {
+  testerId: string;
+  manualXp?: number;
+  sharePercent?: number;
+  participationAmount?: number;
+  performanceAmount?: number;
+  finalPayout?: number;
+}
+
+export type BadgeId =
+  | 'first-bug'
+  | 'critical-hunter'
+  | '7-day-warrior'
+  | 'duplicate-slayer'
+  | 'improvement-star';
+
+export interface PointsConfig {
+  minorFull: number;
+  minorDup: number;
+  majorFull: number;
+  majorDup: number;
+  criticalFull: number;
+  criticalDup: number;
+  improvementFull: number;
+  improvementDup: number;
+  pass: number;
+}
+
+export interface VisibleFieldsConfig {
+  scenarioId: boolean;
+  priority: boolean;
+  prerequisite: boolean;
+  steps: boolean;
+  inputs: boolean;
+  expectedOutput: boolean;
+  actualOutput: boolean;
+  device: boolean;
+  screenshot: boolean;
+  comments: boolean;
+  moduleName?: boolean;
+  releaseVersion?: boolean;
+  designedMeta?: boolean;
+  dependencies?: boolean;
+  testTitle?: boolean;
+  postCondition?: boolean;
+}
+
+export type CustomFieldType = 'text' | 'number' | 'select' | 'url';
+
+export interface CustomFieldDefinition {
+  id: string;
+  label: string;
+  type: CustomFieldType;
+  required?: boolean;
+  placeholder?: string;
+  options?: string[];
+}
+
+export interface CampaignVersionEntry {
+  version: number;
+  updatedAt: string;
+  updatedBy: string;
+  summary: string;
+}
+
+export interface CampaignNotification {
+  id: string;
+  type:
+    | 'evidence_added'
+    | 'version_updated'
+    | 'duplicate_flagged'
+    | 'pool_updated';
+  actorName: string;
+  message: string;
+  driveUrl?: string;
+  testCaseId?: string;
+  createdAt: string;
+}
+
+export interface LevelDefinition {
+  name: string;
+  minXp: number;
+  badge: string;
+}
+
+export interface Tester {
+  id: string;
+  userId?: string;
+  email?: string;
+  name: string;
+  role: TesterRole;
+  league: LeagueName;
+  badges: BadgeId[];
+  streak: number;
+  joinedAt: string;
+}
+
+export interface TestLog {
+  id: string;
+  campaignId: string;
+  testerId: string;
+  testerName: string; // Test Executed by
+  date: string; // YYYY-MM-DD (Test Execution date)
+  dayNumber: number;
+  projectName?: string;
+  moduleName?: string;
+  releaseVersion?: string;
+  testDesignedBy?: string;
+  testDesignedDate?: string;
+  dependencies?: string;
+  scenarioId: string;
+  testCaseId: string; // Test Case#
+  testTitle?: string; // Test Title
+  description: string; // Test Summary
+  priority: TestPriority; // Test Priority
+  prerequisite: string; // Pre-condition
+  steps: string; // Test Steps
+  inputs: string; // Test Data
+  expectedOutput: string; // Expected Result
+  postCondition?: string; // Post-condition
+  actualOutput: string; // Actual Result
+  testResult: TestResult; // Status
+  severity: TestSeverity;
+  isDuplicate: boolean;
+  screenshotUrl: string; // Required Google Drive evidence link
+  device: string;
+  comments: string;
+  customValues?: Record<string, string>;
+  version?: number;
+  manualXp?: number | null;
+  xp: number;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export const MIN_CAMPAIGN_USERS = 5;
+export const MAX_CAMPAIGN_USERS = 15;
+
+export interface Campaign {
+  id: string;
+  name: string;
+  companyName?: string;
+  ownerId?: string;
+  ownerEmail?: string;
+  ownerName: string;
+  minUsers: number;
+  maxUsers: number;
+  projectName?: string;
+  moduleName?: string;
+  releaseVersion?: string;
+  inviteCode: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  totalPool: number;
+  currency: CurrencySymbol;
+  dailyRate: number;
+  maxParticipation: number;
+  streakBonus: number;
+  minDaysToQualify: number;
+  minCasesToQualify: number;
+  roundingStep: number;
+  isLocked: boolean;
+  allowEarlyTesting?: boolean;
+  league: LeagueName;
+  pointsConfig: PointsConfig;
+  visibleFields: VisibleFieldsConfig;
+  customFields?: CustomFieldDefinition[];
+  soundEnabled: boolean;
+  hasAdminPin: boolean;
+  sharingMode?: SharingMode;
+  manualOverrides?: Record<string, ManualPayoutOverride>;
+  googleSheetId?: string;
+  googleSheetUrl?: string;
+  googleDriveFolderId?: string;
+  googleDriveFolderUrl?: string;
+  version?: number;
+  versionHistory?: CampaignVersionEntry[];
+  notifications?: CampaignNotification[];
+  testers: Tester[];
+  logs: TestLog[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CampaignJoinPreview {
+  id: string;
+  name: string;
+  companyName: string;
+  companyOwnerId?: string;
+  ownerName: string;
+  inviteCode: string;
+  startDate: string;
+  endDate: string;
+  totalPool: number;
+  currency: CurrencySymbol;
+  dailyRate: number;
+  maxParticipation: number;
+  streakBonus: number;
+  minDaysToQualify: number;
+  minCasesToQualify: number;
+  roundingStep: number;
+  pointsConfig: PointsConfig;
+  sharingMode?: SharingMode;
+  minUsers: number;
+  maxUsers: number;
+  currentUserCount: number;
+  isFull: boolean;
+  isOwner: boolean;
+  isJoined: boolean;
+  isAdminBlocked?: boolean;
+  companyConflict?: boolean;
+  boundCompanyName?: string;
+  isLocked: boolean;
+  version?: number;
+  googleDriveFolderUrl?: string;
+  customFields?: CustomFieldDefinition[];
+}
+
+export interface PublicInvitePreview {
+  id: string;
+  companyName: string;
+  campaignName: string;
+  ownerName: string;
+  inviteCode: string;
+  startDate: string;
+  endDate: string;
+  minUsers: number;
+  maxUsers: number;
+  currentUserCount: number;
+  isFull: boolean;
+}
+
+export interface ServerUserRecord extends AuthUser {
+  passwordHash?: string;
+  passwordSalt?: string;
+  updatedAt: string;
+}
+
+export interface ServerCampaignRecord extends Campaign {
+  adminPinHash?: string;
+  adminPinSalt?: string;
+}
+
+export interface LocalIdentity {
+  campaignId: string;
+  testerId: string;
+  name: string;
+  role: TesterRole;
+}
+
+export interface LevelProgress {
+  current: LevelDefinition;
+  next: LevelDefinition | null;
+  progress: number;
+  xpToNext: number;
+  isMax: boolean;
+}
+
+export interface TesterStanding {
+  tester: Tester;
+  rank: number;
+  daysLogged: number;
+  casesCount: number;
+  baseXp: number;
+  streakBonusApplied: number;
+  streak: number;
+  loggedToday: boolean;
+  needsLogToday: boolean;
+  streakBroken: boolean;
+  totalXp: number;
+  manualSharePercent?: number;
+  isManualPayout?: boolean;
+  qualifiesForPerformance: boolean;
+  participationMoney: number;
+  performanceShare: number;
+  totalEarnings: number;
+  roundedPayout: number;
+  effectiveLeague: LeagueName;
+  badges: BadgeId[];
+  levelInfo: LevelProgress;
+  logs: TestLog[];
+}
+
+export interface CampaignSummary {
+  totalDays: number;
+  effectiveLocked: boolean;
+  totalParticipation: number;
+  performancePot: number;
+  totalQualifierXp: number;
+  qualifiersCount: number;
+  standings: TesterStanding[];
+}

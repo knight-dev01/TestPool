@@ -1,0 +1,385 @@
+import {Crown, ExternalLink, RefreshCw} from 'lucide-react';
+import {useCallback, useEffect, useMemo, useState} from 'react';
+import {AppShell} from '../components/AppShell.tsx';
+import {CampaignActivityBar} from '../components/CampaignActivityBar.tsx';
+import {LeagueIcon, LevelIcon} from '../components/GameIcons.tsx';
+import {GoogleSheetSyncBar} from '../components/GoogleSheetSyncBar.tsx';
+import {fetchCampaign} from '../lib/api.ts';
+import {useAuth} from '../lib/auth.ts';
+import {
+  LEAGUE_META,
+  calculateCampaignSummary,
+  formatCurrency,
+  getInitials,
+} from '../lib/calculate.ts';
+import {getCachedCampaign} from '../lib/storage.ts';
+import type {Campaign} from '../types/testpool.ts';
+
+interface LeaderboardPageProps {
+  campaignId: string;
+  onNavigate: (path: string) => void;
+}
+
+export function LeaderboardPage({
+  campaignId,
+  onNavigate,
+}: LeaderboardPageProps) {
+  const {user} = useAuth();
+  const [campaign, setCampaign] = useState<Campaign | null>(() =>
+    getCachedCampaign(campaignId),
+  );
+  const [loading, setLoading] = useState(!campaign);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
+
+  const loadCampaign = useCallback(
+    async (silent = false) => {
+      if (!silent) setRefreshing(true);
+      try {
+        const data = await fetchCampaign(campaignId);
+        setCampaign(data);
+        setLastUpdated(new Date());
+      } catch {
+        // retain cached
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [campaignId],
+  );
+
+  useEffect(() => {
+    void loadCampaign(true);
+    const timer = window.setInterval(() => {
+      void loadCampaign(true);
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [loadCampaign]);
+
+  const summary = useMemo(
+    () => (campaign ? calculateCampaignSummary(campaign) : null),
+    [campaign],
+  );
+
+  const myStanding = useMemo(() => {
+    if (!summary || !user) return undefined;
+    return summary.standings.find((s) => s.tester.userId === user.uid);
+  }, [summary, user]);
+
+  const personAbove = useMemo(() => {
+    if (!summary || !myStanding || myStanding.rank <= 1) return undefined;
+    return summary.standings[myStanding.rank - 2];
+  }, [summary, myStanding]);
+
+  const isAdmin = Boolean(campaign && user && campaign.ownerId === user.uid);
+  const sharingModeLabel =
+    campaign?.sharingMode === 'manual_percent'
+      ? 'Manual % Split'
+      : campaign?.sharingMode === 'manual_amount'
+        ? 'Manual Amounts'
+        : 'Automatic Formula';
+
+  if (loading) {
+    return (
+      <AppShell
+        campaignId={campaignId}
+        activeTab="leaderboard"
+        userRole={isAdmin ? 'admin' : 'tester'}
+        onNavigate={onNavigate}
+      >
+        <div className="space-y-3">
+          {[1, 2, 3, 4].map((n) => (
+            <div
+              key={n}
+              className="h-24 bg-white border border-slate-200 rounded-2xl animate-pulse"
+            />
+          ))}
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (!campaign || !summary) {
+    return (
+      <AppShell onNavigate={onNavigate}>
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center max-w-md mx-auto">
+          <h1 className="font-display text-2xl font-bold text-slate-900 mb-2">
+            Campaign Access Restricted
+          </h1>
+          <p className="text-sm text-slate-600 mb-6">
+            Join this campaign with its invite link first, or sign in as its owner.
+          </p>
+          <button
+            type="button"
+            onClick={() =>
+              onNavigate(user?.accountRole === 'admin' ? '/' : '/my')
+            }
+            className="min-h-[44px] px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl cursor-pointer transition-colors"
+          >
+            Back Home
+          </button>
+        </div>
+      </AppShell>
+    );
+  }
+
+  return (
+    <AppShell
+      campaignId={campaign.id}
+      activeTab="leaderboard"
+      userRole={isAdmin ? 'admin' : 'tester'}
+      onNavigate={onNavigate}
+    >
+      {/* Header Summary */}
+      <div className="bg-white border border-slate-200 text-slate-900 rounded-2xl p-5 sm:p-6 mb-5 spring-enter spring-card">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="text-xs font-medium text-slate-500 mb-1">
+              {campaign.companyName || `${campaign.ownerName}'s Team`} · Score
+              &amp; Payout Standings · {sharingModeLabel} · Config v
+              {campaign.version ?? 1}
+            </div>
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
+              {campaign.name}
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-600 mt-1">
+              Offline Pool{' '}
+              <span className="font-mono-num font-bold text-slate-900">
+                {formatCurrency(campaign.totalPool, campaign.currency)}
+              </span>{' '}
+              · {campaign.startDate} – {campaign.endDate} · Updated{' '}
+              <span className="font-mono-num">
+                {lastUpdated.toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit',
+                })}
+              </span>
+            </p>
+            <p className="text-xs text-slate-500 mt-1">
+              TestPool calculates the fair split — real money stays offline and
+              is settled directly outside the app.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void loadCampaign(false)}
+            className="min-h-[40px] px-4 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs sm:text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shrink-0 spring-btn"
+          >
+            <RefreshCw
+              className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`}
+            />
+            Refresh
+          </button>
+        </div>
+
+        <div className="grid grid-cols-3 gap-3 mt-5 pt-5 border-t border-slate-200 text-xs sm:text-sm">
+          <div>
+            <div className="text-slate-500">Participation Total</div>
+            <div className="font-mono-num font-bold text-slate-900 text-base sm:text-lg">
+              {formatCurrency(summary.totalParticipation, campaign.currency)}
+            </div>
+          </div>
+          <div>
+            <div className="text-slate-500">Performance Pot</div>
+            <div className="font-mono-num font-bold text-slate-900 text-base sm:text-lg">
+              {formatCurrency(summary.performancePot, campaign.currency)}
+            </div>
+          </div>
+          <div>
+            <div className="text-slate-500">Qualifiers</div>
+            <div className="font-mono-num font-bold text-slate-900 text-base sm:text-lg">
+              {summary.qualifiersCount} / {summary.standings.length}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="mb-5">
+        <CampaignActivityBar
+          campaign={campaign}
+          isAdmin={isAdmin}
+          onCampaignUpdated={(updated) => setCampaign(updated)}
+        />
+      </div>
+
+      {isAdmin ? (
+        <div className="mb-5">
+          <GoogleSheetSyncBar
+            campaign={campaign}
+            summary={summary}
+            onCampaignUpdated={(updated) => setCampaign(updated)}
+          />
+        </div>
+      ) : (
+        campaign.googleSheetUrl && (
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 mb-5 flex items-center justify-between gap-3">
+            <span className="text-xs sm:text-sm text-slate-600">
+              Official payouts &amp; logs are synced to Google Sheets.
+            </span>
+            <a
+              href={campaign.googleSheetUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[38px] px-3.5 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+            >
+              Open Sheet
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
+        )
+      )}
+
+      {myStanding && (
+        <div className="bg-slate-900 text-white rounded-2xl p-4 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <p className="text-sm font-medium flex items-center gap-2">
+            {myStanding.rank === 1 && (
+              <Crown className="w-4 h-4 text-amber-400 shrink-0" />
+            )}
+            <span>
+              {myStanding.rank === 1
+                ? `Leading ${campaign.name} at #1 with ${myStanding.totalXp} Pts.`
+                : personAbove
+                  ? `Ranked #${myStanding.rank} — ${Math.max(0, personAbove.totalXp - myStanding.totalXp)} Pts behind ${personAbove.tester.name}.`
+                  : `Ranked #${myStanding.rank} with ${myStanding.totalXp} Pts.`}
+            </span>
+          </p>
+          <span className="font-mono-num text-sm font-bold text-white shrink-0">
+            Est. {formatCurrency(myStanding.roundedPayout, campaign.currency)}
+          </span>
+        </div>
+      )}
+
+      {/* Ranked Cards */}
+      <div className="space-y-3">
+        {summary.standings.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-500">
+            No testers have joined this campaign yet.
+          </div>
+        ) : (
+          summary.standings.map((entry) => {
+            const isMe = Boolean(user && entry.tester.userId === user.uid);
+            const league = LEAGUE_META[entry.effectiveLeague];
+
+            return (
+              <div
+                key={entry.tester.id}
+                className={`rounded-2xl p-4 sm:p-5 border transition-colors bg-white spring-card ${
+                  isMe ? 'border-slate-900' : 'border-slate-200'
+                }`}
+              >
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-8 flex items-center justify-center shrink-0">
+                      {entry.rank === 1 ? (
+                        <Crown
+                          className="w-5 h-5 text-amber-600"
+                          aria-label="Rank #1"
+                        />
+                      ) : (
+                        <span className="font-mono-num text-base font-bold text-slate-500">
+                          #{entry.rank}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 text-slate-900 font-display font-bold text-sm flex items-center justify-center shrink-0">
+                      {getInitials(entry.tester.name)}
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-display text-base font-bold text-slate-900 truncate">
+                          {entry.tester.name}
+                        </span>
+                        {isMe && (
+                          <span className="text-xs font-semibold text-slate-700">
+                            (You)
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-1.5">
+                        <span className="inline-flex items-center gap-1">
+                          <LeagueIcon
+                            league={entry.effectiveLeague}
+                            className="w-3.5 h-3.5"
+                          />
+                          {league.label}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <LevelIcon
+                            name={entry.levelInfo.current.name}
+                            className="w-3.5 h-3.5"
+                          />
+                          {entry.levelInfo.current.name}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono-num">
+                          {entry.daysLogged}/{summary.totalDays} days
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono-num">
+                          {entry.casesCount} logs
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-4 sm:flex items-center gap-3 sm:gap-6 pt-3 md:pt-0 border-t md:border-t-0 border-slate-200">
+                    <div>
+                      <div className="text-[11px] font-medium text-slate-500">
+                        Pts
+                      </div>
+                      <div className="font-mono-num text-sm sm:text-base font-bold text-slate-900">
+                        {entry.totalXp}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-[11px] font-medium text-slate-500">
+                        Daily
+                      </div>
+                      <div className="font-mono-num text-sm font-bold text-slate-900">
+                        {formatCurrency(
+                          entry.participationMoney,
+                          campaign.currency,
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-[11px] font-medium text-slate-500">
+                        Perf
+                      </div>
+                      <div className="font-mono-num text-sm font-bold text-slate-900">
+                        {formatCurrency(
+                          entry.performanceShare,
+                          campaign.currency,
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="text-right sm:min-w-[100px]">
+                      <div className="text-[11px] font-medium text-slate-500">
+                        Payout
+                      </div>
+                      <div className="font-mono-num text-base sm:text-lg font-extrabold text-slate-900">
+                        {formatCurrency(entry.roundedPayout, campaign.currency)}
+                      </div>
+                      <div className="font-mono-num text-[10px] text-slate-500">
+                        Exact {formatCurrency(entry.totalEarnings, campaign.currency)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </AppShell>
+  );
+}
