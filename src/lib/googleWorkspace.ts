@@ -11,16 +11,17 @@ import {formatCurrency} from './calculate.ts';
 import type {Campaign, CampaignSummary} from '../types/testpool.ts';
 
 const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
-const SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
 
 /**
- * Google access by role. Testers only get drive.file (files TestPool creates
- * in their own Drive, for evidence upload). Only admins get Sheets, so only
- * they can create or sync the company spreadsheet.
+ * Google access by role. Everyone gets only drive.file: access to files
+ * TestPool itself creates. That covers the Sheets TestPool creates (the
+ * Sheets API accepts drive.file for those), so no "all spreadsheets" scope is
+ * needed and the app can be published without Google's sensitive-scope
+ * review. Sheets features are still limited to admins in the app.
  */
 export type WorkspaceMode = 'admin' | 'tester';
 export const SCOPES_BY_MODE: Record<WorkspaceMode, string[]> = {
-  admin: [DRIVE_FILE_SCOPE, SHEETS_SCOPE],
+  admin: [DRIVE_FILE_SCOPE],
   tester: [DRIVE_FILE_SCOPE],
 };
 

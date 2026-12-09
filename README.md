@@ -48,7 +48,9 @@ The refresh token is stored encrypted with `SESSION_SECRET`; changing that secre
 means reconnecting the Drive.
 
 **Sheets (admins only).** Admins can create/sync a Sheet with **Payouts**,
-**Test Logs** and **Rules** tabs in their own Drive. It contains every tester's
+**Test Logs** and **Rules** tabs in their own Drive. Like the Drive, this only
+uses `drive.file` (TestPool can only open Sheets it created), so the OAuth
+consent screen can be published without Google verification. It contains every tester's
 logs, so don't share it with testers.
 
 ---
