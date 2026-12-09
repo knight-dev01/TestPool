@@ -10,11 +10,10 @@ export interface PlatformReleaseNote {
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
     version: 'v1.11.0',
-    title: 'Test Studio and Co-admins',
+    title: 'Test Studio',
     highlights: [
       'Test studio: the app being tested on the left and the log form on the right, all inside TestPool. Drag the divider to resize; on phones, switch between App and Log.',
       'If an app refuses to be shown inside other sites, the studio says so and opens it in a window beside TestPool instead.',
-      'Co-admins: the main admin can add other admins, who manage all campaigns and get the company Drive folder.',
     ],
   },
   {
