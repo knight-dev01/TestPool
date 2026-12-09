@@ -126,3 +126,47 @@ html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
+
+/* ------------------------------------------------------------------ Themes
+ * Each theme is a class on <html> set by src/lib/theme.ts. Keep overrides to
+ * surfaces and primary actions; indicator colors (severity, pass/fail,
+ * meters) stay the same in every theme so they always mean the same thing.
+ */
+
+/* Christmas: pine-green actions, berry-red accents, warm snow-white page. */
+.theme-christmas body,
+.theme-christmas .bg-\[\#F8FAFC\] {
+  background-color: #fbf8f3;
+  background-image:
+    radial-gradient(circle at 12% 8%, rgba(22, 101, 52, 0.06), transparent 40%),
+    radial-gradient(circle at 88% 0%, rgba(185, 28, 28, 0.05), transparent 35%);
+  background-attachment: fixed;
+}
+.theme-christmas .bg-slate-900 {
+  background-color: #14532d;
+}
+.theme-christmas .hover\:bg-slate-800:hover {
+  background-color: #166534;
+}
+.theme-christmas .border-slate-900 {
+  border-color: #b91c1c;
+}
+/* Candy-cane stripe along the top of the header. */
+.theme-christmas header.sticky::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 4px;
+  background: repeating-linear-gradient(
+    -45deg,
+    #b91c1c 0 10px,
+    #ffffff 10px 20px,
+    #15803d 20px 30px,
+    #ffffff 30px 40px
+  );
+}
+/* Content stays above the snow layer. */
+.theme-christmas #root > *:not(canvas) {
+  position: relative;
+  z-index: 2;
+}

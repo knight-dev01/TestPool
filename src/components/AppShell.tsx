@@ -14,6 +14,7 @@ import {signOutAccount, useAuth} from '../lib/auth.ts';
 import {PLATFORM_VERSION} from '../lib/versioning.ts';
 import type {TesterRole} from '../types/testpool.ts';
 import {BrandLogo} from './BrandLogo.tsx';
+import {ThemeSwitcher} from './ThemeEffects.tsx';
 
 export type NavTab =
   | 'dashboard'
@@ -225,6 +226,7 @@ export function AppShell({
 
           {/* Zone 3: User indicator + Primary CTA */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <ThemeSwitcher />
             {user && (
               <div className="flex sm:hidden items-center gap-1.5 min-w-0">
                 <span
