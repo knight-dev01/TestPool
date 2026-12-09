@@ -515,3 +515,26 @@ export async function saveAssignmentApi(
   if (!res.ok) throw new Error(await parseError(res, 'Could not save assignment'));
   return ((await res.json()) as {campaign: Campaign}).campaign;
 }
+
+export async function deleteStaffAccountApi(
+  uid: string,
+): Promise<{campaigns: number; logsRemoved: number}> {
+  const res = await fetch(`/api/admin/staff/${encodeURIComponent(uid)}`, {
+    method: 'DELETE',
+    headers: await authHeaders(),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Could not remove account'));
+  return (await res.json()) as {campaigns: number; logsRemoved: number};
+}
+
+export async function removeTesterApi(
+  campaignId: string,
+  testerId: string,
+): Promise<{campaign: Campaign; logsRemoved: number}> {
+  const res = await fetch(
+    `/api/campaign/${encodeURIComponent(campaignId)}/testers/${encodeURIComponent(testerId)}`,
+    {method: 'DELETE', headers: await authHeaders()},
+  );
+  if (!res.ok) throw new Error(await parseError(res, 'Could not remove tester'));
+  return (await res.json()) as {campaign: Campaign; logsRemoved: number};
+}

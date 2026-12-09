@@ -27,6 +27,7 @@ import {
   deleteCampaignApi,
   fetchCampaigns,
   fetchMyStaffApi,
+  deleteStaffAccountApi,
   saveCampaignApi,
 } from '../lib/api.ts';
 import {useAuth} from '../lib/auth.ts';
@@ -95,6 +96,40 @@ export function LandingPage({onNavigate}: LandingPageProps) {
     null,
   );
   const [staffFeedback, setStaffFeedback] = useState('');
+  // Two-tap remove: first tap arms the row, second deletes.
+  const [confirmRemoveUid, setConfirmRemoveUid] = useState<string | null>(null);
+  const [removingUid, setRemovingUid] = useState<string | null>(null);
+
+  async function handleRemoveStaff(member: AuthUser) {
+    if (confirmRemoveUid !== member.uid) {
+      setConfirmRemoveUid(member.uid);
+      return;
+    }
+    setRemovingUid(member.uid);
+    try {
+      const r = await deleteStaffAccountApi(member.uid);
+      setStaffList((prev) => prev.filter((m) => m.uid !== member.uid));
+      setCampaigns((prev) =>
+        prev.map((c) =>
+          c.testers.some((t) => t.userId === member.uid)
+            ? {
+                ...c,
+                testers: c.testers.filter((t) => t.userId !== member.uid),
+              }
+            : c,
+        ),
+      );
+      setStaffFeedback(
+        `Removed ${member.name}${r.campaigns ? ` from ${r.campaigns} campaign${r.campaigns === 1 ? '' : 's'}` : ''}${r.logsRemoved ? ` and ${r.logsRemoved} log${r.logsRemoved === 1 ? '' : 's'}` : ''}.`,
+      );
+      window.setTimeout(() => setStaffFeedback(''), 4000);
+    } catch (err) {
+      setStaffFeedback(err instanceof Error ? err.message : 'Could not remove account');
+    } finally {
+      setRemovingUid(null);
+      setConfirmRemoveUid(null);
+    }
+  }
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Campaign | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -691,6 +726,9 @@ export function LandingPage({onNavigate}: LandingPageProps) {
                     <th className="py-3 px-4">Email</th>
                     <th className="py-3 px-4">Assigned Campaigns</th>
                     <th className="py-3 px-4 text-right">Enroll</th>
+                    <th className="py-3 px-4 text-right">
+                      <span className="sr-only">Remove</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -768,6 +806,36 @@ export function LandingPage({onNavigate}: LandingPageProps) {
                                 : 'All assigned / full'}
                             </span>
                           )}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            {confirmRemoveUid === member.uid && (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmRemoveUid(null)}
+                                className="min-h-[36px] px-2.5 text-xs font-semibold text-slate-600 hover:underline cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={removingUid === member.uid}
+                              onClick={() => void handleRemoveStaff(member)}
+                              title="Delete this account. Their logs are removed from your campaigns."
+                              className={`min-h-[36px] px-3 py-1 text-xs font-semibold rounded-lg cursor-pointer disabled:opacity-50 transition-colors ${
+                                confirmRemoveUid === member.uid
+                                  ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                                  : 'bg-white border border-slate-300 text-rose-700 hover:bg-rose-50'
+                              }`}
+                            >
+                              {removingUid === member.uid
+                                ? 'Removing…'
+                                : confirmRemoveUid === member.uid
+                                  ? 'Yes, delete account'
+                                  : 'Remove'}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );

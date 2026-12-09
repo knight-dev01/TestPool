@@ -337,6 +337,8 @@ export interface ServerUserRecord extends AuthUser {
 }
 
 export interface ServerCampaignRecord extends Campaign {
+  /** Accounts an admin removed; they can't rejoin by invite link. */
+  removedUserIds?: string[];
   adminPinHash?: string;
   adminPinSalt?: string;
 }

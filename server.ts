@@ -708,7 +708,7 @@ function sanitizeCampaign(
   record: ServerCampaignRecord,
   viewer?: AuthUser,
 ): Campaign {
-  const {adminPinHash: _h, adminPinSalt: _s, ...publicFields} = record;
+  const {adminPinHash: _h, adminPinSalt: _s, removedUserIds: _r, ...publicFields} = record;
   const viewerUid = viewer?.uid;
   const isOwner = canManageCampaign(record, viewer);
   const limits = clampUserLimits(record.minUsers, record.maxUsers);
@@ -1552,12 +1552,12 @@ export function createApiApp(): Express {
         }
         const allUsers = await listUsers();
         const staff = allUsers
+          // Staff the company created and testers who joined by invite.
           .filter(
             (u) =>
               u.accountRole !== 'admin' &&
               (u.createdByAdminId === authUser.uid ||
-                (Boolean(u.createdByAdminId) &&
-                  u.companyOwnerId === companyIdOfUser(authUser))),
+                u.companyOwnerId === companyIdOfUser(authUser)),
           )
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
           .map(sanitizeUser);
@@ -1698,6 +1698,93 @@ export function createApiApp(): Express {
     },
   );
 
+  /** Take a tester out of a campaign (their logs and assignment go too). */
+  function removeTesterFromRecord(record: ServerCampaignRecord, testerId: string): number {
+    const tester = record.testers.find((t) => t.id === testerId);
+    if (!tester) return 0;
+    const before = record.logs.length;
+    record.logs = record.logs.filter((l) => l.testerId !== testerId);
+    record.testers = record.testers.filter((t) => t.id !== testerId);
+    if (record.assignments?.[testerId]) {
+      const next = {...record.assignments};
+      delete next[testerId];
+      record.assignments = next;
+    }
+    if (tester.userId && !record.removedUserIds?.includes(tester.userId)) {
+      record.removedUserIds = [...(record.removedUserIds || []), tester.userId];
+    }
+    record.updatedAt = new Date().toISOString();
+    return before - record.logs.length;
+  }
+
+  // Admin: remove one tester from a campaign.
+  app.delete(
+    '/api/campaign/:id/testers/:testerId',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const authUser = req.authUser!;
+        const record = await getCampaignRecord(String(req.params.id || ''));
+        if (!record || !canManageCampaign(record, authUser)) {
+          res.status(404).json({error: 'Campaign not found'});
+          return;
+        }
+        const testerId = String(req.params.testerId || '');
+        if (!record.testers.some((t) => t.id === testerId && t.role !== 'admin')) {
+          res.status(404).json({error: 'Tester not found'});
+          return;
+        }
+        const logsRemoved = removeTesterFromRecord(record, testerId);
+        await saveCampaignRecord(record);
+        res.json({campaign: sanitizeCampaign(record, authUser), logsRemoved});
+      } catch (err) {
+        console.error('DELETE /api/campaign/:id/testers error:', err);
+        res.status(500).json({error: 'Failed to remove tester'});
+      }
+    },
+  );
+
+  // Admin: delete a staff/tester account of the company. It is signed out
+  // and taken out of the company's campaigns along with its logs.
+  app.delete(
+    '/api/admin/staff/:uid',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const authUser = req.authUser!;
+        if (authUser.accountRole !== 'admin') {
+          res.status(403).json({error: 'Admins only'});
+          return;
+        }
+        const companyId = companyIdOfUser(authUser);
+        const target = await getUserByUid(String(req.params.uid || ''));
+        if (
+          !target ||
+          target.accountRole === 'admin' ||
+          (target.companyOwnerId !== companyId && target.createdByAdminId !== authUser.uid)
+        ) {
+          res.status(404).json({error: 'Account not found'});
+          return;
+        }
+        let campaigns = 0;
+        let logsRemoved = 0;
+        for (const record of await listCampaignRecords()) {
+          if (campaignCompanyId(record) !== companyId) continue;
+          const tester = record.testers.find((t) => t.userId === target.uid);
+          if (!tester) continue;
+          logsRemoved += removeTesterFromRecord(record, tester.id);
+          await saveCampaignRecord(record);
+          campaigns += 1;
+        }
+        await (await storage()).deleteUser(target.uid);
+        res.json({success: true, campaigns, logsRemoved});
+      } catch (err) {
+        console.error('DELETE /api/admin/staff error:', err);
+        res.status(500).json({error: 'Failed to remove account'});
+      }
+    },
+  );
+
   app.post(
     '/api/campaign/:id/add-staff',
     requireAuth,
@@ -1754,6 +1841,9 @@ export function createApiApp(): Express {
           await saveUserRecord(staffUser);
         }
 
+        if (record.removedUserIds?.includes(staffUser.uid)) {
+          record.removedUserIds = record.removedUserIds.filter((u) => u !== staffUser.uid);
+        }
         const existing = record.testers.find((t) => t.userId === staffUser.uid);
         if (existing) {
           res.json({campaign: sanitizeCampaign(record, authUser)});
@@ -1871,6 +1961,13 @@ export function createApiApp(): Express {
         }
         if (!record) {
           res.status(404).json({error: 'Campaign not found'});
+          return;
+        }
+
+        if (record.removedUserIds?.includes(authUser.uid)) {
+          res.status(403).json({
+            error: 'You were removed from this campaign. Ask the admin to add you back.',
+          });
           return;
         }
 

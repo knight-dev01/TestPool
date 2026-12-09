@@ -1,6 +1,6 @@
 import {Check, ChevronDown, ChevronUp, ClipboardList, Copy, Plus, Trash2} from 'lucide-react';
 import {useState} from 'react';
-import {saveAssignmentApi} from '../lib/api.ts';
+import {removeTesterApi, saveAssignmentApi} from '../lib/api.ts';
 import type {AssignedTask, Assignment, Campaign} from '../types/testpool.ts';
 
 const LOG_TASK_KEY = 'testpool:log-task';
@@ -130,6 +130,7 @@ export function AssignmentsAdminPanel({
   const [draft, setDraft] = useState<Assignment>({note: '', tasks: [], updatedAt: ''});
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const testers = campaign.testers.filter((t) => t.userId);
 
   function open(testerId: string) {
@@ -166,6 +167,25 @@ export function AssignmentsAdminPanel({
     }
   }
 
+  async function remove(testerId: string) {
+    if (confirmRemove !== testerId) {
+      setConfirmRemove(testerId);
+      return;
+    }
+    setBusy(true);
+    setMsg('');
+    try {
+      const r = await removeTesterApi(campaign.id, testerId);
+      onUpdated(r.campaign);
+      setOpenId(null);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Could not remove');
+    } finally {
+      setBusy(false);
+      setConfirmRemove(null);
+    }
+  }
+
   const setTask = (i: number, patch: Partial<AssignedTask>) =>
     setDraft((d) => ({...d, tasks: d.tasks.map((t, j) => (j === i ? {...t, ...patch} : t))}));
 
@@ -173,7 +193,7 @@ export function AssignmentsAdminPanel({
     <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3">
       <div className="flex items-center gap-2">
         <ClipboardList className="w-4 h-4 text-slate-900" />
-        <h2 className="font-display text-base font-bold text-slate-900">Assignments</h2>
+        <h2 className="font-display text-base font-bold text-slate-900">Testers &amp; assignments</h2>
       </div>
       <p className="text-xs text-slate-600">
         Give each tester their own logins and test cases. Only they can see theirs.
@@ -274,6 +294,39 @@ export function AssignmentsAdminPanel({
                         {busy ? 'Saving…' : 'Save'}
                       </button>
                       {msg && <span className="text-xs font-semibold text-slate-600">{msg}</span>}
+                    </div>
+                    <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void remove(t.id)}
+                        className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-50 ${
+                          confirmRemove === t.id
+                            ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                            : 'bg-white border border-slate-300 text-rose-700 hover:bg-rose-50'
+                        }`}
+                      >
+                        {confirmRemove === t.id ? 'Yes, remove' : 'Remove from campaign'}
+                      </button>
+                      {confirmRemove === t.id && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRemove(null)}
+                            className="text-xs font-semibold text-slate-600 hover:underline cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <span className="text-[11px] text-rose-700 w-full">
+                            Their{' '}
+                            {(() => {
+                              const n = campaign.logs.filter((l) => l.testerId === t.id).length;
+                              return `${n} log${n === 1 ? '' : 's'}`;
+                            })()}{' '}
+                            and assignment are deleted, and their invite link stops working for them.
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                 )}
