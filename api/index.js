@@ -1297,6 +1297,63 @@ function safeReturnPath(value) {
   const p = String(value || "/");
   return p.startsWith("/") && !p.startsWith("//") && !p.startsWith("/api") ? p.slice(0, 200) : "/";
 }
+var indexHtmlCache = null;
+async function loadIndexHtml(req) {
+  if (indexHtmlCache && Date.now() - indexHtmlCache.at < 5 * 60 * 1e3) {
+    return indexHtmlCache.html;
+  }
+  try {
+    const html = IS_VERCEL ? await (await fetch(`${publicOrigin(req)}/`)).text() : await (await import("node:fs/promises")).readFile(
+      path2.resolve(process.cwd(), "dist", "index.html"),
+      "utf8"
+    );
+    if (!html.includes('id="root"')) return null;
+    indexHtmlCache = { html, at: Date.now() };
+    return html;
+  } catch (err) {
+    console.error("Loading index.html for previews failed:", err);
+    return null;
+  }
+}
+function escapeHtml(value) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function withPreviewMeta(html, meta) {
+  const set = (doc, key, value) => {
+    const open = `="${key}" content="`;
+    const i = doc.indexOf(open);
+    if (i < 0) return doc;
+    const start = i + open.length;
+    const end = doc.indexOf('"', start);
+    return doc.slice(0, start) + escapeHtml(value) + doc.slice(end);
+  };
+  let out = html.replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(meta.title)}</title>`);
+  const pairs = [
+    ["description", meta.description],
+    ["og:title", meta.title],
+    ["og:description", meta.description],
+    ["og:url", meta.url],
+    ["og:image", meta.image],
+    ["og:image:secure_url", meta.image],
+    ["og:image:alt", meta.imageAlt || meta.title],
+    ["twitter:title", meta.title],
+    ["twitter:description", meta.description],
+    ["twitter:image", meta.image]
+  ];
+  for (const [k, v] of pairs) out = set(out, k, v);
+  return out;
+}
+function inviteSummary(record) {
+  const preview = buildPublicInvitePreview(record);
+  const days = getCampaignTotalDays(record.startDate, record.endDate);
+  const when = isAwaitingStart(record) ? `${days}-day campaign, starts when the admin kicks off` : `${preview.startDate} to ${preview.endDate}`;
+  const spots = preview.isFull ? "This campaign is full." : `${Math.max(0, preview.maxUsers - preview.currentUserCount)} spots left.`;
+  const company = preview.companyName ? ` for ${preview.companyName}` : "";
+  return {
+    title: `Join ${preview.campaignName} on TestPool`,
+    description: `${preview.ownerName} invited you to test${company}. ${when}. ${spots}`
+  };
+}
 function signCustomToken(user) {
   const payload = {
     uid: user.uid,
@@ -3697,6 +3754,30 @@ function createApiApp() {
       res.json({ visibility: await checkDriveVisibility(url) });
     }
   );
+  app.get(["/join/:code", "/j/:code"], async (req, res, next) => {
+    if (!IS_PRODUCTION) return next();
+    const html = await loadIndexHtml(req);
+    if (!html) return next();
+    const origin = publicOrigin(req);
+    const code = String(req.params.code || "").trim();
+    let title = "You're invited to a TestPool campaign";
+    let description = "Join your team on TestPool: log tests, earn points and split the pool fairly.";
+    try {
+      const record = code ? await findCampaignByCodeOrId(code) : null;
+      if (record) ({ title, description } = inviteSummary(record));
+    } catch (err) {
+      console.error("Invite preview lookup failed:", err);
+    }
+    res.status(200).set("Content-Type", "text/html; charset=utf-8").set("Cache-Control", "public, max-age=0, s-maxage=300").send(
+      withPreviewMeta(html, {
+        title,
+        description,
+        image: `${origin}/og-invite.png`,
+        imageAlt: "TestPool: you're invited to test with your team",
+        url: `${origin}${req.path}`
+      })
+    );
+  });
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found" });
   });
