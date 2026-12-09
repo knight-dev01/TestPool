@@ -162,6 +162,10 @@ export interface TestLog {
   screenshotUrl: string; // Required Google Drive evidence link
   /** Set when the file was uploaded into the admin's company Drive. */
   evidenceFileId?: string;
+  /** Tester's description of what the evidence shows. */
+  evidenceNote?: string;
+  /** Uploaded file details (company Drive uploads). */
+  evidenceMeta?: {name: string; mimeType: string; size?: number};
   device: string;
   comments: string;
   customValues?: Record<string, string>;
@@ -210,6 +214,8 @@ export interface Assignment {
 }
 
 export interface Campaign {
+  /** Require full details on every log (default on). */
+  strictLogs?: boolean;
   /** Keyed by tester id. Testers only receive their own. */
   assignments?: Record<string, Assignment>;
   /** When true the campaign waits for the admin to click Start. */

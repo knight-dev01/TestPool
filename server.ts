@@ -31,6 +31,8 @@ import {
   calculateCampaignSummary,
   calculateLogXp,
   getCampaignTotalDays,
+  getLogFieldRules,
+  findMissingLogField,
   getDayNumberForDate,
   getLocalDateString,
   isAwaitingStart,
@@ -2260,6 +2262,8 @@ export function createApiApp(): Express {
               typeof body.allowEarlyTesting === 'boolean'
                 ? body.allowEarlyTesting
                 : existing.allowEarlyTesting,
+            strictLogs:
+              typeof body.strictLogs === 'boolean' ? body.strictLogs : existing.strictLogs,
             // Manual start can only be switched before the campaign starts.
             manualStart:
               typeof body.manualStart === 'boolean' && !existing.startedAt
@@ -2766,6 +2770,7 @@ export function createApiApp(): Express {
 
         let screenshotUrl = cleanPastedUrl(String(body.screenshotUrl || ''));
         const evidenceFileId = String(body.evidenceFileId || '').trim();
+        let evidenceMeta: TestLog['evidenceMeta'];
         let companyDrive: Awaited<ReturnType<typeof companyDriveFor>> = null;
         if (evidenceFileId) {
           if (!/^[A-Za-z0-9_-]{10,200}$/.test(evidenceFileId)) {
@@ -2800,6 +2805,11 @@ export function createApiApp(): Express {
             return;
           }
           screenshotUrl = driveFileUrl(evidenceFileId);
+          evidenceMeta = {
+            name: String(file.name || '').slice(0, 200),
+            mimeType: String(file.mimeType || '').slice(0, 100),
+            ...(file.size ? {size: Number(file.size)} : {}),
+          };
         }
         if (!isValidGoogleDriveUrl(screenshotUrl)) {
           res.status(400).json({
@@ -2812,8 +2822,17 @@ export function createApiApp(): Express {
         // IDs are assigned by the server so they stay consistent (TC-001...).
         const testCaseId = nextTestCaseId(record.logs);
         const description = String(body.description || '').trim().slice(0, 600);
-        if (!description) {
-          res.status(400).json({error: 'Description is required'});
+        const missing = findMissingLogField(getLogFieldRules(record), {
+          testTitle: String(body.testTitle || ''),
+          description,
+          steps: String(body.steps || ''),
+          expectedOutput: String(body.expectedOutput || ''),
+          actualOutput: String(body.actualOutput || ''),
+          device: String(body.device || ''),
+          evidenceNote: String(body.evidenceNote || ''),
+        });
+        if (missing) {
+          res.status(400).json({error: missing.message, field: missing.rule.key});
           return;
         }
 
@@ -2939,6 +2958,10 @@ export function createApiApp(): Express {
           isDuplicate: false,
           screenshotUrl,
           ...(evidenceFileId ? {evidenceFileId} : {}),
+          ...(evidenceMeta ? {evidenceMeta} : {}),
+          ...(String(body.evidenceNote || '').trim()
+            ? {evidenceNote: String(body.evidenceNote).trim().slice(0, 600)}
+            : {}),
           device: String(body.device || '').trim().slice(0, 120),
           comments: String(body.comments || '').trim().slice(0, 600),
           ...(Object.keys(customValues).length > 0 ? {customValues} : {}),

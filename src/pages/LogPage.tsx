@@ -29,8 +29,13 @@ import {
 import {cleanPastedUrl} from '../lib/url.ts';
 import {useAuth} from '../lib/auth.ts';
 import {
+  calculateCampaignSummary,
   calculateLogXp,
+  findMissingLogField,
+  formatCurrency,
   getLocalDateString,
+  getLogFieldRules,
+  type LogFieldRule,
   isAwaitingStart,
   isCampaignExpiredByClock,
 } from '../lib/calculate.ts';
@@ -143,6 +148,18 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
   }, [screenshotUrl]);
   const [driveNotice, setDriveNotice] = useState('');
   const [comments, setComments] = useState('');
+  const [evidenceNote, setEvidenceNote] = useState('');
+  // Highlight missing fields only after the first submit attempt.
+  const [attempted, setAttempted] = useState(false);
+  // Share before/after this log, for the "₦X added" screen.
+  const [reward, setReward] = useState<{
+    before: number;
+    after: number;
+    points: number;
+    logsCount: number;
+    daysLogged: number;
+    qualified: boolean;
+  } | null>(null);
   const [customValues, setCustomValues] = useState<Record<string, string>>({});
   const [showEnvironmentFields, setShowEnvironmentFields] = useState(false);
   const [showRulesOverlay, setShowRulesOverlay] = useState(true);
@@ -272,8 +289,25 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
       );
       return;
     }
-    if (!description.trim()) {
-      setError('Add a test summary');
+    const fieldValues = {
+      testTitle,
+      description,
+      steps,
+      expectedOutput,
+      actualOutput,
+      device,
+      evidenceNote,
+    };
+    const missing = findMissingLogField(getLogFieldRules(campaign), fieldValues);
+    if (missing) {
+      setAttempted(true);
+      setError(missing.message);
+      if (missing.rule.key === 'device') setShowEnvironmentFields(true);
+      window.setTimeout(() => {
+        const el = document.querySelector<HTMLElement>(`[data-field="${missing.rule.key}"]`);
+        el?.scrollIntoView({behavior: 'smooth', block: 'center'});
+        el?.focus({preventScroll: true});
+      }, 50);
       return;
     }
     if (useCompanyDrive) {
@@ -328,8 +362,23 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
           ? {evidenceFileId, screenshotUrl: ''}
           : {screenshotUrl: cleanPastedUrl(screenshotUrl)}),
         comments: comments.trim(),
+        evidenceNote: evidenceNote.trim(),
         ...(Object.keys(customValues).length > 0 ? {customValues} : {}),
       });
+      const mine = (c: Campaign) =>
+        calculateCampaignSummary(c).standings.find((st) => st.tester.id === result.log.testerId);
+      const beforeStanding = mine(campaign);
+      const afterStanding = mine(result.campaign);
+      setReward({
+        before: beforeStanding?.roundedPayout ?? 0,
+        after: afterStanding?.roundedPayout ?? 0,
+        points: afterStanding?.totalXp ?? result.log.xp,
+        logsCount: afterStanding?.casesCount ?? 0,
+        daysLogged: afterStanding?.daysLogged ?? 0,
+        qualified: Boolean(afterStanding?.qualifiesForPerformance),
+      });
+      setCampaign(result.campaign);
+      setAttempted(false);
       setSubmitted(result.log);
       window.scrollTo({top: 0, behavior: 'smooth'});
     } catch (err) {
@@ -406,6 +455,30 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
   const isBeforeStart =
     !awaitingStart && todayStr < campaign.startDate && !campaign.allowEarlyTesting;
   const vf = campaign.visibleFields;
+  const rules = getLogFieldRules(campaign);
+  const values: Record<LogFieldRule['key'], string> = {
+    testTitle,
+    description,
+    steps,
+    expectedOutput,
+    actualOutput,
+    device,
+    evidenceNote,
+  };
+  const ruleFor = (k: LogFieldRule['key']) => rules.find((r) => r.key === k);
+  const star = (k: LogFieldRule['key']) => (ruleFor(k) ? ' *' : '');
+  const isBad = (k: LogFieldRule['key']) => {
+    const r = ruleFor(k);
+    return Boolean(attempted && r && values[k].trim().length < r.min);
+  };
+  // Red outline on fields still missing after a submit attempt.
+  const fx = (base: string, k: LogFieldRule['key']) =>
+    isBad(k) ? base.replace('border-slate-300', 'border-rose-500 bg-rose-50') : base;
+  const fieldProps = (k: LogFieldRule['key']) => ({
+    'data-field': k,
+    'aria-invalid': isBad(k) || undefined,
+    required: Boolean(ruleFor(k)),
+  });
 
   const inputClass =
     'w-full min-h-[40px] px-3 py-1.5 bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 rounded-xl text-sm focus:outline-none focus:border-slate-900';
@@ -425,16 +498,13 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         userRole="tester"
         onNavigate={onNavigate}
       >
-        <section className="max-w-md mx-auto bg-white border border-slate-200 rounded-2xl p-6 text-center spring-enter">
-          <div className="w-12 h-12 mx-auto rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-xl font-bold">
-            ✓
-          </div>
-          <h1 className="font-display text-xl font-bold text-slate-900 mt-3">
-            Logged {submitted.testCaseId}
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            +{submitted.xp} pts · Let your admin know.
-          </p>
+        <section className="max-w-md mx-auto text-center spring-enter">
+          <RewardHero
+            campaign={campaign}
+            log={submitted}
+            reward={reward}
+          />
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 mt-3">
           <a
             href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
             target="_blank"
@@ -459,6 +529,8 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                 setEvidenceFileId('');
                 setEvidenceName('');
                 setComments('');
+                setEvidenceNote('');
+                setReward(null);
                 setDriveNotice('');
               }}
               className="min-h-[46px] px-4 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-sm font-semibold rounded-xl cursor-pointer spring-btn"
@@ -472,6 +544,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
             >
               Done
             </button>
+          </div>
           </div>
         </section>
       </AppShell>
@@ -619,7 +692,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
             </div>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} noValidate className="space-y-5">
             {/* Template Header Grid: Project / Module / Release + Design & Execution Meta */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
               <div className="space-y-3">
@@ -805,14 +878,15 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                 {vf.testTitle !== false && (
                   <div className="sm:col-span-9">
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Test Title
+                      Test Title{star('testTitle')}
                     </label>
                     <input
                       type="text"
                       value={testTitle}
                       onChange={(e) => setTestTitle(e.target.value)}
                       placeholder="e.g. Verify password reset email validation"
-                      className={inputClass}
+                      {...fieldProps('testTitle')}
+                        className={fx(inputClass, 'testTitle')}
                     />
                   </div>
                 )}
@@ -823,12 +897,12 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                   Test Summary *
                 </label>
                 <textarea
-                  required
+                  {...fieldProps('description')}
                   rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Concise summary of the test scenario or observed finding"
-                  className={textareaClass}
+                  className={fx(textareaClass, 'description')}
                 />
               </div>
 
@@ -837,14 +911,15 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                   {vf.steps && (
                     <div>
                       <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        Test Steps
+                        Test Steps{star('steps')}
                       </label>
                       <textarea
                         rows={3}
                         value={steps}
                         onChange={(e) => setSteps(e.target.value)}
                         placeholder="1. Open login&#10;2. Enter credentials&#10;3. Submit"
-                        className={textareaClass}
+                        {...fieldProps('steps')}
+                        className={fx(textareaClass, 'steps')}
                       />
                     </div>
                   )}
@@ -873,14 +948,15 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                   {vf.expectedOutput && (
                     <div>
                       <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        Expected Result
+                        Expected Result{star('expectedOutput')}
                       </label>
                       <textarea
                         rows={2}
                         value={expectedOutput}
                         onChange={(e) => setExpectedOutput(e.target.value)}
                         placeholder="What should happen"
-                        className={textareaClass}
+                        {...fieldProps('expectedOutput')}
+                        className={fx(textareaClass, 'expectedOutput')}
                       />
                     </div>
                   )}
@@ -903,14 +979,15 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                   {vf.actualOutput && (
                     <div>
                       <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        Actual Result
+                        Actual Result{star('actualOutput')}
                       </label>
                       <textarea
                         rows={2}
                         value={actualOutput}
                         onChange={(e) => setActualOutput(e.target.value)}
                         placeholder="Observed output"
-                        className={textareaClass}
+                        {...fieldProps('actualOutput')}
+                        className={fx(textareaClass, 'actualOutput')}
                       />
                     </div>
                   )}
@@ -1139,6 +1216,19 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
             </div>
             )}
 
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                What does your evidence show?{star('evidenceNote')}
+              </label>
+              <textarea
+                {...fieldProps('evidenceNote')}
+                rows={2}
+                value={evidenceNote}
+                onChange={(e) => setEvidenceNote(e.target.value)}
+                placeholder="e.g. Screen recording: tapping Pay with a saved card shows 'Card declined' at 0:14"
+                className={fx(textareaClass, 'evidenceNote')}
+              />
+            </div>
             {/* Admin-Defined Custom Fields */}
             {(campaign.customFields ?? []).length > 0 && (
               <div className="pt-4 border-t border-slate-200 space-y-3">
@@ -1217,19 +1307,20 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                   )}
                 </button>
 
-                {showEnvironmentFields && (
+                {(showEnvironmentFields || Boolean(ruleFor('device'))) && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-3">
                     {vf.device && (
                       <div>
                         <label className="block text-xs font-semibold text-slate-600 mb-1">
-                          Device / Browser
+                          Device / Browser{star('device')}
                         </label>
                         <input
                           type="text"
                           value={device}
                           onChange={(e) => setDevice(e.target.value)}
                           placeholder="e.g. Chrome 130 / iPhone 15"
-                          className={inputClass}
+                          {...fieldProps('device')}
+                        className={fx(inputClass, 'device')}
                         />
                       </div>
                     )}
@@ -1293,5 +1384,97 @@ function DriveVisibilityBadge({
     <span className={`px-2 py-0.5 rounded-full font-semibold ${cls}`}>
       {text}
     </span>
+  );
+}
+
+/** Counts up to a number, for the earned amount. */
+function useCountUp(target: number, ms = 900): number {
+  const [value, setValue] = useState(0);
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setValue(target);
+      return;
+    }
+    let frame = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / ms);
+      setValue(Math.round(target * (1 - Math.pow(1 - t, 3))));
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [target, ms]);
+  return value;
+}
+
+function RewardHero({
+  campaign,
+  log,
+  reward,
+}: {
+  campaign: Campaign;
+  log: TestLog;
+  reward: {
+    before: number;
+    after: number;
+    points: number;
+    logsCount: number;
+    daysLogged: number;
+    qualified: boolean;
+  } | null;
+}) {
+  const added = reward ? Math.max(0, reward.after - reward.before) : 0;
+  const showMoney = added > 0;
+  const shown = useCountUp(showMoney ? added : log.xp);
+  const casesLeft = Math.max(0, campaign.minCasesToQualify - (reward?.logsCount ?? 0));
+  const daysLeft = Math.max(0, campaign.minDaysToQualify - (reward?.daysLogged ?? 0));
+  const resultLabel =
+    log.testResult === 'Pass'
+      ? 'Pass'
+      : log.severity && log.severity !== 'None'
+        ? `${log.severity} bug`
+        : 'Bug';
+  return (
+    <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 text-white p-6 sm:p-8 shadow-lg">
+      <div className="text-xs font-semibold uppercase tracking-wider text-emerald-100">
+        {showMoney ? 'Added to your share' : 'Points earned'}
+      </div>
+      <div className="font-mono-num text-5xl sm:text-6xl font-extrabold mt-2 leading-none">
+        +{showMoney ? formatCurrency(shown, campaign.currency) : `${shown} pts`}
+      </div>
+      <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-2 text-sm font-semibold">
+        <span className="px-2.5 py-1 rounded-full bg-white/20">{log.testCaseId} logged</span>
+        <span className="px-2.5 py-1 rounded-full bg-white/20">{resultLabel}</span>
+        {showMoney && <span className="px-2.5 py-1 rounded-full bg-white/20">+{log.xp} pts</span>}
+      </div>
+      {reward && (
+        <div className="mt-5 pt-4 border-t border-white/25 text-sm">
+          {reward.qualified || reward.after > 0 ? (
+            <>
+              <div className="text-emerald-100 text-xs">Your share so far</div>
+              <div className="font-mono-num text-2xl font-bold">
+                {formatCurrency(reward.after, campaign.currency)}
+              </div>
+            </>
+          ) : (
+            <div className="font-semibold">
+              {casesLeft > 0 || daysLeft > 0
+                ? `${[
+                    casesLeft > 0 ? `${casesLeft} more test${casesLeft === 1 ? '' : 's'}` : '',
+                    daysLeft > 0 ? `${daysLeft} more day${daysLeft === 1 ? '' : 's'}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' and ')} to unlock your share`
+                : 'Your share unlocks as the campaign runs'}
+            </div>
+          )}
+          <div className="text-[11px] text-emerald-100 mt-1">
+            {reward.points} pts · {reward.logsCount} test{reward.logsCount === 1 ? '' : 's'} ·{' '}
+            {reward.daysLogged} day{reward.daysLogged === 1 ? '' : 's'}. Estimate; it moves as the team logs.
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

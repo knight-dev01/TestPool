@@ -74,6 +74,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
   const [roundingStep, setRoundingStep] = useState(500);
   const [allowEarlyTesting, setAllowEarlyTesting] = useState(false);
   const [manualStart, setManualStart] = useState(false);
+  const [strictLogs, setStrictLogs] = useState(true);
   const [testerInfo, setTesterInfo] = useState<TesterInfo>({notes: '', links: []});
   const [points, setPoints] = useState<PointsConfig | null>(null);
   const [visibleFields, setVisibleFields] =
@@ -106,6 +107,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
     setRoundingStep(c.roundingStep);
     setAllowEarlyTesting(Boolean(c.allowEarlyTesting));
     setManualStart(Boolean(c.manualStart));
+    setStrictLogs(c.strictLogs !== false);
     setTesterInfo(c.testerInfo ?? {notes: '', links: []});
     setPoints(c.pointsConfig);
     setVisibleFields(c.visibleFields);
@@ -176,6 +178,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
         soundEnabled: false,
         allowEarlyTesting,
         ...(campaign.startedAt ? {} : {manualStart}),
+        strictLogs,
         testerInfo: {
           notes: testerInfo.notes,
           links: testerInfo.links.filter((l) => l.url.trim()),
@@ -705,6 +708,24 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
                 onChange={setTesterInfo}
                 inputClass={inputClass}
               />
+            </div>
+
+            <div className="pt-5 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setStrictLogs(!strictLogs)}
+                className={`w-full min-h-[44px] px-4 py-2.5 rounded-xl border font-semibold text-sm flex items-center justify-between gap-4 cursor-pointer transition-colors ${
+                  strictLogs
+                    ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                    : 'bg-white border-slate-300 text-slate-700 hover:border-slate-400'
+                }`}
+              >
+                <span>Log details</span>
+                <span className="text-xs">{strictLogs ? 'All required' : 'Summary + evidence only'}</span>
+              </button>
+              <p className="text-[11px] text-slate-500 mt-1.5">
+                Required: title, steps, expected and actual result, device, and what the evidence shows.
+              </p>
             </div>
 
             {!campaign?.startedAt && (

@@ -634,7 +634,7 @@ var DriveClient = class {
   }
   getFile(id) {
     return this.call(
-      `${DRIVE_API}/files/${encodeURIComponent(id)}?fields=id,name,mimeType,parents,trashed,webViewLink,appProperties`
+      `${DRIVE_API}/files/${encodeURIComponent(id)}?fields=id,name,mimeType,size,parents,trashed,webViewLink,appProperties`
     );
   }
   updateFile(id, patch, move) {
@@ -1036,6 +1036,28 @@ function calculateCampaignSummary(campaign, now = /* @__PURE__ */ new Date()) {
     standings,
     effectiveLocked
   };
+}
+function getLogFieldRules(c) {
+  const rules = [{ key: "description", label: "Test summary", min: 10 }];
+  if (c.strictLogs === false) return rules;
+  const vf = c.visibleFields;
+  if (vf.testTitle !== false) rules.unshift({ key: "testTitle", label: "Test title", min: 5 });
+  if (vf.steps) rules.push({ key: "steps", label: "Test steps", min: 10 });
+  if (vf.expectedOutput) rules.push({ key: "expectedOutput", label: "Expected result", min: 3 });
+  if (vf.actualOutput) rules.push({ key: "actualOutput", label: "Actual result", min: 3 });
+  if (vf.device) rules.push({ key: "device", label: "Device / browser", min: 2 });
+  rules.push({ key: "evidenceNote", label: "What the evidence shows", min: 10 });
+  return rules;
+}
+function findMissingLogField(rules, values) {
+  for (const rule of rules) {
+    const v = (values[rule.key] || "").trim();
+    if (!v) return { rule, message: `${rule.label} is required` };
+    if (v.length < rule.min) {
+      return { rule, message: `${rule.label}: add a bit more detail (at least ${rule.min} characters)` };
+    }
+  }
+  return null;
 }
 
 // src/lib/seed.ts
@@ -2700,6 +2722,7 @@ function createApiApp() {
             ),
             isLocked: typeof body.isLocked === "boolean" ? body.isLocked : existing.isLocked,
             allowEarlyTesting: typeof body.allowEarlyTesting === "boolean" ? body.allowEarlyTesting : existing.allowEarlyTesting,
+            strictLogs: typeof body.strictLogs === "boolean" ? body.strictLogs : existing.strictLogs,
             // Manual start can only be switched before the campaign starts.
             manualStart: typeof body.manualStart === "boolean" && !existing.startedAt ? body.manualStart : existing.manualStart,
             testerInfo: "testerInfo" in body ? sanitizeTesterInfo(body.testerInfo) : existing.testerInfo,
@@ -3070,6 +3093,7 @@ function createApiApp() {
         }
         let screenshotUrl = cleanPastedUrl(String(body.screenshotUrl || ""));
         const evidenceFileId = String(body.evidenceFileId || "").trim();
+        let evidenceMeta;
         let companyDrive = null;
         if (evidenceFileId) {
           if (!/^[A-Za-z0-9_-]{10,200}$/.test(evidenceFileId)) {
@@ -3100,6 +3124,11 @@ function createApiApp() {
             return;
           }
           screenshotUrl = driveFileUrl(evidenceFileId);
+          evidenceMeta = {
+            name: String(file.name || "").slice(0, 200),
+            mimeType: String(file.mimeType || "").slice(0, 100),
+            ...file.size ? { size: Number(file.size) } : {}
+          };
         }
         if (!isValidGoogleDriveUrl(screenshotUrl)) {
           res.status(400).json({
@@ -3109,8 +3138,17 @@ function createApiApp() {
         }
         const testCaseId = nextTestCaseId(record.logs);
         const description = String(body.description || "").trim().slice(0, 600);
-        if (!description) {
-          res.status(400).json({ error: "Description is required" });
+        const missing = findMissingLogField(getLogFieldRules(record), {
+          testTitle: String(body.testTitle || ""),
+          description,
+          steps: String(body.steps || ""),
+          expectedOutput: String(body.expectedOutput || ""),
+          actualOutput: String(body.actualOutput || ""),
+          device: String(body.device || ""),
+          evidenceNote: String(body.evidenceNote || "")
+        });
+        if (missing) {
+          res.status(400).json({ error: missing.message, field: missing.rule.key });
           return;
         }
         const customFields = record.customFields ?? [];
@@ -3203,6 +3241,8 @@ function createApiApp() {
           isDuplicate: false,
           screenshotUrl,
           ...evidenceFileId ? { evidenceFileId } : {},
+          ...evidenceMeta ? { evidenceMeta } : {},
+          ...String(body.evidenceNote || "").trim() ? { evidenceNote: String(body.evidenceNote).trim().slice(0, 600) } : {},
           device: String(body.device || "").trim().slice(0, 120),
           comments: String(body.comments || "").trim().slice(0, 600),
           ...Object.keys(customValues).length > 0 ? { customValues } : {},

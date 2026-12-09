@@ -206,6 +206,7 @@ export interface DriveFileMeta {
   id: string;
   name?: string;
   mimeType?: string;
+  size?: string;
   parents?: string[];
   trashed?: boolean;
   webViewLink?: string;
@@ -358,7 +359,7 @@ export class DriveClient {
 
   getFile(id: string): Promise<DriveFileMeta> {
     return this.call<DriveFileMeta>(
-      `${DRIVE_API}/files/${encodeURIComponent(id)}?fields=id,name,mimeType,parents,trashed,webViewLink,appProperties`,
+      `${DRIVE_API}/files/${encodeURIComponent(id)}?fields=id,name,mimeType,size,parents,trashed,webViewLink,appProperties`,
     );
   }
 

@@ -299,6 +299,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       'Duplicate',
       'Points',
       'Google Drive Evidence',
+      'Evidence Shows',
       'Log Version',
       ...customFields.map((f) => f.label),
     ];
@@ -329,6 +330,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       esc(l.isDuplicate ? 'YES' : 'NO'),
       l.xp,
       esc(l.screenshotUrl.startsWith('data:image/') ? '[Inline Image]' : l.screenshotUrl),
+      esc(l.evidenceNote || ''),
       l.version ?? 1,
       ...customFields.map((f) => esc(l.customValues?.[f.id] ?? '')),
     ]);
@@ -1331,6 +1333,21 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                   <p>{previewLog.actualOutput || '—'}</p>
                 </div>
               </div>
+              {(previewLog.evidenceNote || previewLog.evidenceMeta) && (
+                <div className="p-3 rounded-xl bg-sky-50 border border-sky-200">
+                  <div className="text-xs font-bold text-sky-800">Evidence shows</div>
+                  {previewLog.evidenceNote && <p>{previewLog.evidenceNote}</p>}
+                  {previewLog.evidenceMeta && (
+                    <p className="text-[11px] text-sky-800 mt-1 break-all">
+                      {previewLog.evidenceMeta.name}
+                      {previewLog.evidenceMeta.mimeType ? ` · ${previewLog.evidenceMeta.mimeType}` : ''}
+                      {previewLog.evidenceMeta.size
+                        ? ` · ${(previewLog.evidenceMeta.size / 1024 / 1024).toFixed(1)} MB`
+                        : ''}
+                    </p>
+                  )}
+                </div>
+              )}
               {previewLog.device && (
                 <div>
                   <div className="text-xs font-bold text-slate-500">

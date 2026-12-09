@@ -601,3 +601,54 @@ export function getPooMascotMessage(
     tone: 'success',
   };
 }
+
+/** Fields a log must fill in, and how much text counts as filled. */
+export interface LogFieldRule {
+  key:
+    | 'testTitle'
+    | 'description'
+    | 'steps'
+    | 'expectedOutput'
+    | 'actualOutput'
+    | 'device'
+    | 'evidenceNote';
+  label: string;
+  min: number;
+}
+
+export function getLogFieldRules(c: {
+  strictLogs?: boolean;
+  visibleFields: {
+    testTitle?: boolean;
+    steps: boolean;
+    expectedOutput: boolean;
+    actualOutput: boolean;
+    device: boolean;
+  };
+}): LogFieldRule[] {
+  const rules: LogFieldRule[] = [{key: 'description', label: 'Test summary', min: 10}];
+  if (c.strictLogs === false) return rules;
+  const vf = c.visibleFields;
+  if (vf.testTitle !== false) rules.unshift({key: 'testTitle', label: 'Test title', min: 5});
+  if (vf.steps) rules.push({key: 'steps', label: 'Test steps', min: 10});
+  if (vf.expectedOutput) rules.push({key: 'expectedOutput', label: 'Expected result', min: 3});
+  if (vf.actualOutput) rules.push({key: 'actualOutput', label: 'Actual result', min: 3});
+  if (vf.device) rules.push({key: 'device', label: 'Device / browser', min: 2});
+  rules.push({key: 'evidenceNote', label: 'What the evidence shows', min: 10});
+  return rules;
+}
+
+/** The first rule a log breaks, with a message, or null when complete. */
+export function findMissingLogField(
+  rules: LogFieldRule[],
+  values: Partial<Record<LogFieldRule['key'], string>>,
+): {rule: LogFieldRule; message: string} | null {
+  for (const rule of rules) {
+    const v = (values[rule.key] || '').trim();
+    if (!v) return {rule, message: `${rule.label} is required`};
+    if (v.length < rule.min) {
+      return {rule, message: `${rule.label}: add a bit more detail (at least ${rule.min} characters)`};
+    }
+  }
+  return null;
+}

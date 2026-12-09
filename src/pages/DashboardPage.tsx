@@ -15,6 +15,7 @@ import {useEffect, useMemo, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
 import {AdminTodayPanel, LiveCountdowns, StartCampaignCard} from '../components/LiveOps.tsx';
 import {TesterInfoCard} from '../components/TesterInfoCard.tsx';
+import {EarningsHero} from '../components/EarningsHero.tsx';
 import {
   AssignmentsAdminPanel,
   MyAssignmentCard,
@@ -571,6 +572,12 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
       ) : (
         /* ==================== USER (TESTER) CAMPAIGN WORKSPACE ==================== */
         <>
+          <EarningsHero
+            campaign={campaign}
+            standing={myStanding}
+            locked={summary.effectiveLocked}
+            onLog={() => onNavigate(`/campaign/${campaign.id}/log`)}
+          />
           {campaign.appUrl && (
             <div className="mb-4">
               <AppPreviewCard url={campaign.appUrl} preview={campaign.appPreview} />
