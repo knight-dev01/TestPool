@@ -15,6 +15,7 @@ import {AppShell} from '../components/AppShell.tsx';
 import {BrandLogo} from '../components/BrandLogo.tsx';
 import {AppPreviewCard} from '../components/AppPreviewCard.tsx';
 import {TesterInfoCard} from '../components/TesterInfoCard.tsx';
+import {MyAssignmentCard, takeTaskForLog} from '../components/Assignments.tsx';
 import {RulesOverlayModal} from '../components/RulesOverlayModal.tsx';
 import {
   checkDriveLinkApi,
@@ -81,6 +82,14 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
   const [testCaseId, setTestCaseId] = useState('');
   const [testTitle, setTestTitle] = useState('');
   const [description, setDescription] = useState('');
+  // Task picked from "Assigned to you" (prefills the form, marks it done).
+  const [assignedTask, setAssignedTask] = useState(() => takeTaskForLog(campaignId));
+  useEffect(() => {
+    if (assignedTask) {
+      setTestTitle((prev) => prev || assignedTask.title);
+      setDescription((prev) => prev || assignedTask.details || assignedTask.title);
+    }
+  }, [assignedTask]);
   const [steps, setSteps] = useState('');
   const [inputs, setInputs] = useState('');
   const [expectedOutput, setExpectedOutput] = useState('');
@@ -314,6 +323,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         testResult,
         severity,
         device: device.trim(),
+        ...(assignedTask ? {assignmentTaskId: assignedTask.id} : {}),
         ...(useCompanyDrive
           ? {evidenceFileId, screenshotUrl: ''}
           : {screenshotUrl: cleanPastedUrl(screenshotUrl)}),
@@ -445,6 +455,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                 setExpectedOutput('');
                 setActualOutput('');
                 setScreenshotUrl('');
+                setAssignedTask(null);
                 setEvidenceFileId('');
                 setEvidenceName('');
                 setComments('');
@@ -540,6 +551,33 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         {campaign.appUrl && (
           <div className="mb-4">
             <AppPreviewCard url={campaign.appUrl} preview={campaign.appPreview} compact />
+          </div>
+        )}
+        {assignedTask ? (
+          <div className="mb-4 bg-sky-50 border border-sky-200 rounded-2xl p-3 flex items-center justify-between gap-2 text-sm">
+            <span className="text-sky-900">
+              Logging assigned test: <strong>{assignedTask.title}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => setAssignedTask(null)}
+              className="text-xs font-semibold text-sky-800 hover:underline cursor-pointer shrink-0"
+            >
+              Not this one
+            </button>
+          </div>
+        ) : (
+          <div className="mb-4 empty:hidden">
+            <MyAssignmentCard
+              campaign={campaign}
+              testerId={campaign.testers.find((t) => t.userId === user?.uid)?.id}
+              onLogTask={(task) => {
+                setAssignedTask(task);
+                setTestTitle(task.title);
+                setDescription(task.details || task.title);
+                window.scrollTo({top: 0, behavior: 'smooth'});
+              }}
+            />
           </div>
         )}
         {campaign.testerInfo && (

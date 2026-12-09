@@ -149,7 +149,9 @@ export interface TestLog {
   description: string; // Test Summary
   priority: TestPriority; // Test Priority
   prerequisite: string; // Pre-condition
-  steps: string; // Test Steps
+  steps: string;
+  /** Assigned task this log completes, if any. */
+  assignmentTaskId?: string; // Test Steps
   inputs: string; // Test Data
   expectedOutput: string; // Expected Result
   postCondition?: string; // Post-condition
@@ -190,7 +192,26 @@ export interface TesterInfo {
   links: {label: string; url: string}[];
 }
 
+/** A test case the admin assigned to one tester. */
+export interface AssignedTask {
+  id: string;
+  title: string;
+  details?: string;
+  /** Set when the tester logs it. */
+  logId?: string;
+  testCaseId?: string;
+}
+
+/** Private per-tester assignment: a note (e.g. their login) + tasks. */
+export interface Assignment {
+  note: string;
+  tasks: AssignedTask[];
+  updatedAt: string;
+}
+
 export interface Campaign {
+  /** Keyed by tester id. Testers only receive their own. */
+  assignments?: Record<string, Assignment>;
   /** When true the campaign waits for the admin to click Start. */
   manualStart?: boolean;
   /** Set when the admin clicks Start (dates then begin that day). */

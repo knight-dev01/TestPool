@@ -498,3 +498,20 @@ export async function startCampaignApi(campaignId: string): Promise<Campaign> {
   if (!res.ok) throw new Error(await parseError(res, 'Could not start campaign'));
   return ((await res.json()) as {campaign: Campaign}).campaign;
 }
+
+export async function saveAssignmentApi(
+  campaignId: string,
+  testerId: string,
+  payload: {note: string; tasks: {id?: string; title: string; details?: string}[]},
+): Promise<Campaign> {
+  const res = await fetch(
+    `/api/campaign/${encodeURIComponent(campaignId)}/assignments/${encodeURIComponent(testerId)}`,
+    {
+      method: 'POST',
+      headers: await authHeaders({'Content-Type': 'application/json'}),
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!res.ok) throw new Error(await parseError(res, 'Could not save assignment'));
+  return ((await res.json()) as {campaign: Campaign}).campaign;
+}

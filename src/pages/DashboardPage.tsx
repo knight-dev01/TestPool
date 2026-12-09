@@ -15,6 +15,11 @@ import {useEffect, useMemo, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
 import {AdminTodayPanel, LiveCountdowns, StartCampaignCard} from '../components/LiveOps.tsx';
 import {TesterInfoCard} from '../components/TesterInfoCard.tsx';
+import {
+  AssignmentsAdminPanel,
+  MyAssignmentCard,
+  rememberTaskForLog,
+} from '../components/Assignments.tsx';
 import {AppPreviewCard} from '../components/AppPreviewCard.tsx';
 import {refreshAppPreviewApi, startCampaignApi} from '../lib/api.ts';
 import {DuplicatePill, ResultPill, SeverityPill} from '../components/Indicators.tsx';
@@ -358,6 +363,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
               updatedAt={updatedAt}
             />
           )}
+          <AssignmentsAdminPanel campaign={campaign} onUpdated={setCampaign} />
           <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -572,6 +578,16 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
           )}
           <div className="mb-6">
             <LiveCountdowns campaign={campaign} />
+          </div>
+          <div className="mb-6 empty:hidden">
+            <MyAssignmentCard
+              campaign={campaign}
+              testerId={campaign.testers.find((t) => t.userId === user?.uid)?.id}
+              onLogTask={(task) => {
+                rememberTaskForLog(campaign.id, task);
+                onNavigate(`/campaign/${campaign.id}/log`);
+              }}
+            />
           </div>
           {campaign.testerInfo && (
             <div className="mb-6">

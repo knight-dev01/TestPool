@@ -630,8 +630,16 @@ function sanitizeCampaign(
   const viewerUid = viewer?.uid;
   const isOwner = canManageCampaign(record, viewer);
   const limits = clampUserLimits(record.minUsers, record.maxUsers);
+  // Assignments are private: a tester only sees their own.
+  const ownTesterId = record.testers.find((t) => t.userId && t.userId === viewerUid)?.id;
+  const assignments = isOwner
+    ? record.assignments
+    : ownTesterId && record.assignments?.[ownTesterId]
+      ? {[ownTesterId]: record.assignments[ownTesterId]}
+      : undefined;
   return {
     ...publicFields,
+    assignments,
     canManage: isOwner,
     companyName: resolveCompanyName(record),
     ownerEmail: isOwner ? record.ownerEmail : undefined,
@@ -2860,6 +2868,15 @@ export function createApiApp(): Express {
           updatedAt: nowLogIso,
         };
 
+        const taskId = String(body.assignmentTaskId || '');
+        const myAssignment = record.assignments?.[authorId];
+        const task = taskId ? myAssignment?.tasks.find((t) => t.id === taskId) : undefined;
+        if (task && !task.logId) {
+          task.logId = newLog.id;
+          task.testCaseId = newLog.testCaseId;
+          newLog.assignmentTaskId = task.id;
+        }
+
         record.logs.unshift(newLog);
         record.notifications = appendNotification(record.notifications, {
           type: 'evidence_added',
@@ -3351,6 +3368,56 @@ export function createApiApp(): Express {
         console.error('POST /api/evidence/upload-proxy error:', err);
         res.status(502).json({error: 'Upload failed. Try again.'});
       }
+    },
+  );
+
+  // Admin: set one tester's private assignment (note + test cases).
+  app.post(
+    '/api/campaign/:id/assignments/:testerId',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const authUser = req.authUser!;
+      const record = await getCampaignRecord(String(req.params.id || ''));
+      if (!record || !canManageCampaign(record, authUser)) {
+        res.status(404).json({error: 'Campaign not found'});
+        return;
+      }
+      const testerId = String(req.params.testerId || '');
+      if (!record.testers.some((t) => t.id === testerId)) {
+        res.status(404).json({error: 'Tester not found'});
+        return;
+      }
+      const body = (req.body || {}) as {note?: unknown; tasks?: unknown};
+      const previous = record.assignments?.[testerId];
+      const tasks = (Array.isArray(body.tasks) ? body.tasks : [])
+        .slice(0, 50)
+        .map((raw) => {
+          const t = (raw || {}) as {id?: unknown; title?: unknown; details?: unknown};
+          const title = String(t.title || '').trim().slice(0, 120);
+          if (!title) return null;
+          const id = /^[a-zA-Z0-9_-]{3,40}$/.test(String(t.id || ''))
+            ? String(t.id)
+            : generateId('task');
+          const done = previous?.tasks.find((p) => p.id === id);
+          const details = String(t.details || '').trim().slice(0, 600);
+          return {
+            id,
+            title,
+            ...(details ? {details} : {}),
+            ...(done?.logId ? {logId: done.logId, testCaseId: done.testCaseId} : {}),
+          };
+        })
+        .filter((t): t is NonNullable<typeof t> => Boolean(t));
+      const note = typeof body.note === 'string' ? body.note.slice(0, 2000) : '';
+      const next = {...(record.assignments || {})};
+      if (!note.trim() && tasks.length === 0) {
+        delete next[testerId];
+      } else {
+        next[testerId] = {note, tasks, updatedAt: new Date().toISOString()};
+      }
+      record.assignments = next;
+      await saveCampaignRecord(record);
+      res.json({campaign: sanitizeCampaign(record, authUser)});
     },
   );
 
