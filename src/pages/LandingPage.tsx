@@ -313,7 +313,7 @@ export function LandingPage({onNavigate}: LandingPageProps) {
             {
               id: 'drive',
               title: 'Connect the company Drive',
-              description: 'Testers upload evidence there, sorted by day.',
+              description: 'Testers upload evidence there, sorted by tester and day.',
               done: companyDriveConnected,
               optional: true,
               action: {

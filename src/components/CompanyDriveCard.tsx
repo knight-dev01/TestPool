@@ -17,7 +17,7 @@ const RESULT_TEXT: Record<string, {ok: boolean; text: string}> = {
 /**
  * Admin: connect the company Google Drive that receives testers' evidence.
  * Testers never get access to it; TestPool files each upload into
- * TestPool / Campaign / Day N.
+ * TestPool / Campaign / Tester / Day N.
  */
 export function CompanyDriveCard({
   onStatus,
@@ -93,7 +93,7 @@ export function CompanyDriveCard({
         )}
       </div>
       <p className="text-xs text-slate-600">
-        Testers upload evidence here, sorted by campaign and day. They can't open the folder.
+        Testers upload evidence here, sorted by campaign, tester and day. They can't open the folder.
       </p>
 
       {!status ? (

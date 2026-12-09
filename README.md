@@ -25,7 +25,7 @@ Open `http://localhost:3000` and click **Create Campaign** to start a testing sp
 log form; the file goes straight from their phone to that Drive and is filed as
 
 ```
-TestPool / <Campaign (start → end)> / Day N · YYYY-MM-DD / TC-007 · Tom · Login fails.png
+TestPool / <Campaign (start → end)> / Tom / Day N · YYYY-MM-DD / TC-007 · Tom · Login fails.png
 ```
 
 Testers get no access to the Drive. TestPool only asks for `drive.file`, so it can

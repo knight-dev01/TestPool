@@ -654,8 +654,12 @@ var evidenceFolders = {
     key: `camp:${c.id}`,
     name: `${c.name} (${c.startDate} \u2192 ${c.endDate})`
   }),
-  day: (campaignId, dayNumber, date) => ({
-    key: `day:${campaignId}:${dayNumber}`,
+  tester: (campaignId, testerUid, testerName) => ({
+    key: `tester:${campaignId}:${testerUid}`,
+    name: testerName || "Tester"
+  }),
+  day: (campaignId, testerUid, dayNumber, date) => ({
+    key: `day:${campaignId}:${testerUid}:${dayNumber}`,
     name: `Day ${dayNumber} \xB7 ${date}`
   })
 };
@@ -1232,25 +1236,33 @@ async function companyDriveFor(ownerUid) {
   };
   return { client: new DriveClient(getToken), owner };
 }
-async function ensureDayFolder(client, record, date) {
+async function ensureDayFolder(client, record, tester, date) {
   const root = evidenceFolders.root(campaignCompanyId(record));
   const rootId = await client.ensureFolder(root.key, root.name, null);
   const camp = evidenceFolders.campaign(record);
   const campId = await client.ensureFolder(camp.key, camp.name, rootId);
   const dayNumber = getDayNumberForDate(record.startDate, date);
-  const day = evidenceFolders.day(record.id, dayNumber, date);
-  return client.ensureFolder(day.key, day.name, campId);
+  const who = evidenceFolders.tester(record.id, tester.uid, tester.name);
+  const testerId = await client.ensureFolder(who.key, who.name, campId);
+  const day = evidenceFolders.day(record.id, tester.uid, dayNumber, date);
+  return client.ensureFolder(day.key, day.name, testerId);
 }
 async function fileEvidence(client, record, log) {
   if (!log.evidenceFileId) return;
   const file = await client.getFile(log.evidenceFileId);
   const ext = file.appProperties?.tpExt || "";
-  const dayFolder = await ensureDayFolder(client, record, log.date);
+  const testerName = record.testers.find((t) => t.id === log.testerId)?.name || log.testerName;
+  const dayFolder = await ensureDayFolder(
+    client,
+    record,
+    { uid: log.testerId, name: testerName },
+    log.date
+  );
   const currentParent = file.parents?.[0];
   await client.updateFile(
     log.evidenceFileId,
     {
-      name: `${log.testCaseId} \xB7 ${log.testerName} \xB7 ${(log.testTitle || log.description).slice(0, 60)}${ext}`,
+      name: `${log.testCaseId} \xB7 ${testerName} \xB7 ${(log.testTitle || log.description).slice(0, 60)}${ext}`,
       appProperties: { tpLog: log.id, tpTestCase: log.testCaseId }
     },
     currentParent !== dayFolder ? { addParent: dayFolder, removeParent: currentParent } : void 0
@@ -3443,7 +3455,13 @@ function createApiApp() {
         const fileName = String(body.fileName || "evidence");
         const extMatch = /\.[A-Za-z0-9]{1,8}$/.exec(fileName);
         const ext = extMatch ? extMatch[0].toLowerCase() : "";
-        const parentId = await ensureDayFolder(drive.client, record, date);
+        const parentId = await ensureDayFolder(
+          drive.client,
+          record,
+          // same key as filing (log.testerId is the campaign tester id)
+          { uid: tester.id, name: tester.name || authUser.name },
+          date
+        );
         const origin = publicOrigin(req);
         const uploadUrl = await drive.client.createUploadSession({
           name: `Pending \xB7 ${tester.name} \xB7 ${date}${ext}`,

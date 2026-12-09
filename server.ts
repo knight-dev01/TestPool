@@ -251,9 +251,11 @@ async function companyDriveFor(
   return {client: new DriveClient(getToken), owner};
 }
 
+/** TestPool / Campaign / Tester / Day N — created on first use. */
 async function ensureDayFolder(
   client: DriveClient,
   record: ServerCampaignRecord,
+  tester: {uid: string; name: string},
   date: string,
 ): Promise<string> {
   const root = evidenceFolders.root(campaignCompanyId(record));
@@ -261,8 +263,10 @@ async function ensureDayFolder(
   const camp = evidenceFolders.campaign(record);
   const campId = await client.ensureFolder(camp.key, camp.name, rootId);
   const dayNumber = getDayNumberForDate(record.startDate, date);
-  const day = evidenceFolders.day(record.id, dayNumber, date);
-  return client.ensureFolder(day.key, day.name, campId);
+  const who = evidenceFolders.tester(record.id, tester.uid, tester.name);
+  const testerId = await client.ensureFolder(who.key, who.name, campId);
+  const day = evidenceFolders.day(record.id, tester.uid, dayNumber, date);
+  return client.ensureFolder(day.key, day.name, testerId);
 }
 
 /** Rename "TC-007 · Tom · Login fails.png" and move it into its day folder. */
@@ -274,12 +278,21 @@ async function fileEvidence(
   if (!log.evidenceFileId) return;
   const file = await client.getFile(log.evidenceFileId);
   const ext = file.appProperties?.tpExt || '';
-  const dayFolder = await ensureDayFolder(client, record, log.date);
+  // Folder/file names use the tester's joined name, not the free-text
+  // "executed by" field, so each tester has exactly one consistent folder.
+  const testerName =
+    record.testers.find((t) => t.id === log.testerId)?.name || log.testerName;
+  const dayFolder = await ensureDayFolder(
+    client,
+    record,
+    {uid: log.testerId, name: testerName},
+    log.date,
+  );
   const currentParent = file.parents?.[0];
   await client.updateFile(
     log.evidenceFileId,
     {
-      name: `${log.testCaseId} · ${log.testerName} · ${(log.testTitle || log.description).slice(0, 60)}${ext}`,
+      name: `${log.testCaseId} · ${testerName} · ${(log.testTitle || log.description).slice(0, 60)}${ext}`,
       appProperties: {tpLog: log.id, tpTestCase: log.testCaseId},
     },
     currentParent !== dayFolder
@@ -3202,7 +3215,13 @@ export function createApiApp(): Express {
         const fileName = String(body.fileName || 'evidence');
         const extMatch = /\.[A-Za-z0-9]{1,8}$/.exec(fileName);
         const ext = extMatch ? extMatch[0].toLowerCase() : '';
-        const parentId = await ensureDayFolder(drive.client, record, date);
+        const parentId = await ensureDayFolder(
+          drive.client,
+          record,
+          // same key as filing (log.testerId is the campaign tester id)
+          {uid: tester.id, name: tester.name || authUser.name},
+          date,
+        );
         const origin = publicOrigin(req);
         const uploadUrl = await drive.client.createUploadSession({
           name: `Pending · ${tester.name} · ${date}${ext}`,

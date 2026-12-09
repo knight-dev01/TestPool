@@ -7,7 +7,7 @@
  * for a single file. Scope is drive.file, so TestPool can only see the folders
  * and files it created.
  *
- * Layout:  TestPool / <Campaign (start → end)> / Day N · YYYY-MM-DD / <file>
+ * Layout:  TestPool / <Campaign (start → end)> / <Tester> / Day N · YYYY-MM-DD / <file>
  * Folders are found by an appProperties key, so renaming them in Drive is fine.
  */
 import crypto from 'node:crypto';
@@ -385,8 +385,12 @@ export const evidenceFolders = {
     key: `camp:${c.id}`,
     name: `${c.name} (${c.startDate} → ${c.endDate})`,
   }),
-  day: (campaignId: string, dayNumber: number, date: string) => ({
-    key: `day:${campaignId}:${dayNumber}`,
+  tester: (campaignId: string, testerUid: string, testerName: string) => ({
+    key: `tester:${campaignId}:${testerUid}`,
+    name: testerName || 'Tester',
+  }),
+  day: (campaignId: string, testerUid: string, dayNumber: number, date: string) => ({
+    key: `day:${campaignId}:${testerUid}:${dayNumber}`,
     name: `Day ${dayNumber} · ${date}`,
   }),
 };
