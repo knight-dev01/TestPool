@@ -2,6 +2,7 @@ import {AppWindow, ArrowLeft, Columns2, ExternalLink, PictureInPicture2, RotateC
 import {useEffect, useRef, useState} from 'react';
 import {CampaignClockStrip} from '../components/LiveOps.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
+import {RulesOverlayModal} from '../components/RulesOverlayModal.tsx';
 import {embedCheckApi, fetchCampaign, type EmbedCheck} from '../lib/api.ts';
 import {openAppBeside, popOutLogWindow} from '../lib/sideBySide.ts';
 import {getCachedCampaign} from '../lib/storage.ts';
@@ -18,7 +19,15 @@ export function TestStudioPage({campaignId, onNavigate}: {campaignId: string; on
   const [check, setCheck] = useState<EmbedCheck | null>(null);
   const [appKey, setAppKey] = useState(0);
   const [appLoaded, setAppLoaded] = useState(false);
-  const [pane, setPane] = useState<'app' | 'log'>('app');
+  const [pane, setPaneState] = useState<'app' | 'log'>(() =>
+    localStorage.getItem('testpool:studio-pane') === 'log' ? 'log' : 'app',
+  );
+  const setPane = (p: 'app' | 'log') => {
+    setPaneState(p);
+    localStorage.setItem('testpool:studio-pane', p);
+  };
+  const rulesKey = `testpool:studio-rules-seen:${campaignId}`;
+  const [showRules, setShowRules] = useState(() => !sessionStorage.getItem(rulesKey));
   const [logWidth, setLogWidth] = useState(() => {
     const v = Number(localStorage.getItem(WIDTH_KEY));
     return v >= 320 && v <= 760 ? v : 420;
@@ -164,6 +173,18 @@ export function TestStudioPage({campaignId, onNavigate}: {campaignId: string; on
         </button>
       </div>
       <CampaignClockStrip campaignId={campaign.id} />
+
+      {showRules && (
+        <RulesOverlayModal
+          campaign={campaign}
+          continueLabel="Start testing"
+          onBack={() => onNavigate(`/campaign/${campaign.id}`)}
+          onContinue={() => {
+            sessionStorage.setItem(rulesKey, '1');
+            setShowRules(false);
+          }}
+        />
+      )}
 
       {/* Panes */}
       <div className="flex-1 min-h-0 flex">

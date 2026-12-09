@@ -268,6 +268,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
           </p>
         </div>
 
+        {isAdmin && (
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
@@ -296,6 +297,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
             Share
           </button>
         </div>
+        )}
       </div>
 
       {/* Team Minimum/Maximum Status Notice */}

@@ -11,6 +11,7 @@ import {LandingPage} from './pages/LandingPage.tsx';
 import {LeaderboardPage} from './pages/LeaderboardPage.tsx';
 import {LogPage} from './pages/LogPage.tsx';
 import {TestStudioPage} from './pages/TestStudioPage.tsx';
+import {isCompactWindow} from './lib/sideBySide.ts';
 import {RulesPage} from './pages/RulesPage.tsx';
 import {SettingsPage} from './pages/SettingsPage.tsx';
 import {UserPage} from './pages/UserPage.tsx';
@@ -118,6 +119,11 @@ export default function App() {
     const campaignId = decodeURIComponent(campaignSubMatch[1]);
     const sub = campaignSubMatch[2];
     if (sub === 'log') {
+      // Testers log in the test studio (app + form side by side) by default;
+      // the studio's own log pane loads this route in its compact frame.
+      if (!isCompactWindow() && user.accountRole !== 'admin') {
+        return <TestStudioPage campaignId={campaignId} onNavigate={navigate} />;
+      }
       return <LogPage campaignId={campaignId} onNavigate={navigate} />;
     }
     if (sub === 'test') {

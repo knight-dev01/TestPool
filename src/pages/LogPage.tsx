@@ -29,7 +29,6 @@ import {
   type DriveVisibility,
   fetchCampaign,
   getEvidenceTargetApi,
-  saveCampaignApi,
   submitLogApi,
   uploadEvidenceApi,
 } from '../lib/api.ts';
@@ -282,21 +281,6 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     }
   }
 
-  async function handleEnableEarlyDryRun() {
-    if (!campaign) return;
-    try {
-      const res = await saveCampaignApi(campaign.id, {
-        allowEarlyTesting: true,
-      });
-      setCampaign(res.campaign);
-      setError('');
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Unable to update sprint dates',
-      );
-    }
-  }
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!campaign) return;
@@ -543,7 +527,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
           >
             Share to WhatsApp
           </a>
-          <div className="mt-2 grid grid-cols-2 gap-2">
+          <div className={`mt-2 grid gap-2 ${compact ? 'grid-cols-1' : 'grid-cols-2'}`}>
             <button
               type="button"
               onClick={() => {
@@ -567,13 +551,15 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
             >
               Log another
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigate(`/campaign/${campaign.id}`)}
-              className="min-h-[46px] px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl cursor-pointer spring-btn"
-            >
-              Done
-            </button>
+            {!compact && (
+              <button
+                type="button"
+                onClick={() => onNavigate(`/campaign/${campaign.id}`)}
+                className="min-h-[46px] px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl cursor-pointer spring-btn"
+              >
+                Done
+              </button>
+            )}
           </div>
           </div>
         </section>
@@ -638,17 +624,10 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                   Sprint starts {campaign.startDate}
                 </div>
                 <p className="text-xs text-slate-600">
-                  Enable pre-sprint logging if you want to record a test today.
+                  You can log from the start date. Only the admin can open logging early.
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={handleEnableEarlyDryRun}
-              className="min-h-[38px] px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-            >
-              Allow Early Logs
-            </button>
           </div>
         )}
 

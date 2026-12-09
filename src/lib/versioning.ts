@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.11.0';
+export const PLATFORM_VERSION = 'v1.12.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,15 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.12.0',
+    title: 'Studio by Default, Admin Controls Tidied',
+    highlights: [
+      'Log a test now opens the test studio for testers, and you stay in it: after each log, tap Log another.',
+      'The rules show once each visit before you start testing.',
+      'Testers no longer see admin controls: the Allow Early Logs button and the invite link and Share buttons are admin-only.',
+    ],
+  },
   {
     version: 'v1.11.0',
     title: 'Test Studio',
