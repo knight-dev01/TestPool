@@ -1,3 +1,4 @@
+import {CampaignTimerCard} from '../components/LiveOps.tsx';
 import {Avatar} from '../components/Avatar.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
 import {
@@ -532,6 +533,11 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
             Delete
           </button>
         </div>
+      </div>
+
+
+      <div className="mb-5">
+        <CampaignTimerCard campaign={campaign} onUpdated={(c) => setCampaign(c)} />
       </div>
 
       {/* Admin-Only Google Sheets Management + Activity / Shared Drive */}

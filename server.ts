@@ -31,6 +31,7 @@ import {
   calculateCampaignSummary,
   calculateLogXp,
   getCampaignTotalDays,
+  getActiveDays,
   getLogFieldRules,
   findMissingLogField,
   getDayNumberForDate,
@@ -2903,6 +2904,10 @@ export function createApiApp(): Express {
           res.status(403).json({error: 'Waiting for the admin to start the campaign'});
           return;
         }
+        if (record.pausedAt) {
+          res.status(403).json({error: 'The admin has paused the campaign. Logging opens again when it resumes.'});
+          return;
+        }
         if (record.isLocked || isCampaignExpiredByClock(record)) {
           res
             .status(403)
@@ -2911,6 +2916,10 @@ export function createApiApp(): Express {
         }
 
         const logDate = String(body.date || todayStr).trim();
+        if ((record.pausedDates ?? []).includes(logDate)) {
+          res.status(400).json({error: 'That day was paused by the admin. Pick another date.'});
+          return;
+        }
         if (!/^\d{4}-\d{2}-\d{2}$/.test(logDate)) {
           res.status(400).json({error: 'Invalid date format'});
           return;
@@ -3709,6 +3718,82 @@ export function createApiApp(): Express {
         type: 'version_updated',
         actorName: authUser.name,
         message: `${authUser.name} started the campaign: ${days} day${days === 1 ? '' : 's'}, ${record.startDate} to ${record.endDate}`,
+      });
+      await saveCampaignRecord(record);
+      res.json({campaign: sanitizeCampaign(record, authUser)});
+    },
+  );
+
+  // Admin: pause / resume the clock, or restart the campaign from today.
+  app.post(
+    '/api/campaign/:id/timer',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const authUser = req.authUser!;
+      const record = await getCampaignRecord(String(req.params.id || ''));
+      if (!record || !canManageCampaign(record, authUser)) {
+        res.status(404).json({error: 'Campaign not found'});
+        return;
+      }
+      const body = (req.body || {}) as {action?: string; confirm?: string};
+      const today = getLocalDateString();
+      let message = '';
+      if (body.action === 'pause') {
+        if (record.pausedAt) {
+          res.status(409).json({error: 'Already paused'});
+          return;
+        }
+        if (isAwaitingStart(record) || record.isLocked || isCampaignExpiredByClock(record)) {
+          res.status(409).json({error: 'Only a running campaign can be paused'});
+          return;
+        }
+        record.pausedAt = new Date().toISOString();
+        message = `${authUser.name} paused the campaign. Logging is closed until it resumes.`;
+      } else if (body.action === 'resume') {
+        if (!record.pausedAt) {
+          res.status(409).json({error: 'The campaign is not paused'});
+          return;
+        }
+        // Whole days strictly between the pause day and today were lost:
+        // push the end date out by that many and keep them log-free.
+        const pauseDay = getLocalDateString(new Date(record.pausedAt));
+        const lost: string[] = [];
+        for (let d = addDaysToDateStr(pauseDay, 1); d < today && lost.length < 366; d = addDaysToDateStr(d, 1)) {
+          if (d >= record.startDate) lost.push(d);
+        }
+        record.pausedDates = [...new Set([...(record.pausedDates ?? []), ...lost])].sort();
+        if (lost.length > 0) record.endDate = addDaysToDateStr(record.endDate, lost.length);
+        // Paused past the old end: give back at least today.
+        if (record.endDate < today) record.endDate = today;
+        delete record.pausedAt;
+        message =
+          lost.length > 0
+            ? `${authUser.name} resumed the campaign. ${lost.length} paused day${lost.length === 1 ? '' : 's'} added: it now ends ${record.endDate}.`
+            : `${authUser.name} resumed the campaign.`;
+      } else if (body.action === 'restart') {
+        if (String(body.confirm || '') !== 'RESTART') {
+          res.status(400).json({error: 'Type RESTART to confirm'});
+          return;
+        }
+        const days = Math.max(1, getActiveDays(record));
+        record.startDate = today;
+        record.endDate = addDaysToDateStr(today, days - 1);
+        record.startedAt = new Date().toISOString();
+        delete record.pausedAt;
+        record.pausedDates = [];
+        record.isLocked = false;
+        record.logs = [];
+        record.manualOverrides = {};
+        record.testers = record.testers.map((t) => ({...t, streak: 0, badges: []}));
+        message = `${authUser.name} restarted the campaign: ${days} day${days === 1 ? '' : 's'}, ${record.startDate} to ${record.endDate}. All logs were cleared.`;
+      } else {
+        res.status(400).json({error: 'Unknown action'});
+        return;
+      }
+      record.notifications = appendNotification(record.notifications, {
+        type: 'pool_updated',
+        actorName: authUser.name,
+        message,
       });
       await saveCampaignRecord(record);
       res.json({campaign: sanitizeCampaign(record, authUser)});

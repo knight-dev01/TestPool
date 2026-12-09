@@ -241,6 +241,10 @@ export interface Campaign {
   manualStart?: boolean;
   /** Set when the admin clicks Start (dates then begin that day). */
   startedAt?: string;
+  /** Set while the admin has paused the clock: no logging, no expiry. */
+  pausedAt?: string;
+  /** Whole days lost to pauses; the end date was moved out by these. No logs on them. */
+  pausedDates?: string[];
   testerInfo?: TesterInfo;
   /** The web app / app store link testers are testing. */
   appUrl?: string;

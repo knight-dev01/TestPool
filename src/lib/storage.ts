@@ -77,6 +77,8 @@ export function saveCachedCampaign(campaign: Campaign): void {
   } catch {
     // Ignore
   }
+  // Lets always-on bits (the clock strip) pick up fresh data at once.
+  window.dispatchEvent(new Event('tp-campaign-updated'));
 }
 
 export function getCachedCampaign(campaignId: string): Campaign | null {

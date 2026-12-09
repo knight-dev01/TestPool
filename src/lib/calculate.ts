@@ -327,8 +327,14 @@ export function isCampaignExpiredByClock(
   campaign: Campaign,
   now: Date = new Date(),
 ): boolean {
+  if (campaign.pausedAt) return false;
   const todayStr = getLocalDateString(now);
   return todayStr > campaign.endDate;
+}
+
+/** Days testers can actually log on: the calendar run minus paused days. */
+export function getActiveDays(c: {startDate: string; endDate: string; pausedDates?: string[]}): number {
+  return Math.max(1, getCampaignTotalDays(c.startDate, c.endDate) - (c.pausedDates?.length ?? 0));
 }
 
 export function calculateCampaignSummary(
@@ -336,7 +342,7 @@ export function calculateCampaignSummary(
   now: Date = new Date(),
 ): CampaignSummary {
   const todayStr = getLocalDateString(now);
-  const totalDays = getCampaignTotalDays(campaign.startDate, campaign.endDate);
+  const totalDays = getActiveDays(campaign);
   const effectiveLocked =
     campaign.isLocked || isCampaignExpiredByClock(campaign, now);
 

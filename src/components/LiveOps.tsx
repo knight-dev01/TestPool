@@ -1,9 +1,17 @@
+import {Pause, Play, RotateCcw} from 'lucide-react';
+import {campaignTimerApi} from '../lib/api.ts';
 import {Avatar} from './Avatar.tsx';
 import {PoolArt} from './PoolArt.tsx';
 import {WaitingArt} from './Illustrations.tsx';
 import {useEffect, useState, type ReactNode} from 'react';
-import {getCachedCampaign} from '../lib/storage.ts';
-import {getCampaignTotalDays, getLocalDateString, isAwaitingStart} from '../lib/calculate.ts';
+import {getCachedCampaign, saveCachedCampaign} from '../lib/storage.ts';
+import {
+  getActiveDays,
+  getCampaignTotalDays,
+  getLocalDateString,
+  isAwaitingStart,
+  isCampaignExpiredByClock,
+} from '../lib/calculate.ts';
 import type {Campaign, CampaignSummary} from '../types/testpool.ts';
 import {DuplicatePill, Meter, ResultPill, SeverityPill} from './Indicators.tsx';
 
@@ -30,6 +38,16 @@ function formatLeft(msLeft: number): string {
 /** Live countdowns: to the end of today's logging window and of the campaign. */
 export function LiveCountdowns({campaign}: {campaign: Campaign}) {
   const now = useNow(1000);
+  if (campaign.pausedAt) {
+    return (
+      <div className="p-3.5 rounded-xl border bg-amber-50 border-amber-200">
+        <div className="text-[11px] font-semibold text-amber-800">Paused</div>
+        <div className="text-sm font-bold text-amber-950">
+          The admin paused the clock. Days lost are added back when it resumes.
+        </div>
+      </div>
+    );
+  }
   if (isAwaitingStart(campaign)) {
     const days = getCampaignTotalDays(campaign.startDate, campaign.endDate);
     return (
@@ -335,8 +353,13 @@ export function CampaignClockStrip({campaignId}: {campaignId: string}) {
   const [campaign, setCampaign] = useState<Campaign | null>(() => getCachedCampaign(campaignId));
   useEffect(() => {
     setCampaign(getCachedCampaign(campaignId));
-    const t = window.setInterval(() => setCampaign(getCachedCampaign(campaignId)), 15000);
-    return () => window.clearInterval(t);
+    const refresh = () => setCampaign(getCachedCampaign(campaignId));
+    const t = window.setInterval(refresh, 15000);
+    window.addEventListener('tp-campaign-updated', refresh);
+    return () => {
+      window.clearInterval(t);
+      window.removeEventListener('tp-campaign-updated', refresh);
+    };
   }, [campaignId]);
   if (!campaign) return null;
 
@@ -349,7 +372,10 @@ export function CampaignClockStrip({campaignId}: {campaignId: string}) {
 
   let tone = 'bg-emerald-50 text-emerald-900 border-emerald-100';
   let content: ReactNode;
-  if (isAwaitingStart(campaign)) {
+  if (campaign.pausedAt) {
+    tone = 'bg-amber-50 text-amber-900 border-amber-100';
+    content = <span className="font-bold">Paused by the admin · logging resumes when the clock restarts</span>;
+  } else if (isAwaitingStart(campaign)) {
     tone = 'bg-slate-50 text-slate-700 border-slate-200';
     content = <span>Waiting for the admin to start · {totalDays}-day timer</span>;
   } else if (campaign.isLocked || now > end) {
@@ -398,4 +424,124 @@ export function CampaignClockStrip({campaignId}: {campaignId: string}) {
 
 function Clock({ms}: {ms: number}) {
   return <span className="font-mono-num font-extrabold">{formatLeft(ms)}</span>;
+}
+
+/**
+ * Admin controls for the clock: pause / resume, and restart from today
+ * (wipes logs; typed confirmation). Ending the campaign stays the Lock button.
+ */
+export function CampaignTimerCard({
+  campaign,
+  onUpdated,
+}: {
+  campaign: Campaign;
+  onUpdated: (c: Campaign) => void;
+}) {
+  const [busy, setBusy] = useState<'' | 'pause' | 'resume' | 'restart'>('');
+  const [error, setError] = useState('');
+  const [restarting, setRestarting] = useState(false);
+  const [typed, setTyped] = useState('');
+  const paused = Boolean(campaign.pausedAt);
+  const ended = !paused && (campaign.isLocked || isCampaignExpiredByClock(campaign));
+  const awaiting = isAwaitingStart(campaign);
+  const days = getActiveDays(campaign);
+  const lostDays = campaign.pausedDates?.length ?? 0;
+
+  async function run(action: 'pause' | 'resume' | 'restart') {
+    setBusy(action);
+    setError('');
+    try {
+      const updated = await campaignTimerApi(campaign.id, action, action === 'restart' ? typed : undefined);
+      saveCachedCampaign(updated);
+      onUpdated(updated);
+      setRestarting(false);
+      setTyped('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  const btn =
+    'min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 spring-btn';
+
+  return (
+    <div className={`rounded-2xl border p-4 sm:p-5 ${paused ? 'bg-amber-50 border-amber-200' : 'bg-white border-slate-200'}`}>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div className="font-display text-base font-bold text-slate-900">
+            {paused ? 'Campaign paused' : 'Campaign timer'}
+          </div>
+          <p className="text-xs sm:text-sm text-slate-600">
+            {paused
+              ? `Paused since ${new Date(campaign.pausedAt!).toLocaleString()}. Testers can't log. Full days lost are added to the end when you resume.`
+              : awaiting
+                ? 'Not started yet.'
+                : ended
+                  ? `Ended ${campaign.endDate}. Restart to run it again from today.`
+                  : `Running ${campaign.startDate} to ${campaign.endDate} (${days} day${days === 1 ? '' : 's'}${lostDays ? `, ${lostDays} paused day${lostDays === 1 ? '' : 's'} added` : ''}).`}
+          </p>
+          {error && <p className="text-xs font-semibold text-rose-600 mt-1">{error}</p>}
+        </div>
+        <div className="flex flex-wrap gap-2 shrink-0">
+          {paused ? (
+            <button type="button" disabled={busy !== ''} onClick={() => void run('resume')} className={`${btn} bg-emerald-700 hover:bg-emerald-800 text-white`}>
+              <Play className="w-4 h-4" />
+              {busy === 'resume' ? 'Resuming…' : 'Resume'}
+            </button>
+          ) : (
+            !awaiting &&
+            !ended && (
+              <button type="button" disabled={busy !== ''} onClick={() => void run('pause')} className={`${btn} bg-white border border-slate-300 text-slate-800 hover:bg-slate-50`}>
+                <Pause className="w-4 h-4" />
+                {busy === 'pause' ? 'Pausing…' : 'Pause'}
+              </button>
+            )
+          )}
+          {!awaiting && (
+            <button
+              type="button"
+              disabled={busy !== ''}
+              onClick={() => {
+                setRestarting(!restarting);
+                setTyped('');
+                setError('');
+              }}
+              className={`${btn} bg-white border border-rose-200 text-rose-700 hover:bg-rose-50`}
+            >
+              <RotateCcw className="w-4 h-4" />
+              Restart
+            </button>
+          )}
+        </div>
+      </div>
+      {restarting && (
+        <div className="mt-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 space-y-2.5">
+          <p className="text-xs sm:text-sm text-rose-900">
+            <strong>Restart from today?</strong> Day 1 becomes today and it runs {days} day{days === 1 ? '' : 's'}.
+            All <strong>{campaign.logs.length} logs, points and payout edits are deleted</strong> and can&apos;t be
+            brought back. Testers stay joined. Evidence files stay in Google Drive.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              placeholder="Type RESTART to confirm"
+              aria-label="Type RESTART to confirm"
+              className="flex-1 min-h-[40px] px-3 rounded-xl border border-rose-300 bg-white text-sm font-mono-num"
+            />
+            <button
+              type="button"
+              disabled={typed !== 'RESTART' || busy !== ''}
+              onClick={() => void run('restart')}
+              className={`${btn} bg-rose-600 hover:bg-rose-700 text-white justify-center`}
+            >
+              {busy === 'restart' ? 'Restarting…' : 'Restart campaign'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }

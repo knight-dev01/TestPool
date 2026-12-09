@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.6.0';
+export const PLATFORM_VERSION = 'v1.7.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.7.0',
+    title: 'Pause, Resume & Restart',
+    highlights: [
+      'Admins can pause a running campaign: logging stops and the clock shows Paused. On resume, any full days lost are added to the end, so nobody misses a day.',
+      'Restart from today: day 1 becomes today with the same length; logs and points are cleared, testers stay joined. Needs RESTART typed to confirm.',
+    ],
+  },
   {
     version: 'v1.6.0',
     title: 'Shared Daily Pot & Payout Charts',

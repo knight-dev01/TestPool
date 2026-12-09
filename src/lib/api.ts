@@ -540,3 +540,17 @@ export async function removeTesterApi(
   if (!res.ok) throw new Error(await parseError(res, 'Could not remove tester'));
   return (await res.json()) as {campaign: Campaign; logsRemoved: number};
 }
+
+export async function campaignTimerApi(
+  campaignId: string,
+  action: 'pause' | 'resume' | 'restart',
+  confirm?: string,
+): Promise<Campaign> {
+  const res = await fetch(`/api/campaign/${encodeURIComponent(campaignId)}/timer`, {
+    method: 'POST',
+    headers: await authHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify({action, confirm}),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Could not change the campaign timer'));
+  return ((await res.json()) as {campaign: Campaign}).campaign;
+}

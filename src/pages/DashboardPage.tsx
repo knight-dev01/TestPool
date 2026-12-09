@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import {useEffect, useMemo, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
-import {AdminTodayPanel, LiveCountdowns, StartCampaignCard} from '../components/LiveOps.tsx';
+import {AdminTodayPanel, CampaignTimerCard, LiveCountdowns, StartCampaignCard} from '../components/LiveOps.tsx';
 import {TesterInfoCard} from '../components/TesterInfoCard.tsx';
 import {EarningsHero} from '../components/EarningsHero.tsx';
 import {
@@ -328,6 +328,9 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
               campaign={campaign}
               onStart={async () => setCampaign(await startCampaignApi(campaign.id))}
             />
+          )}
+          {!isAwaitingStart(campaign) && (
+            <CampaignTimerCard campaign={campaign} onUpdated={(c) => setCampaign(c)} />
           )}
           {campaign.appUrl ? (
             <AppPreviewCard

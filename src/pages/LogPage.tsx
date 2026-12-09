@@ -590,6 +590,13 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
           </div>
         )}
 
+        {campaign.pausedAt && (
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-5 flex items-center gap-4 text-sm font-semibold text-amber-900">
+            <WaitingArt className="w-24 h-auto shrink-0" />
+            The admin has paused the campaign. You can log again when it resumes; no days are lost.
+          </div>
+        )}
+
         {awaitingStart && (
           <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-5 flex items-center gap-4 text-sm font-semibold text-amber-900">
             <WaitingArt className="w-24 h-auto shrink-0" />
@@ -1359,7 +1366,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
 
             <button
               type="submit"
-              disabled={submitting || isExpiredOrLocked}
+              disabled={submitting || isExpiredOrLocked || Boolean(campaign.pausedAt) || awaitingStart}
               className="w-full min-h-[48px] px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer spring-btn disabled:opacity-50"
             >
               {submitting ? <Spinner className="w-5 h-5" /> : <CheckCircle2 className="w-5 h-5" />}
