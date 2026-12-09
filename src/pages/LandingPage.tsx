@@ -11,11 +11,12 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import {useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
 import {BrandLogo} from '../components/BrandLogo.tsx';
 import {DeleteCampaignModal} from '../components/DeleteCampaignModal.tsx';
 import {GettingStarted} from '../components/GettingStarted.tsx';
+import {CompanyDriveCard} from '../components/CompanyDriveCard.tsx';
 import {GoogleConnectControl} from '../components/GoogleSignInButton.tsx';
 import {QuickLinkModal} from '../components/QuickLinkModal.tsx';
 import {StaffAccountModal} from '../components/StaffAccountModal.tsx';
@@ -71,6 +72,11 @@ export function LandingPage({onNavigate}: LandingPageProps) {
   const [joinError, setJoinError] = useState('');
   const [googleConnected, setGoogleConnected] = useState(() =>
     Boolean(getGoogleAccessToken()),
+  );
+  const [companyDriveConnected, setCompanyDriveConnected] = useState(false);
+  const handleDriveStatus = useCallback(
+    (st: {connected: boolean}) => setCompanyDriveConnected(st.connected),
+    [],
   );
   const [driveFiles, setDriveFiles] = useState<DriveFileItem[]>([]);
   const [loadingDrive, setLoadingDrive] = useState(false);
@@ -305,10 +311,9 @@ export function LandingPage({onNavigate}: LandingPageProps) {
             },
             {
               id: 'drive',
-              title: 'Connect Google Drive & Sheets',
-              description:
-                'Sync payouts and test logs to a spreadsheet and store bug screenshots in Drive.',
-              done: googleConnected,
+              title: 'Connect the company Drive',
+              description: 'Testers upload evidence there, sorted by day.',
+              done: companyDriveConnected,
               optional: true,
               action: {
                 label: 'Connect',
@@ -405,8 +410,14 @@ export function LandingPage({onNavigate}: LandingPageProps) {
                 Google Drive &amp; Sheets
               </h2>
             </div>
-            <p className="text-xs sm:text-sm text-slate-600 mb-5 leading-relaxed">
-              Sync payouts and logs to Google Sheets. Optional.
+            <div className="mb-5 pb-5 border-b border-slate-200">
+              <CompanyDriveCard onStatus={handleDriveStatus} />
+            </div>
+            <div className="text-sm font-bold text-slate-900 mb-1">
+              Google Sheets
+            </div>
+            <p className="text-xs text-slate-600 mb-3">
+              Sync payouts and logs to a Sheet only you can see. Optional.
             </p>
 
             <GoogleConnectControl

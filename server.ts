@@ -6,6 +6,25 @@ import type {Express, NextFunction, Request, Response} from 'express';
 import firebaseAppletConfig from './firebase-applet-config.json' with {type: 'json'};
 import {getStorage} from './server/storage.ts';
 import {
+  DriveAuthError,
+  DriveClient,
+  MAX_EVIDENCE_BYTES,
+  buildConsentUrl,
+  clearFolderCache,
+  decryptSecret,
+  driveFileUrl,
+  driveFolderUrl,
+  encryptSecret,
+  evidenceFolders,
+  exchangeCode,
+  getOAuthConfig,
+  isGoogleUploadSessionUrl,
+  refreshAccessToken,
+  revokeToken,
+  signPayload,
+  verifyPayload,
+} from './server/googleDrive.ts';
+import {
   calculateCampaignSummary,
   calculateLogXp,
   getDayNumberForDate,
@@ -149,7 +168,13 @@ async function saveUserRecord(user: ServerUserRecord): Promise<void> {
 }
 
 function sanitizeUser(user: ServerUserRecord): AuthUser {
-  const {passwordHash: _ph, passwordSalt: _ps, updatedAt: _u, ...pub} = user;
+  const {
+    passwordHash: _ph,
+    passwordSalt: _ps,
+    updatedAt: _u,
+    companyDrive: _cd,
+    ...pub
+  } = user;
   return {...pub, isSuperAdmin: isSuperAdminEmail(user.email)};
 }
 
@@ -164,6 +189,96 @@ function verifyPassword(password: string, salt: string, hash: string): boolean {
   const stored = Buffer.from(hash, 'hex');
   if (derived.length !== stored.length) return false;
   return crypto.timingSafeEqual(derived, stored);
+}
+
+// ------------------------------------------------------ company Drive ------
+
+const driveTokenCache = new Map<string, {token: string; exp: number}>();
+
+/** A Drive client acting as the campaign owner's connected company Drive. */
+async function companyDriveFor(
+  ownerUid: string,
+): Promise<{client: DriveClient; owner: ServerUserRecord} | null> {
+  const cfg = getOAuthConfig();
+  if (!cfg || !ownerUid) return null;
+  const owner = await getUserByUid(ownerUid);
+  const conn = owner?.companyDrive;
+  if (!owner || !conn) return null;
+  const getToken = async () => {
+    const cached = driveTokenCache.get(ownerUid);
+    if (cached && cached.exp > Date.now() + 60_000) return cached.token;
+    let refreshToken: string;
+    try {
+      refreshToken = decryptSecret(conn.refreshTokenEnc, SESSION_SECRET);
+    } catch {
+      throw new DriveAuthError('Company Drive needs to be reconnected.');
+    }
+    const fresh = await refreshAccessToken(cfg, refreshToken);
+    driveTokenCache.set(ownerUid, {
+      token: fresh.accessToken,
+      exp: Date.now() + fresh.expiresIn * 1000,
+    });
+    return fresh.accessToken;
+  };
+  return {client: new DriveClient(getToken), owner};
+}
+
+async function ensureDayFolder(
+  client: DriveClient,
+  record: ServerCampaignRecord,
+  date: string,
+): Promise<string> {
+  const root = evidenceFolders.root(record.ownerId || '');
+  const rootId = await client.ensureFolder(root.key, root.name, null);
+  const camp = evidenceFolders.campaign(record);
+  const campId = await client.ensureFolder(camp.key, camp.name, rootId);
+  const dayNumber = getDayNumberForDate(record.startDate, date);
+  const day = evidenceFolders.day(record.id, dayNumber, date);
+  return client.ensureFolder(day.key, day.name, campId);
+}
+
+/** Rename "TC-007 · Tom · Login fails.png" and move it into its day folder. */
+async function fileEvidence(
+  client: DriveClient,
+  record: ServerCampaignRecord,
+  log: TestLog,
+): Promise<void> {
+  if (!log.evidenceFileId) return;
+  const file = await client.getFile(log.evidenceFileId);
+  const ext = file.appProperties?.tpExt || '';
+  const dayFolder = await ensureDayFolder(client, record, log.date);
+  const currentParent = file.parents?.[0];
+  await client.updateFile(
+    log.evidenceFileId,
+    {
+      name: `${log.testCaseId} · ${log.testerName} · ${(log.testTitle || log.description).slice(0, 60)}${ext}`,
+      appProperties: {tpLog: log.id, tpTestCase: log.testCaseId},
+    },
+    currentParent !== dayFolder
+      ? {addParent: dayFolder, removeParent: currentParent}
+      : undefined,
+  );
+}
+
+/** Public origin of this deployment, e.g. https://testpool-xi.vercel.app */
+function publicOrigin(req: Request): string {
+  const configured = process.env.APP_URL?.trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  const proto =
+    String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() ||
+    req.protocol;
+  const host =
+    String(req.headers['x-forwarded-host'] || '').split(',')[0].trim() ||
+    req.headers.host ||
+    'localhost';
+  return `${proto}://${host}`;
+}
+
+function safeReturnPath(value: unknown): string {
+  const p = String(value || '/');
+  return p.startsWith('/') && !p.startsWith('//') && !p.startsWith('/api')
+    ? p.slice(0, 200)
+    : '/';
 }
 
 interface CustomTokenPayload {
@@ -2448,7 +2563,43 @@ export function createApiApp(): Express {
           }
         }
 
-        const screenshotUrl = String(body.screenshotUrl || '').trim();
+        let screenshotUrl = String(body.screenshotUrl || '').trim();
+        const evidenceFileId = String(body.evidenceFileId || '').trim();
+        let companyDrive: Awaited<ReturnType<typeof companyDriveFor>> = null;
+        if (evidenceFileId) {
+          if (!/^[A-Za-z0-9_-]{10,200}$/.test(evidenceFileId)) {
+            res.status(400).json({error: 'Invalid evidence file'});
+            return;
+          }
+          if (record.logs.some((l) => l.evidenceFileId === evidenceFileId)) {
+            res.status(409).json({error: 'This evidence is already attached to a log'});
+            return;
+          }
+          companyDrive = await companyDriveFor(record.ownerId || '');
+          if (!companyDrive) {
+            res.status(400).json({
+              error: 'Company Drive is not connected. Paste a Drive link instead.',
+            });
+            return;
+          }
+          let file;
+          try {
+            file = await companyDrive.client.getFile(evidenceFileId);
+          } catch {
+            res.status(400).json({error: 'Uploaded file not found. Upload it again.'});
+            return;
+          }
+          const props = file.appProperties || {};
+          if (
+            file.trashed ||
+            props.tpCampaign !== campaignId ||
+            props.tpUploader !== authUser.uid
+          ) {
+            res.status(403).json({error: 'That file was not uploaded by you for this campaign'});
+            return;
+          }
+          screenshotUrl = driveFileUrl(evidenceFileId);
+        }
         if (!isValidGoogleDriveUrl(screenshotUrl)) {
           res.status(400).json({
             error:
@@ -2586,6 +2737,7 @@ export function createApiApp(): Express {
           severity,
           isDuplicate: false,
           screenshotUrl,
+          ...(evidenceFileId ? {evidenceFileId} : {}),
           device: String(body.device || '').trim().slice(0, 120),
           comments: String(body.comments || '').trim().slice(0, 600),
           ...(Object.keys(customValues).length > 0 ? {customValues} : {}),
@@ -2608,6 +2760,14 @@ export function createApiApp(): Express {
         const updated = recalculateAllLogs(record);
         await saveCampaignRecord(updated);
 
+        // Name and file the evidence now that it has a test case ID. Best
+        // effort: the log is already saved even if Drive is slow or down.
+        if (companyDrive && evidenceFileId) {
+          await fileEvidence(companyDrive.client, record, newLog).catch((err) =>
+            console.error('Filing evidence in company Drive failed:', err),
+          );
+        }
+
         res.status(201).json({
           campaign: sanitizeCampaign(updated, authUser.uid),
           log: newLog,
@@ -2615,6 +2775,296 @@ export function createApiApp(): Express {
       } catch (err) {
         console.error('POST /api/log error:', err);
         res.status(500).json({error: 'Failed to save log'});
+      }
+    },
+  );
+
+  // ------------------------------------------- company evidence Drive -----
+
+  // Admin: is a company Drive connected?
+  app.get(
+    '/api/drive/company',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const authUser = req.authUser!;
+      if (authUser.accountRole !== 'admin') {
+        res.status(403).json({error: 'Admins only'});
+        return;
+      }
+      const user = await getUserByUid(authUser.uid);
+      const conn = user?.companyDrive;
+      res.json({
+        configured: Boolean(getOAuthConfig()),
+        connected: Boolean(conn),
+        email: conn?.email || '',
+        folderUrl: conn?.rootFolderId ? driveFolderUrl(conn.rootFolderId) : '',
+      });
+    },
+  );
+
+  // Admin: start connecting a company Drive (returns Google's consent URL).
+  app.post(
+    '/api/drive/company/connect',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const authUser = req.authUser!;
+      if (authUser.accountRole !== 'admin') {
+        res.status(403).json({error: 'Admins only'});
+        return;
+      }
+      const cfg = getOAuthConfig();
+      if (!cfg) {
+        res.status(503).json({
+          error:
+            'Company Drive is not set up on the server (GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET).',
+        });
+        return;
+      }
+      const state = signPayload(
+        {
+          uid: authUser.uid,
+          returnTo: safeReturnPath((req.body as {returnTo?: string})?.returnTo),
+          n: crypto.randomBytes(8).toString('hex'),
+          exp: Date.now() + 10 * 60 * 1000,
+        },
+        SESSION_SECRET,
+      );
+      res.json({
+        url: buildConsentUrl(cfg, `${publicOrigin(req)}/api/drive/callback`, state),
+      });
+    },
+  );
+
+  // Google redirects here after the admin approves access.
+  app.get('/api/drive/callback', async (req: Request, res: Response) => {
+    const state = verifyPayload<{uid: string; returnTo: string; exp: number}>(
+      String(req.query.state || ''),
+      SESSION_SECRET,
+    );
+    const back = (result: string) => {
+      const target = state ? safeReturnPath(state.returnTo) : '/';
+      const sep = target.includes('?') ? '&' : '?';
+      res.redirect(302, `${target}${sep}drive=${result}`);
+    };
+    const cfg = getOAuthConfig();
+    if (!state || !cfg) return back('error');
+    if (req.query.error || !req.query.code) return back('cancelled');
+    try {
+      const user = await getUserByUid(state.uid);
+      if (!user || user.accountRole !== 'admin') return back('error');
+      const tokens = await exchangeCode(
+        cfg,
+        String(req.query.code),
+        `${publicOrigin(req)}/api/drive/callback`,
+      );
+      if (!tokens.scope.includes('drive.file')) return back('missing_access');
+
+      // Replace any previous connection.
+      if (user.companyDrive) {
+        try {
+          await revokeToken(decryptSecret(user.companyDrive.refreshTokenEnc, SESSION_SECRET));
+        } catch {
+          // old token unreadable; ignore
+        }
+      }
+      clearFolderCache();
+      driveTokenCache.set(user.uid, {
+        token: tokens.accessToken,
+        exp: Date.now() + tokens.expiresIn * 1000,
+      });
+      const client = new DriveClient(async () => tokens.accessToken);
+      const root = evidenceFolders.root(user.uid);
+      let rootFolderId: string | undefined;
+      try {
+        rootFolderId = await client.ensureFolder(root.key, root.name, null);
+      } catch (err) {
+        console.error('Creating TestPool folder failed:', err);
+      }
+      user.companyDrive = {
+        refreshTokenEnc: encryptSecret(tokens.refreshToken, SESSION_SECRET),
+        email: tokens.email,
+        connectedAt: new Date().toISOString(),
+        ...(rootFolderId ? {rootFolderId} : {}),
+      };
+      user.updatedAt = new Date().toISOString();
+      await saveUserRecord(user);
+      back('connected');
+    } catch (err) {
+      console.error('GET /api/drive/callback error:', err);
+      back('error');
+    }
+  });
+
+  // Admin: disconnect the company Drive (files stay in Drive).
+  app.delete(
+    '/api/drive/company',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const authUser = req.authUser!;
+      const user = await getUserByUid(authUser.uid);
+      if (!user || user.accountRole !== 'admin') {
+        res.status(403).json({error: 'Admins only'});
+        return;
+      }
+      if (user.companyDrive) {
+        try {
+          await revokeToken(decryptSecret(user.companyDrive.refreshTokenEnc, SESSION_SECRET));
+        } catch {
+          // ignore
+        }
+        delete user.companyDrive;
+        user.updatedAt = new Date().toISOString();
+        await saveUserRecord(user);
+      }
+      driveTokenCache.delete(user.uid);
+      clearFolderCache();
+      res.json({success: true});
+    },
+  );
+
+  // Where should this campaign's evidence go: company Drive or a pasted link?
+  app.get(
+    '/api/campaign/:id/evidence-target',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const record = await getCampaignRecord(String(req.params.id || ''));
+      const uid = req.authUser!.uid;
+      if (
+        !record ||
+        (record.ownerId !== uid && !record.testers.some((t) => t.userId === uid))
+      ) {
+        res.status(404).json({error: 'Campaign not found'});
+        return;
+      }
+      const owner = getOAuthConfig() ? await getUserByUid(record.ownerId || '') : null;
+      res.json({mode: owner?.companyDrive ? 'company' : 'link'});
+    },
+  );
+
+  // Tester: get a one-time URL to upload one evidence file to the company Drive.
+  app.post(
+    '/api/evidence/upload-session',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const authUser = req.authUser!;
+        const body = (req.body || {}) as {
+          campaignId?: string;
+          fileName?: string;
+          mimeType?: string;
+          size?: number;
+          date?: string;
+        };
+        const record = await getCampaignRecord(String(body.campaignId || ''));
+        if (!record) {
+          res.status(404).json({error: 'Campaign not found'});
+          return;
+        }
+        const tester = record.testers.find((t) => t.userId === authUser.uid);
+        if (!tester || authUser.accountRole === 'admin') {
+          res.status(403).json({error: 'Join this campaign as a tester first'});
+          return;
+        }
+        if (record.isLocked || isCampaignExpiredByClock(record)) {
+          res.status(403).json({error: 'Campaign is locked'});
+          return;
+        }
+        const mimeType = String(body.mimeType || '').toLowerCase();
+        if (!/^(image|video)\/[a-z0-9.+-]+$/.test(mimeType) && mimeType !== 'application/pdf') {
+          res.status(400).json({error: 'Upload an image, video or PDF'});
+          return;
+        }
+        const size = Number(body.size);
+        if (!Number.isFinite(size) || size <= 0 || size > MAX_EVIDENCE_BYTES) {
+          res.status(400).json({error: 'Files must be under 250 MB'});
+          return;
+        }
+        const today = getLocalDateString();
+        const date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || ''))
+          ? String(body.date)
+          : today;
+
+        const drive = await companyDriveFor(record.ownerId || '');
+        if (!drive) {
+          res.status(409).json({error: 'Company Drive is not connected'});
+          return;
+        }
+        const fileName = String(body.fileName || 'evidence');
+        const extMatch = /\.[A-Za-z0-9]{1,8}$/.exec(fileName);
+        const ext = extMatch ? extMatch[0].toLowerCase() : '';
+        const parentId = await ensureDayFolder(drive.client, record, date);
+        const origin = publicOrigin(req);
+        const uploadUrl = await drive.client.createUploadSession({
+          name: `Pending · ${tester.name} · ${date}${ext}`,
+          mimeType,
+          size,
+          parentId,
+          appProperties: {
+            tpCampaign: record.id,
+            tpUploader: authUser.uid,
+            ...(ext ? {tpExt: ext} : {}),
+          },
+          origin,
+        });
+        const ticket = signPayload(
+          {
+            uid: authUser.uid,
+            h: crypto.createHash('sha256').update(uploadUrl).digest('base64url'),
+            exp: Date.now() + 60 * 60 * 1000,
+          },
+          SESSION_SECRET,
+        );
+        res.json({uploadUrl, ticket});
+      } catch (err) {
+        if (err instanceof DriveAuthError) {
+          res.status(409).json({error: err.message});
+          return;
+        }
+        console.error('POST /api/evidence/upload-session error:', err);
+        res.status(502).json({error: 'Could not start the upload. Try again.'});
+      }
+    },
+  );
+
+  // Fallback for small files when the browser can't upload to Google directly.
+  app.post(
+    '/api/evidence/upload-proxy',
+    express.raw({type: 'application/octet-stream', limit: '4mb'}),
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const uploadUrl = String(req.headers['x-upload-url'] || '');
+      const ticket = verifyPayload<{uid: string; h: string; exp: number}>(
+        String(req.headers['x-upload-ticket'] || ''),
+        SESSION_SECRET,
+      );
+      const hash = crypto.createHash('sha256').update(uploadUrl).digest('base64url');
+      if (
+        !ticket ||
+        ticket.uid !== req.authUser!.uid ||
+        ticket.h !== hash ||
+        !isGoogleUploadSessionUrl(uploadUrl) ||
+        !Buffer.isBuffer(req.body)
+      ) {
+        res.status(400).json({error: 'Upload link expired. Pick the file again.'});
+        return;
+      }
+      try {
+        const upstream = await fetch(uploadUrl, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': String(req.headers['x-file-type'] || 'application/octet-stream'),
+          },
+          body: new Uint8Array(req.body),
+        });
+        const data = (await upstream.json().catch(() => ({}))) as {id?: string};
+        if (!upstream.ok || !data.id) {
+          res.status(502).json({error: 'Upload failed. Try again.'});
+          return;
+        }
+        res.json({id: data.id});
+      } catch (err) {
+        console.error('POST /api/evidence/upload-proxy error:', err);
+        res.status(502).json({error: 'Upload failed. Try again.'});
       }
     },
   );

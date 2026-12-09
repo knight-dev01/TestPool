@@ -158,6 +158,8 @@ export interface TestLog {
   severity: TestSeverity;
   isDuplicate: boolean;
   screenshotUrl: string; // Required Google Drive evidence link
+  /** Set when the file was uploaded into the admin's company Drive. */
+  evidenceFileId?: string;
   device: string;
   comments: string;
   customValues?: Record<string, string>;
@@ -268,6 +270,13 @@ export interface PublicInvitePreview {
 export interface ServerUserRecord extends AuthUser {
   passwordHash?: string;
   passwordSalt?: string;
+  /** Admin's connected company Drive (server-only; refresh token encrypted). */
+  companyDrive?: {
+    refreshTokenEnc: string;
+    email: string;
+    connectedAt: string;
+    rootFolderId?: string;
+  };
   updatedAt: string;
 }
 

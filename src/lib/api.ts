@@ -314,3 +314,124 @@ export async function superAdminDeleteCampaign(campaignId: string): Promise<void
   }
 }
 
+
+// ------------------------------------------------ company evidence Drive ---
+
+export interface CompanyDriveStatus {
+  configured: boolean;
+  connected: boolean;
+  email: string;
+  folderUrl: string;
+}
+
+export async function getCompanyDriveApi(): Promise<CompanyDriveStatus> {
+  const res = await fetch('/api/drive/company', {headers: await authHeaders()});
+  if (!res.ok) throw new Error(await parseError(res, 'Could not load Drive status'));
+  return (await res.json()) as CompanyDriveStatus;
+}
+
+/** Returns Google's consent page URL; the browser then navigates there. */
+export async function connectCompanyDriveApi(returnTo: string): Promise<string> {
+  const res = await fetch('/api/drive/company/connect', {
+    method: 'POST',
+    headers: await authHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify({returnTo}),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Could not connect Drive'));
+  return ((await res.json()) as {url: string}).url;
+}
+
+export async function disconnectCompanyDriveApi(): Promise<void> {
+  const res = await fetch('/api/drive/company', {
+    method: 'DELETE',
+    headers: await authHeaders(),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Could not disconnect Drive'));
+}
+
+export async function getEvidenceTargetApi(
+  campaignId: string,
+): Promise<'company' | 'link'> {
+  const res = await fetch(
+    `/api/campaign/${encodeURIComponent(campaignId)}/evidence-target`,
+    {headers: await authHeaders()},
+  );
+  if (!res.ok) return 'link';
+  return ((await res.json()) as {mode: 'company' | 'link'}).mode;
+}
+
+const PROXY_MAX_BYTES = 4 * 1024 * 1024;
+
+function putToGoogle(
+  uploadUrl: string,
+  file: File,
+  onProgress?: (pct: number) => void,
+): Promise<{id: string} | 'network'> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', uploadUrl);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as {id: string});
+        } catch {
+          reject(new Error('Upload finished but Drive gave no file ID'));
+        }
+      } else {
+        reject(new Error(`Upload failed (${xhr.status}). Try again.`));
+      }
+    };
+    // status 0 = blocked or dropped before a response (e.g. CORS)
+    xhr.onerror = () => resolve('network');
+    xhr.send(file);
+  });
+}
+
+/**
+ * Uploads one evidence file into the campaign admin's company Drive.
+ * The file goes from the browser straight to Google; small files fall back to
+ * going through TestPool if the direct upload is blocked.
+ */
+export async function uploadEvidenceApi(
+  campaignId: string,
+  file: File,
+  date: string,
+  onProgress?: (pct: number) => void,
+): Promise<{fileId: string}> {
+  const res = await fetch('/api/evidence/upload-session', {
+    method: 'POST',
+    headers: await authHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify({
+      campaignId,
+      fileName: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      size: file.size,
+      date,
+    }),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Could not start upload'));
+  const {uploadUrl, ticket} = (await res.json()) as {uploadUrl: string; ticket: string};
+
+  const direct = await putToGoogle(uploadUrl, file, onProgress);
+  if (direct !== 'network') return {fileId: direct.id};
+
+  if (file.size > PROXY_MAX_BYTES) {
+    throw new Error('Upload was blocked by the network. Check your connection and try again.');
+  }
+  const proxied = await fetch('/api/evidence/upload-proxy', {
+    method: 'POST',
+    headers: await authHeaders({
+      'Content-Type': 'application/octet-stream',
+      'X-Upload-Url': uploadUrl,
+      'X-Upload-Ticket': ticket,
+      'X-File-Type': file.type || 'application/octet-stream',
+    }),
+    body: file,
+  });
+  if (!proxied.ok) throw new Error(await parseError(proxied, 'Upload failed'));
+  onProgress?.(100);
+  return {fileId: ((await proxied.json()) as {id: string}).id};
+}

@@ -18,8 +18,10 @@ import {
   checkDriveLinkApi,
   type DriveVisibility,
   fetchCampaign,
+  getEvidenceTargetApi,
   saveCampaignApi,
   submitLogApi,
+  uploadEvidenceApi,
 } from '../lib/api.ts';
 import {useAuth} from '../lib/auth.ts';
 import {
@@ -89,6 +91,23 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     DriveVisibility | 'checking' | null
   >(null);
   const [submitted, setSubmitted] = useState<TestLog | null>(null);
+  // Company Drive: evidence uploads straight into the admin's Drive.
+  const [evidenceMode, setEvidenceMode] = useState<'company' | 'link' | null>(null);
+  const [evidenceFileId, setEvidenceFileId] = useState('');
+  const [evidenceName, setEvidenceName] = useState('');
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
+  const [pasteInstead, setPasteInstead] = useState(false);
+  const useCompanyDrive = evidenceMode === 'company' && !pasteInstead;
+
+  useEffect(() => {
+    let active = true;
+    getEvidenceTargetApi(campaignId)
+      .then((m) => active && setEvidenceMode(m))
+      .catch(() => active && setEvidenceMode('link'));
+    return () => {
+      active = false;
+    };
+  }, [campaignId]);
 
   // Check (debounced) whether the evidence link opens without signing in.
   useEffect(() => {
@@ -159,6 +178,25 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     }
   }
 
+  async function handleCompanyUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !campaign) return;
+    setError('');
+    setEvidenceFileId('');
+    setEvidenceName(file.name);
+    setUploadPct(0);
+    try {
+      const {fileId} = await uploadEvidenceApi(campaign.id, file, date || todayStr, setUploadPct);
+      setEvidenceFileId(fileId);
+    } catch (err) {
+      setEvidenceName('');
+      setError(err instanceof Error ? err.message : 'Upload failed');
+    } finally {
+      setUploadPct(null);
+    }
+  }
+
   async function handleDriveUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -225,7 +263,16 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
       setError('Add a test summary');
       return;
     }
-    if (!isValidGoogleDriveUrl(screenshotUrl)) {
+    if (useCompanyDrive) {
+      if (uploadPct !== null) {
+        setError('Wait for the upload to finish');
+        return;
+      }
+      if (!evidenceFileId) {
+        setError('Upload your evidence');
+        return;
+      }
+    } else if (!isValidGoogleDriveUrl(screenshotUrl)) {
       setError('Add a Google Drive link to your evidence');
       return;
     }
@@ -263,7 +310,9 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         testResult,
         severity,
         device: device.trim(),
-        screenshotUrl: screenshotUrl.trim(),
+        ...(useCompanyDrive
+          ? {evidenceFileId, screenshotUrl: ''}
+          : {screenshotUrl: screenshotUrl.trim()}),
         comments: comments.trim(),
         ...(Object.keys(customValues).length > 0 ? {customValues} : {}),
       });
@@ -391,6 +440,8 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                 setExpectedOutput('');
                 setActualOutput('');
                 setScreenshotUrl('');
+                setEvidenceFileId('');
+                setEvidenceName('');
                 setComments('');
                 setDriveNotice('');
               }}
@@ -877,12 +928,80 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
               </div>
             </div>
 
-            {/* Required Google Drive Evidence Link */}
+            {/* Evidence: company Drive upload (preferred) */}
+            {useCompanyDrive && (
+              <div className="pt-4 border-t border-slate-200 space-y-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Evidence *
+                  </label>
+                  <p className="text-[11px] text-slate-500">
+                    Screenshot, video or PDF. Goes to the team Drive.
+                  </p>
+                </div>
+                <label
+                  className={`min-h-[46px] px-4 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-2 cursor-pointer spring-btn ${
+                    uploadPct !== null
+                      ? 'bg-slate-200 text-slate-600 pointer-events-none'
+                      : evidenceFileId
+                        ? 'bg-white border border-slate-300 text-slate-800 hover:bg-slate-50'
+                        : 'bg-slate-900 hover:bg-slate-800 text-white'
+                  }`}
+                >
+                  <UploadCloud className="w-4 h-4" />
+                  {uploadPct !== null
+                    ? `Uploading… ${uploadPct}%`
+                    : evidenceFileId
+                      ? 'Replace file'
+                      : 'Upload evidence'}
+                  <input
+                    type="file"
+                    accept="image/*,video/*,application/pdf"
+                    disabled={uploadPct !== null}
+                    onChange={(e) => void handleCompanyUpload(e)}
+                    className="sr-only"
+                  />
+                </label>
+                {uploadPct !== null && (
+                  <div className="h-1.5 w-full max-w-sm bg-slate-200 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-sky-500 transition-all"
+                      style={{width: `${uploadPct}%`}}
+                    />
+                  </div>
+                )}
+                {evidenceFileId && uploadPct === null && (
+                  <p className="text-xs font-semibold text-emerald-700 inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4" />
+                    {evidenceName || 'File'} uploaded
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPasteInstead(true)}
+                  className="block text-[11px] font-semibold text-slate-500 hover:text-slate-800 hover:underline cursor-pointer"
+                >
+                  Paste a Drive link instead
+                </button>
+              </div>
+            )}
+
+            {/* Fallback: Google Drive evidence link */}
+            {!useCompanyDrive && (
             <div className="pt-4 border-t border-slate-200 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
                     Evidence link (your own Drive) *
+                    {evidenceMode === 'company' && (
+                      <button
+                        type="button"
+                        onClick={() => setPasteInstead(false)}
+                        className="ml-2 text-[11px] font-semibold text-sky-700 hover:underline cursor-pointer"
+                      >
+                        Upload instead
+                      </button>
+                    )}
                   </label>
                   <p className="text-[11px] text-slate-500">
                     Share the file only: Anyone with the link → Viewer.
@@ -955,6 +1074,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                 </div>
               )}
             </div>
+            )}
 
             {/* Admin-Defined Custom Fields */}
             {(campaign.customFields ?? []).length > 0 && (

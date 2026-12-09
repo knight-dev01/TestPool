@@ -18,11 +18,38 @@ Open `http://localhost:3000` and click **Create Campaign** to start a testing sp
 
 ---
 
-## Google Drive & Google Sheets Sync
+## Company evidence Drive & Google Sheets
 
-Connect your Google account directly from any campaign Overview or Payouts page to:
-- Create or sync a structured **Google Spreadsheet** containing **Payouts**, **Test Logs**, and **Rules** tabs (using `drive.file` and `spreadsheets` scopes).
-- Upload bug screenshot proof directly to **Google Drive** from the Log Test Case form.
+**Evidence (company Drive).** The admin connects the company Google Drive once
+(admin home → *Connect company Drive*). Testers then tap *Upload evidence* on the
+log form; the file goes straight from their phone to that Drive and is filed as
+
+```
+TestPool / <Campaign (start → end)> / Day N · YYYY-MM-DD / TC-007 · Tom · Login fails.png
+```
+
+Testers get no access to the Drive. TestPool only asks for `drive.file`, so it can
+only see what it created. If the Drive isn't connected, testers paste a Drive link
+instead.
+
+One-time setup (Google Cloud console, same project as Firebase):
+
+1. *APIs & Services → Library*: enable **Google Drive API**.
+2. *APIs & Services → OAuth consent screen*: External, add your email as a test user
+   (or publish it; `drive.file` needs no Google review).
+3. *Credentials → Create credentials → OAuth client ID → Web application*. Add
+   authorized redirect URIs:
+   - `https://testpool-xi.vercel.app/api/drive/callback`
+   - `http://localhost:3000/api/drive/callback`
+4. Put the client ID and secret in `GOOGLE_OAUTH_CLIENT_ID` and
+   `GOOGLE_OAUTH_CLIENT_SECRET` (Vercel env vars or `.env`), then redeploy.
+
+The refresh token is stored encrypted with `SESSION_SECRET`; changing that secret
+means reconnecting the Drive.
+
+**Sheets (admins only).** Admins can create/sync a Sheet with **Payouts**,
+**Test Logs** and **Rules** tabs in their own Drive. It contains every tester's
+logs, so don't share it with testers.
 
 ---
 
@@ -75,6 +102,9 @@ In *Vercel → Project → Settings → Environment Variables* set:
 | --- | --- | --- |
 | `SESSION_SECRET` | yes | `openssl rand -hex 32`. API returns 503 without it |
 | `FIREBASE_SERVICE_ACCOUNT` | yes | Service account JSON (see Firebase Setup). API returns 503 without it |
+| `GOOGLE_OAUTH_CLIENT_ID` | for company Drive | OAuth web client (see Company evidence Drive) |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | for company Drive | Its secret |
+| `APP_URL` | optional | Public URL if the host isn't detected correctly |
 | `SUPER_ADMIN_EMAILS` | optional | Comma-separated; these accounts see every company's data |
 
 Then add your Vercel domain under *Firebase → Authentication → Settings → Authorized
