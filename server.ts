@@ -880,6 +880,8 @@ function buildJoinPreview(
     minBugsToQualify: record.minBugsToQualify,
     minLogsPerDay: record.minLogsPerDay,
     minImprovementsToQualify: record.minImprovementsToQualify,
+    allowanceMode: record.allowanceMode,
+    dailyPot: record.dailyPot,
     roundingStep: record.roundingStep,
     pointsConfig: record.pointsConfig,
     sharingMode: record.sharingMode,
@@ -2378,6 +2380,11 @@ export function createApiApp(): Express {
               body.unclaimedPot === 'keep' || body.unclaimedPot === 'share'
                 ? body.unclaimedPot
                 : existing.unclaimedPot,
+            allowanceMode:
+              body.allowanceMode === 'shared' || body.allowanceMode === 'fixed'
+                ? body.allowanceMode
+                : existing.allowanceMode,
+            dailyPot: Math.round(sanitizeNumber(body.dailyPot, existing.dailyPot ?? 0, 0)),
             roundingStep: sanitizeNumber(
               body.roundingStep,
               existing.roundingStep,
@@ -2527,6 +2534,8 @@ export function createApiApp(): Express {
           minLogsPerDay: Math.min(50, Math.round(sanitizeNumber(body.minLogsPerDay, 1, 1))),
           minImprovementsToQualify: Math.min(50, Math.round(sanitizeNumber(body.minImprovementsToQualify, 0, 0))),
           unclaimedPot: body.unclaimedPot === 'keep' ? ('keep' as const) : ('share' as const),
+          allowanceMode: body.allowanceMode === 'shared' ? ('shared' as const) : ('fixed' as const),
+          dailyPot: Math.round(sanitizeNumber(body.dailyPot, 0, 0)),
           roundingStep: sanitizeNumber(body.roundingStep, 500, 1),
           isLocked: false,
           allowEarlyTesting: Boolean(body.allowEarlyTesting),

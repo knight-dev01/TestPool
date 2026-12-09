@@ -129,8 +129,21 @@ export function PayoutPlanner({
 
       {/* What the numbers mean */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <Stat label="Daily allowance" value={fmt(value.dailyRate)} sub="per tester, per day logged" />
-        <Stat label="Allowance, full run" value={fmt(check.allowancePerTester)} sub={`for logging all ${days} days`} />
+        {value.allowanceMode === 'shared' ? (
+          <>
+            <Stat label="Daily pot" value={fmt(value.dailyPot)} sub="split equally by whoever logs that day" />
+            <Stat
+              label="Each day, per tester"
+              value={`${fmt(value.dailyPot / Math.max(1, maxTesters))}–${fmt(value.dailyPot)}`}
+              sub={`${maxTesters} log, or just 1 logs`}
+            />
+          </>
+        ) : (
+          <>
+            <Stat label="Daily allowance" value={fmt(value.dailyRate)} sub="per tester, per day logged" />
+            <Stat label="Allowance, full run" value={fmt(check.allowancePerTester)} sub={`for logging all ${days} days`} />
+          </>
+        )}
         <Stat
           label="Bonus pot"
           value={check.bonusPotMin >= 0 ? `${fmt(check.bonusPotMin)}+` : fmt(0)}
@@ -139,9 +152,9 @@ export function PayoutPlanner({
         <Stat label="Average share" value={fmt(check.equalShare)} sub={`if all ${maxTesters} testers qualify`} />
       </div>
       <p className="text-[11px] text-slate-500">
-        Recommended: {Math.round(ALLOWANCE_SHARE * 100)}% of the pool pays for showing up every day,
-        the rest rewards the best work. Sized for {maxTesters} testers so it never runs over; fewer testers
-        means a bigger bonus pot.
+        Recommended: {Math.round(ALLOWANCE_SHARE * 100)}% of the pool pays for showing up, as a daily pot
+        shared by whoever logs that day, so fewer people logging means a bigger slice each. A day nobody
+        logs goes to the bonus pot. The rest rewards the best work.
       </p>
 
       {/* Rules for the bonus pot */}
@@ -191,9 +204,33 @@ export function PayoutPlanner({
       </button>
       {showAdvanced && (
         <div className="space-y-4">
+          <label className="block">
+            <span className="block text-xs font-semibold text-slate-600 mb-1">Daily allowance</span>
+            <select
+              value={value.allowanceMode}
+              onChange={(e) => {
+                const mode = e.target.value as 'shared' | 'fixed';
+                set(
+                  mode === 'shared' && value.dailyPot <= 0
+                    ? {allowanceMode: mode, dailyPot: Math.floor((value.totalPool * ALLOWANCE_SHARE) / days / 10) * 10}
+                    : {allowanceMode: mode},
+                );
+              }}
+              className={inputClass}
+            >
+              <option value="shared">Daily pot, shared by whoever logs that day</option>
+              <option value="fixed">Fixed amount per tester per day</option>
+            </select>
+          </label>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {field('Daily allowance', 'dailyRate')}
-            {field('Allowance cap', 'maxParticipation', 0, 'Most one tester can get')}
+            {value.allowanceMode === 'shared' ? (
+              field('Daily pot', 'dailyPot', 0, 'Split by that day\'s loggers')
+            ) : (
+              <>
+                {field('Daily allowance', 'dailyRate')}
+                {field('Allowance cap', 'maxParticipation', 0, 'Most one tester can get')}
+              </>
+            )}
             {field('Round payouts to', 'roundingStep', 1)}
             {field('Full-run bonus (pts)', 'streakBonus', 0, `For logging all ${days} days`)}
           </div>
@@ -243,6 +280,8 @@ export function payoutFromCampaign(c: {
   minLogsPerDay?: number;
   minImprovementsToQualify?: number;
   unclaimedPot?: 'share' | 'keep';
+  allowanceMode?: 'fixed' | 'shared';
+  dailyPot?: number;
   pointsConfig: PointsConfig;
 }): PayoutSettings {
   return {
@@ -257,6 +296,8 @@ export function payoutFromCampaign(c: {
     minLogsPerDay: c.minLogsPerDay ?? 1,
     minImprovementsToQualify: c.minImprovementsToQualify ?? 0,
     unclaimedPot: c.unclaimedPot ?? 'share',
+    allowanceMode: c.allowanceMode === 'shared' ? 'shared' : 'fixed',
+    dailyPot: c.dailyPot ?? 0,
     pointsConfig: {...c.pointsConfig},
   };
 }

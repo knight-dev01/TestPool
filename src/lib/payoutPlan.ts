@@ -15,6 +15,9 @@ export interface PayoutSettings {
   minImprovementsToQualify: number;
   /** If nobody meets the rules: share the bonus pot by points, or keep it. */
   unclaimedPot: 'share' | 'keep';
+  /** 'shared': dailyPot split among that day's loggers. 'fixed': dailyRate each. */
+  allowanceMode: 'fixed' | 'shared';
+  dailyPot: number;
   pointsConfig: PointsConfig;
 }
 
@@ -35,19 +38,22 @@ export function recommendPayout(input: {pool: number; maxTesters: number; days: 
   const perDay = (perHead * ALLOWANCE_SHARE) / days;
   const dailyRate = floorTo(perDay, perDay < 500 ? 10 : perDay < 5000 ? 50 : 100);
   const minBugs = Math.max(3, Math.ceil((days * 10) / 7));
+  const dailyPot = floorTo((pool * ALLOWANCE_SHARE) / days, 10);
   return {
     totalPool: pool,
     dailyRate,
     maxParticipation: dailyRate * days,
     streakBonus: 50,
-    // A step the allowance divides into, so allowances aren't rounded off.
-    roundingStep: dailyRate % 50 === 0 ? 50 : 10,
+    // Shared-pot slices are uneven amounts, so round finely.
+    roundingStep: 10,
     minDaysToQualify: days,
     minCasesToQualify: minBugs,
     minBugsToQualify: minBugs,
     minLogsPerDay: 1,
     minImprovementsToQualify: 1,
     unclaimedPot: 'share',
+    allowanceMode: 'shared',
+    dailyPot,
     pointsConfig: {...DEFAULT_POINTS_CONFIG},
   };
 }
@@ -67,27 +73,36 @@ export interface PlanCheck {
 
 /** Works out what custom settings mean, and catches the edge cases. */
 export function checkPayout(
-  s: Pick<PayoutSettings, 'totalPool' | 'dailyRate' | 'maxParticipation' | 'roundingStep' | 'minDaysToQualify' | 'minBugsToQualify' | 'minLogsPerDay'>,
+  s: Pick<PayoutSettings, 'totalPool' | 'dailyRate' | 'maxParticipation' | 'roundingStep' | 'minDaysToQualify' | 'minBugsToQualify' | 'minLogsPerDay'> &
+    Partial<Pick<PayoutSettings, 'allowanceMode' | 'dailyPot'>>,
   maxTesters: number,
   days: number,
   fmt: (n: number) => string,
 ): PlanCheck {
   const testers = Math.max(1, maxTesters);
-  const allowancePerTester = Math.min(s.dailyRate * days, s.maxParticipation || s.dailyRate * days);
-  const allowanceBudget = allowancePerTester * testers;
+  const shared = s.allowanceMode === 'shared';
+  // Shared pot: the whole run's pot, and each tester's slice if everyone logs daily.
+  const allowanceBudget = shared
+    ? (s.dailyPot ?? 0) * days
+    : Math.min(s.dailyRate * days, s.maxParticipation || s.dailyRate * days) * testers;
+  const allowancePerTester = allowanceBudget / testers;
   const bonusPotMin = s.totalPool - allowanceBudget;
   const problems: string[] = [];
   const warnings: string[] = [];
   if (s.totalPool <= 0) problems.push('Set a pool above zero.');
   if (s.dailyRate < 0) problems.push('The daily allowance can\'t be negative.');
-  if (bonusPotMin < 0) {
+  if (shared && bonusPotMin < 0) {
+    problems.push(
+      `A ${fmt(s.dailyPot ?? 0)} daily pot for ${days} days is ${fmt(allowanceBudget)}, more than the ${fmt(s.totalPool)} pool. Lower it to ${fmt(floorTo(s.totalPool / days, 10))} or less.`,
+    );
+  } else if (bonusPotMin < 0) {
     problems.push(
       `If all ${testers} testers log every day, the allowance costs ${fmt(allowanceBudget)}, more than the ${fmt(s.totalPool)} pool. Lower the daily allowance to ${fmt(floorTo(s.totalPool / testers / days, 10))} or less.`,
     );
   } else if (s.totalPool > 0 && bonusPotMin < s.totalPool * 0.2) {
     warnings.push('Less than 20% of the pool is left for the bonus pot, so doing more barely pays more.');
   }
-  if (s.maxParticipation > 0 && s.maxParticipation < s.dailyRate * days) {
+  if (!shared && s.maxParticipation > 0 && s.maxParticipation < s.dailyRate * days) {
     warnings.push(`The allowance cap (${fmt(s.maxParticipation)}) stops it before the last day.`);
   }
   if (s.minDaysToQualify > days) {

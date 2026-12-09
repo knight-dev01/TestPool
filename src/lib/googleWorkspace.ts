@@ -355,7 +355,12 @@ function buildSheetValues(campaign: Campaign, summary: CampaignSummary) {
     ['Invite Code', campaign.inviteCode],
     ['Dates', `${campaign.startDate} to ${campaign.endDate}`],
     ['Team Pool (Offline)', formatCurrency(campaign.totalPool, campaign.currency)],
-    ['Daily Allowance', formatCurrency(campaign.dailyRate, campaign.currency)],
+    [
+      'Daily Allowance',
+      campaign.allowanceMode === 'shared' && (campaign.dailyPot ?? 0) > 0
+        ? `${formatCurrency(campaign.dailyPot ?? 0, campaign.currency)} daily pot, shared by that day's loggers`
+        : formatCurrency(campaign.dailyRate, campaign.currency),
+    ],
     [
       'Max Participation',
       formatCurrency(campaign.maxParticipation, campaign.currency),

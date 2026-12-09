@@ -898,6 +898,15 @@ function calculateCampaignSummary(campaign, now = /* @__PURE__ */ new Date()) {
   }
   const sharingMode = campaign.sharingMode || "auto";
   const overrides = campaign.manualOverrides || {};
+  const sharedAllowance = usesSharedAllowance(campaign);
+  const testerIds = new Set(campaign.testers.map((t) => t.id));
+  const loggersByDate = /* @__PURE__ */ new Map();
+  for (const log of campaign.logs) {
+    if (!testerIds.has(log.testerId)) continue;
+    const set = loggersByDate.get(log.date) ?? /* @__PURE__ */ new Set();
+    set.add(log.testerId);
+    loggersByDate.set(log.date, set);
+  }
   const prelim = campaign.testers.map((tester) => {
     const override = overrides[tester.id];
     const testerLogs = (logsByTester.get(tester.id) ?? []).map((log) => ({
@@ -916,7 +925,10 @@ function calculateCampaignSummary(campaign, now = /* @__PURE__ */ new Date()) {
     const streakBonusApplied = daysLogged >= totalDays ? campaign.streakBonus : 0;
     const autoTotalXp = baseXp + streakBonusApplied;
     const totalXp = typeof override?.manualXp === "number" && Number.isFinite(override.manualXp) && override.manualXp >= 0 ? Math.round(override.manualXp) : autoTotalXp;
-    const autoParticipation = daysLogged >= totalDays ? campaign.maxParticipation : daysLogged * campaign.dailyRate;
+    const autoParticipation = sharedAllowance ? uniqueDates.reduce(
+      (sum, d) => sum + (campaign.dailyPot ?? 0) / Math.max(1, loggersByDate.get(d)?.size ?? 1),
+      0
+    ) : daysLogged >= totalDays ? campaign.maxParticipation : daysLogged * campaign.dailyRate;
     const participationMoney = sharingMode === "manual_percent" ? 0 : sharingMode === "manual_amount" && typeof override?.participationAmount === "number" && Number.isFinite(override.participationAmount) ? Math.max(0, override.participationAmount) : autoParticipation;
     const streakState = calculateStreakState(
       uniqueDates,
@@ -1094,6 +1106,9 @@ function calculateCampaignSummary(campaign, now = /* @__PURE__ */ new Date()) {
     standings,
     effectiveLocked
   };
+}
+function usesSharedAllowance(c) {
+  return c.allowanceMode === "shared" && (c.dailyPot ?? 0) > 0;
 }
 function getLogFieldRules(c) {
   const rules = [{ key: "description", label: "Test summary", min: 10 }];
@@ -1758,6 +1773,8 @@ function buildJoinPreview(record, viewer) {
     minBugsToQualify: record.minBugsToQualify,
     minLogsPerDay: record.minLogsPerDay,
     minImprovementsToQualify: record.minImprovementsToQualify,
+    allowanceMode: record.allowanceMode,
+    dailyPot: record.dailyPot,
     roundingStep: record.roundingStep,
     pointsConfig: record.pointsConfig,
     sharingMode: record.sharingMode,
@@ -2885,6 +2902,8 @@ function createApiApp() {
             minLogsPerDay: Math.min(50, Math.round(sanitizeNumber(body.minLogsPerDay, existing.minLogsPerDay ?? 1, 1))),
             minImprovementsToQualify: Math.min(50, Math.round(sanitizeNumber(body.minImprovementsToQualify, existing.minImprovementsToQualify ?? 0, 0))),
             unclaimedPot: body.unclaimedPot === "keep" || body.unclaimedPot === "share" ? body.unclaimedPot : existing.unclaimedPot,
+            allowanceMode: body.allowanceMode === "shared" || body.allowanceMode === "fixed" ? body.allowanceMode : existing.allowanceMode,
+            dailyPot: Math.round(sanitizeNumber(body.dailyPot, existing.dailyPot ?? 0, 0)),
             roundingStep: sanitizeNumber(
               body.roundingStep,
               existing.roundingStep,
@@ -2967,6 +2986,8 @@ function createApiApp() {
           minLogsPerDay: Math.min(50, Math.round(sanitizeNumber(body.minLogsPerDay, 1, 1))),
           minImprovementsToQualify: Math.min(50, Math.round(sanitizeNumber(body.minImprovementsToQualify, 0, 0))),
           unclaimedPot: body.unclaimedPot === "keep" ? "keep" : "share",
+          allowanceMode: body.allowanceMode === "shared" ? "shared" : "fixed",
+          dailyPot: Math.round(sanitizeNumber(body.dailyPot, 0, 0)),
           roundingStep: sanitizeNumber(body.roundingStep, 500, 1),
           isLocked: false,
           allowEarlyTesting: Boolean(body.allowEarlyTesting),

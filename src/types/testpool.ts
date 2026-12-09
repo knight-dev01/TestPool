@@ -226,6 +226,13 @@ export interface Campaign {
   minImprovementsToQualify?: number;
   /** If nobody meets the rules: share the bonus pot by points (default) or keep it. */
   unclaimedPot?: 'share' | 'keep';
+  /**
+   * 'shared': each day's dailyPot is split equally among whoever logged that
+   * day (a day nobody logs goes to the bonus pot). 'fixed' (default for older
+   * campaigns): dailyRate per tester per day logged, up to maxParticipation.
+   */
+  allowanceMode?: 'fixed' | 'shared';
+  dailyPot?: number;
   /** Require full details on every log (default on). */
   strictLogs?: boolean;
   /** Keyed by tester id. Testers only receive their own. */
@@ -306,6 +313,8 @@ export interface CampaignJoinPreview {
   minBugsToQualify?: number;
   minLogsPerDay?: number;
   minImprovementsToQualify?: number;
+  allowanceMode?: 'fixed' | 'shared';
+  dailyPot?: number;
   roundingStep: number;
   pointsConfig: PointsConfig;
   sharingMode?: SharingMode;

@@ -357,6 +357,17 @@ export function calculateCampaignSummary(
   const sharingMode = campaign.sharingMode || 'auto';
   const overrides = campaign.manualOverrides || {};
 
+  // Shared daily pot: who logged on each day.
+  const sharedAllowance = usesSharedAllowance(campaign);
+  const testerIds = new Set(campaign.testers.map((t) => t.id));
+  const loggersByDate = new Map<string, Set<string>>();
+  for (const log of campaign.logs) {
+    if (!testerIds.has(log.testerId)) continue;
+    const set = loggersByDate.get(log.date) ?? new Set<string>();
+    set.add(log.testerId);
+    loggersByDate.set(log.date, set);
+  }
+
   // Step 1: Compute base XP, Days Logged, Participation Money
   const prelim = campaign.testers.map((tester: Tester) => {
     const override = overrides[tester.id];
@@ -385,8 +396,12 @@ export function calculateCampaignSummary(
         ? Math.round(override.manualXp)
         : autoTotalXp;
 
-    const autoParticipation =
-      daysLogged >= totalDays
+    const autoParticipation = sharedAllowance
+      ? uniqueDates.reduce(
+          (sum, d) => sum + (campaign.dailyPot ?? 0) / Math.max(1, loggersByDate.get(d)?.size ?? 1),
+          0,
+        )
+      : daysLogged >= totalDays
         ? campaign.maxParticipation
         : daysLogged * campaign.dailyRate;
 
@@ -620,6 +635,17 @@ export function formatCurrency(
   return `${currency}${rounded.toLocaleString('en-US')}`;
 }
 
+export function usesSharedAllowance(c: {allowanceMode?: string; dailyPot?: number}): boolean {
+  return c.allowanceMode === 'shared' && (c.dailyPot ?? 0) > 0;
+}
+
+/** "a share of the ₦3,420 daily pot" or "₦310", for short UI copy. */
+export function dailyAllowanceText(c: Campaign): string {
+  return usesSharedAllowance(c)
+    ? `a share of the ${formatCurrency(c.dailyPot ?? 0, c.currency)} daily pot`
+    : formatCurrency(c.dailyRate, c.currency);
+}
+
 export function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
@@ -658,7 +684,7 @@ export function getPooMascotMessage(
       };
     }
     return {
-      text: `Log 1 test with Google Drive proof today to record +${formatCurrency(campaign.dailyRate, campaign.currency)} participation.`,
+      text: `Log 1 test with Google Drive proof today to earn ${dailyAllowanceText(campaign)}.`,
       tone: 'alert',
     };
   }

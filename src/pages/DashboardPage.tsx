@@ -43,6 +43,7 @@ import {
   calculateCampaignSummary,
   formatCurrency,
   getInitials,
+  dailyAllowanceText,
   isAwaitingStart,
 } from '../lib/calculate.ts';
 import {getQuickLinkPath, getQuickLinkUrl} from '../lib/quickLink.ts';
@@ -777,8 +778,8 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                   label="Daily Target"
                   sublabel={
                     myStanding?.loggedToday
-                      ? `Today logged (+${formatCurrency(campaign.dailyRate, campaign.currency)} allowance).`
-                      : `Log 1 test today for +${formatCurrency(campaign.dailyRate, campaign.currency)} allowance.`
+                      ? `Today logged: you get ${dailyAllowanceText(campaign)}.`
+                      : `Log 1 test today for ${dailyAllowanceText(campaign)}.`
                   }
                   color={myStanding?.loggedToday ? '#0F172A' : '#D97706'}
                 />

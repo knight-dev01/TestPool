@@ -40,7 +40,10 @@ export function RulesCarousel({
   const minUsers = c?.minUsers ?? MIN_CAMPAIGN_USERS;
   const daily = c?.dailyRate ?? 0;
   const cap = Math.min(c?.maxParticipation || daily * days, daily * days);
-  const bonusMin = Math.max(0, pool - cap * maxUsers);
+  const shared = Boolean(c && c.allowanceMode === 'shared' && (c.dailyPot ?? 0) > 0);
+  const dailyPot = c?.dailyPot ?? 0;
+  const allowanceTotal = shared ? dailyPot * days : cap * maxUsers;
+  const bonusMin = Math.max(0, pool - allowanceTotal);
   const p = c?.pointsConfig ?? DEFAULT_POINTS_CONFIG;
   const perDay = Math.max(1, c?.minLogsPerDay ?? 1);
   const bugs = c?.minBugsToQualify ?? 0;
@@ -53,16 +56,18 @@ export function RulesCarousel({
       art: (cls) => <TeamPoolArt className={cls} />,
       tint: 'from-emerald-50 to-teal-50 border-emerald-200',
       kicker: 'The pool',
-      title: `${fmt(pool)} for the team`,
+      title: c ? `${fmt(pool)} for the team` : 'One prize pool for the team',
       body: (
         <>
           <p>
             Part of it pays you for showing up each day. The rest is a bonus pot for the best work.
           </p>
-          <div className="grid grid-cols-2 gap-2 mt-3">
-            <Tile label="Daily allowances" value={`up to ${fmt(cap * maxUsers)}`} />
-            <Tile label="Bonus pot" value={`${fmt(bonusMin)}+`} />
-          </div>
+          {c && (
+            <div className="grid grid-cols-2 gap-2 mt-3">
+              <Tile label="Daily allowances" value={`up to ${fmt(allowanceTotal)}`} />
+              <Tile label="Bonus pot" value={`${fmt(bonusMin)}+`} />
+            </div>
+          )}
           <p className="text-[11px] text-slate-500 mt-3">
             No money moves inside TestPool. Your admin pays you directly.
           </p>
@@ -74,13 +79,28 @@ export function RulesCarousel({
       art: (cls) => <WaitingArt className={cls} />,
       tint: 'from-sky-50 to-cyan-50 border-sky-200',
       kicker: 'Show up',
-      title: `${fmt(daily)} for every day you log`,
+      title: !c ? 'Get paid for every day you log' : shared ? `A ${fmt(dailyPot)} pot every day` : `${fmt(daily)} for every day you log`,
       body: (
         <>
-          <p>
-            Log at least one test with evidence before midnight. Do all {days} days for{' '}
-            <strong>{fmt(cap)}</strong> plus a <strong>+{c?.streakBonus ?? 0} pts</strong> full-run bonus.
-          </p>
+          {!c ? (
+            <p>
+              Log at least one test with evidence before midnight to earn that day&apos;s allowance. Your admin
+              sets the amounts; you&apos;ll see them in your campaign&apos;s rules.
+            </p>
+          ) : shared ? (
+            <p>
+              Log at least one test with evidence before midnight and you share that day&apos;s pot equally
+              with everyone else who logged. Fewer people logging means a bigger slice:{' '}
+              <strong>{fmt(dailyPot / Math.max(1, maxUsers))}</strong> if all {maxUsers} log,{' '}
+              <strong>{fmt(dailyPot)}</strong> if only you do. Log all {days} days for a{' '}
+              <strong>+{c?.streakBonus ?? 0} pts</strong> full-run bonus.
+            </p>
+          ) : (
+            <p>
+              Log at least one test with evidence before midnight. Do all {days} days for{' '}
+              <strong>{fmt(cap)}</strong> plus a <strong>+{c?.streakBonus ?? 0} pts</strong> full-run bonus.
+            </p>
+          )}
           {c && (
             <p className="text-[11px] text-slate-500 mt-3">
               Logging is open {c.startDate} to {c.endDate}. No future dates.
