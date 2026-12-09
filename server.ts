@@ -276,6 +276,78 @@ async function ensureDayFolder(
   return client.ensureFolder(day.key, day.name, testerId);
 }
 
+export interface CampaignCleanup {
+  /** The campaign's evidence folder in the company Drive. */
+  driveFolder: 'trashed' | 'none' | 'failed' | 'no_drive';
+  /** Evidence files trashed one by one (ones not inside the folder). */
+  looseFiles: number;
+  looseFailed: number;
+  /** The campaign's Google Sheet. 'left' = the server can't reach it. */
+  sheet: 'trashed' | 'none' | 'left';
+  folderUrl?: string;
+}
+
+/**
+ * Before deleting a campaign: move its Drive evidence folder, any stray
+ * evidence files and its Google Sheet to the Drive trash (Google empties
+ * the trash after 30 days). Never throws; reports what it could not do.
+ */
+async function cleanUpCampaignGoogleFiles(record: ServerCampaignRecord): Promise<CampaignCleanup> {
+  const out: CampaignCleanup = {
+    driveFolder: 'no_drive',
+    looseFiles: 0,
+    looseFailed: 0,
+    sheet: record.googleSheetId ? 'left' : 'none',
+  };
+  let drive: Awaited<ReturnType<typeof companyDriveFor>> = null;
+  try {
+    drive = await companyDriveFor(campaignCompanyId(record));
+  } catch {
+    drive = null;
+  }
+  if (!drive) return out;
+  const client = drive.client;
+  try {
+    const folderId = await client.findFolderByKey(evidenceFolders.campaign(record).key);
+    if (folderId) {
+      out.folderUrl = driveFolderUrl(folderId);
+      await client.trashFile(folderId);
+      out.driveFolder = 'trashed';
+    } else {
+      out.driveFolder = 'none';
+    }
+  } catch (err) {
+    console.error('Campaign delete: could not trash Drive folder', err);
+    out.driveFolder = 'failed';
+  }
+  // Evidence that never got filed into the folder (e.g. filing failed).
+  const ids = [...new Set(record.logs.map((l) => l.evidenceFileId).filter((x): x is string => Boolean(x)))];
+  for (let i = 0; i < ids.length; i += 5) {
+    await Promise.all(
+      ids.slice(i, i + 5).map(async (fileId) => {
+        try {
+          const file = await client.getFile(fileId);
+          if (file.trashed) return;
+          await client.trashFile(fileId);
+          out.looseFiles += 1;
+        } catch (err) {
+          if ((err as {status?: number}).status !== 404) out.looseFailed += 1;
+        }
+      }),
+    );
+  }
+  if (record.googleSheetId) {
+    try {
+      await client.trashFile(record.googleSheetId);
+      out.sheet = 'trashed';
+    } catch {
+      out.sheet = 'left';
+    }
+  }
+  clearFolderCache();
+  return out;
+}
+
 /** Rename "TC-007 · Tom · Login fails.png" and move it into its day folder. */
 async function fileEvidence(
   client: DriveClient,
@@ -2610,8 +2682,9 @@ export function createApiApp(): Express {
             .json({error: 'Only the campaign owner admin can delete it'});
           return;
         }
+        const cleanup = await cleanUpCampaignGoogleFiles(existing);
         await deleteCampaignRecord(id);
-        res.json({deleted: true, id});
+        res.json({deleted: true, id, cleanup});
       } catch (err) {
         console.error('DELETE /api/campaign/:id error:', err);
         res.status(500).json({error: 'Failed to delete campaign'});

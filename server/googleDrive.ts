@@ -340,6 +340,14 @@ export class DriveClient {
     );
   }
 
+  /** Move a file or folder (and everything in it) to the Drive trash. */
+  async trashFile(fileId: string): Promise<void> {
+    await this.call(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=id`, {
+      method: 'PATCH',
+      body: JSON.stringify({trashed: true}),
+    });
+  }
+
   /** Remove a person's access (by email) from a folder TestPool created. */
   async unshareWith(fileId: string, email: string): Promise<void> {
     const data = await this.call<{permissions?: {id: string; emailAddress?: string; role?: string}[]}>(

@@ -500,3 +500,21 @@ export async function writeCampaignToSpreadsheet(
     throw new Error(`Failed to sync rows to Google Sheet (${updateRes.status})`);
   }
 }
+
+/** Move a TestPool-made spreadsheet to the Drive trash with the admin's Google sign-in. */
+export async function trashSpreadsheet(spreadsheetId: string): Promise<boolean> {
+  if (!cachedAccessToken || !spreadsheetId) return false;
+  try {
+    const res = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(spreadsheetId)}?fields=id`,
+      {
+        method: 'PATCH',
+        headers: {Authorization: `Bearer ${cachedAccessToken}`, 'Content-Type': 'application/json'},
+        body: JSON.stringify({trashed: true}),
+      },
+    );
+    return res.ok || res.status === 404;
+  } catch {
+    return false;
+  }
+}

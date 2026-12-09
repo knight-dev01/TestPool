@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.8.0';
+export const PLATFORM_VERSION = 'v1.9.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.9.0',
+    title: 'Clean Campaign Delete',
+    highlights: [
+      'Deleting a campaign now also clears it from Google: its evidence folder and files in the company Drive and its Google Sheet go to the Drive trash (Google deletes them for good after 30 days).',
+      'If anything in Google cannot be removed, the delete window says what is left, with a link to it.',
+    ],
+  },
   {
     version: 'v1.8.0',
     title: 'Dark Mode',

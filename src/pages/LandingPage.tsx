@@ -134,6 +134,7 @@ export function LandingPage({onNavigate}: LandingPageProps) {
   }
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Campaign | null>(null);
+  const [deleteLeftovers, setDeleteLeftovers] = useState<string[]>([]);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
@@ -271,9 +272,10 @@ export function LandingPage({onNavigate}: LandingPageProps) {
     setDeleting(true);
     setDeleteError('');
     try {
-      await deleteCampaignApi(deleteTarget.id);
+      const notes = await deleteCampaignApi(deleteTarget);
       setCampaigns((prev) => prev.filter((c) => c.id !== deleteTarget.id));
-      setDeleteTarget(null);
+      if (notes.length > 0) setDeleteLeftovers(notes);
+      else setDeleteTarget(null);
     } catch (err) {
       setDeleteError(
         err instanceof Error ? err.message : 'Failed to delete campaign',
@@ -899,7 +901,11 @@ export function LandingPage({onNavigate}: LandingPageProps) {
           campaignName={deleteTarget.name}
           deleting={deleting}
           error={deleteError}
-          onCancel={() => setDeleteTarget(null)}
+          leftovers={deleteLeftovers}
+          onCancel={() => {
+            setDeleteTarget(null);
+            setDeleteLeftovers([]);
+          }}
           onConfirm={() => void handleConfirmDelete()}
         />
       )}

@@ -1,5 +1,6 @@
 import {getAuthToken} from './auth.ts';
 import {removeCampaignFromStorage, saveCachedCampaign} from './storage.ts';
+import {trashSpreadsheet} from './googleWorkspace.ts';
 import type {
   AuthUser,
   Campaign,
@@ -191,15 +192,50 @@ export async function submitLogApi(
   return data;
 }
 
-export async function deleteCampaignApi(id: string): Promise<void> {
-  const res = await fetch(`/api/campaign/${encodeURIComponent(id)}`, {
+/**
+ * Deletes the campaign everywhere: TestPool, its Drive evidence folder and
+ * its Google Sheet (both moved to the Drive trash). Returns notes about
+ * anything that could not be removed, for the admin to clear by hand.
+ */
+export async function deleteCampaignApi(
+  campaign: {id: string; googleSheetId?: string; googleSheetUrl?: string},
+): Promise<string[]> {
+  const res = await fetch(`/api/campaign/${encodeURIComponent(campaign.id)}`, {
     method: 'DELETE',
     headers: await authHeaders(),
   });
   if (!res.ok) {
     throw new Error(await parseError(res, 'Failed to delete campaign'));
   }
-  removeCampaignFromStorage(id);
+  removeCampaignFromStorage(campaign.id);
+  const data = (await res.json().catch(() => ({}))) as {
+    cleanup?: {
+      driveFolder: string;
+      looseFailed: number;
+      sheet: string;
+      folderUrl?: string;
+    };
+  };
+  const c = data.cleanup;
+  const notes: string[] = [];
+  if (!c) return notes;
+  if (c.driveFolder === 'failed') {
+    notes.push(
+      `The evidence folder in your company Drive couldn't be removed. Delete it in Drive${c.folderUrl ? `: ${c.folderUrl}` : '.'}`,
+    );
+  }
+  if (c.looseFailed > 0) {
+    notes.push(`${c.looseFailed} evidence file${c.looseFailed === 1 ? '' : 's'} in Drive couldn't be removed.`);
+  }
+  if (c.sheet === 'left' && campaign.googleSheetId) {
+    const ok = await trashSpreadsheet(campaign.googleSheetId);
+    if (!ok) {
+      notes.push(
+        `The Google Sheet couldn't be removed (sign in with Google and try again, or delete it yourself)${campaign.googleSheetUrl ? `: ${campaign.googleSheetUrl}` : '.'}`,
+      );
+    }
+  }
+  return notes;
 }
 
 export type DriveVisibility = 'public' | 'private' | 'not_found' | 'unknown';

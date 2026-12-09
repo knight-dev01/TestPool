@@ -616,6 +616,13 @@ var DriveClient = class {
       { method: "POST", body: JSON.stringify({ role: "writer", type: "user", emailAddress: email }) }
     );
   }
+  /** Move a file or folder (and everything in it) to the Drive trash. */
+  async trashFile(fileId) {
+    await this.call(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=id`, {
+      method: "PATCH",
+      body: JSON.stringify({ trashed: true })
+    });
+  }
   /** Remove a person's access (by email) from a folder TestPool created. */
   async unshareWith(fileId, email) {
     const data = await this.call(
@@ -1352,6 +1359,60 @@ async function ensureDayFolder(client, record, tester, date) {
   const testerId = await client.ensureFolder(who.key, who.name, campId);
   const day = evidenceFolders.day(record.id, tester.uid, dayNumber, date);
   return client.ensureFolder(day.key, day.name, testerId);
+}
+async function cleanUpCampaignGoogleFiles(record) {
+  const out = {
+    driveFolder: "no_drive",
+    looseFiles: 0,
+    looseFailed: 0,
+    sheet: record.googleSheetId ? "left" : "none"
+  };
+  let drive = null;
+  try {
+    drive = await companyDriveFor(campaignCompanyId(record));
+  } catch {
+    drive = null;
+  }
+  if (!drive) return out;
+  const client = drive.client;
+  try {
+    const folderId = await client.findFolderByKey(evidenceFolders.campaign(record).key);
+    if (folderId) {
+      out.folderUrl = driveFolderUrl(folderId);
+      await client.trashFile(folderId);
+      out.driveFolder = "trashed";
+    } else {
+      out.driveFolder = "none";
+    }
+  } catch (err) {
+    console.error("Campaign delete: could not trash Drive folder", err);
+    out.driveFolder = "failed";
+  }
+  const ids = [...new Set(record.logs.map((l) => l.evidenceFileId).filter((x) => Boolean(x)))];
+  for (let i = 0; i < ids.length; i += 5) {
+    await Promise.all(
+      ids.slice(i, i + 5).map(async (fileId) => {
+        try {
+          const file = await client.getFile(fileId);
+          if (file.trashed) return;
+          await client.trashFile(fileId);
+          out.looseFiles += 1;
+        } catch (err) {
+          if (err.status !== 404) out.looseFailed += 1;
+        }
+      })
+    );
+  }
+  if (record.googleSheetId) {
+    try {
+      await client.trashFile(record.googleSheetId);
+      out.sheet = "trashed";
+    } catch {
+      out.sheet = "left";
+    }
+  }
+  clearFolderCache();
+  return out;
 }
 async function fileEvidence(client, record, log) {
   if (!log.evidenceFileId) return;
@@ -3058,8 +3119,9 @@ function createApiApp() {
           res.status(403).json({ error: "Only the campaign owner admin can delete it" });
           return;
         }
+        const cleanup = await cleanUpCampaignGoogleFiles(existing);
         await deleteCampaignRecord(id);
-        res.json({ deleted: true, id });
+        res.json({ deleted: true, id, cleanup });
       } catch (err) {
         console.error("DELETE /api/campaign/:id error:", err);
         res.status(500).json({ error: "Failed to delete campaign" });

@@ -73,6 +73,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
   );
   const [cloning, setCloning] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteLeftovers, setDeleteLeftovers] = useState<string[]>([]);
   const [deletingCampaign, setDeletingCampaign] = useState(false);
 
   // Manual vs Auto Calculations & Sharing state
@@ -375,9 +376,13 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     setDeletingCampaign(true);
     setError('');
     try {
-      await deleteCampaignApi(campaign.id);
-      setShowDeleteModal(false);
-      onNavigate('/');
+      const notes = await deleteCampaignApi(campaign);
+      if (notes.length > 0) {
+        setDeleteLeftovers(notes);
+      } else {
+        setShowDeleteModal(false);
+        onNavigate('/');
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete campaign');
     } finally {
@@ -1466,7 +1471,11 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
           campaignName={campaign.name}
           deleting={deletingCampaign}
           error={error}
-          onCancel={() => setShowDeleteModal(false)}
+          leftovers={deleteLeftovers}
+          onCancel={() => {
+            setShowDeleteModal(false);
+            if (deleteLeftovers.length > 0) onNavigate('/');
+          }}
           onConfirm={() => void handleDeleteCampaign()}
         />
       )}
