@@ -204,6 +204,35 @@ function campaignCompanyId(r: {companyId?: string; ownerId?: string}): string {
   return r.companyId || r.ownerId || '';
 }
 
+/**
+ * Non-admin accounts that belong to this admin's company: created by them,
+ * tagged with the company, or (older accounts that never got the tag) a
+ * tester in one of the company's campaigns. Untagged members get tagged.
+ */
+async function companyMemberAccounts(admin: AuthUser): Promise<ServerUserRecord[]> {
+  const companyId = companyIdOfUser(admin);
+  const inCompanyCampaign = new Set<string>();
+  for (const record of await listCampaignRecords()) {
+    if (campaignCompanyId(record) !== companyId) continue;
+    for (const t of record.testers) if (t.userId) inCompanyCampaign.add(t.userId);
+  }
+  const members: ServerUserRecord[] = [];
+  for (const u of await listUsers()) {
+    if (u.accountRole === 'admin') continue;
+    const tagged = u.companyOwnerId === companyId || u.createdByAdminId === admin.uid;
+    const untaggedTester = !u.companyOwnerId && inCompanyCampaign.has(u.uid);
+    if (!tagged && !untaggedTester) continue;
+    if (untaggedTester) {
+      u.companyOwnerId = companyId;
+      u.companyName = u.companyName || admin.companyName;
+      u.updatedAt = new Date().toISOString();
+      await saveUserRecord(u);
+    }
+    members.push(u);
+  }
+  return members;
+}
+
 function canManageCampaign(
   r: {companyId?: string; ownerId?: string},
   u: {uid: string; accountRole: AccountRole; companyOwnerId?: string} | null | undefined,
@@ -1648,15 +1677,8 @@ export function createApiApp(): Express {
             .json({error: 'Only Admin accounts can view staff accounts'});
           return;
         }
-        const allUsers = await listUsers();
-        const staff = allUsers
-          // Staff the company created and testers who joined by invite.
-          .filter(
-            (u) =>
-              u.accountRole !== 'admin' &&
-              (u.createdByAdminId === authUser.uid ||
-                u.companyOwnerId === companyIdOfUser(authUser)),
-          )
+        // Staff the company created and testers who joined by invite.
+        const staff = (await companyMemberAccounts(authUser))
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
           .map(sanitizeUser);
         res.json({staff});
@@ -1855,12 +1877,9 @@ export function createApiApp(): Express {
           return;
         }
         const companyId = companyIdOfUser(authUser);
-        const target = await getUserByUid(String(req.params.uid || ''));
-        if (
-          !target ||
-          target.accountRole === 'admin' ||
-          (target.companyOwnerId !== companyId && target.createdByAdminId !== authUser.uid)
-        ) {
+        const targetUid = String(req.params.uid || '');
+        const target = (await companyMemberAccounts(authUser)).find((u) => u.uid === targetUid);
+        if (!target) {
           res.status(404).json({error: 'Account not found'});
           return;
         }

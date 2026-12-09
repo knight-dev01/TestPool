@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.12.0';
+export const PLATFORM_VERSION = 'v1.12.1';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,13 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.12.1',
+    title: 'Remove Any Tester',
+    highlights: [
+      'Admins can now see and delete every tester who joined their campaigns, including people who joined by link before accounts were tied to a company.',
+    ],
+  },
   {
     version: 'v1.12.0',
     title: 'Studio by Default, Admin Controls Tidied',

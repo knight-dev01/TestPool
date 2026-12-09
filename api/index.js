@@ -1357,6 +1357,29 @@ function companyIdOfUser(u) {
 function campaignCompanyId(r) {
   return r.companyId || r.ownerId || "";
 }
+async function companyMemberAccounts(admin) {
+  const companyId = companyIdOfUser(admin);
+  const inCompanyCampaign = /* @__PURE__ */ new Set();
+  for (const record of await listCampaignRecords()) {
+    if (campaignCompanyId(record) !== companyId) continue;
+    for (const t of record.testers) if (t.userId) inCompanyCampaign.add(t.userId);
+  }
+  const members = [];
+  for (const u of await listUsers()) {
+    if (u.accountRole === "admin") continue;
+    const tagged = u.companyOwnerId === companyId || u.createdByAdminId === admin.uid;
+    const untaggedTester = !u.companyOwnerId && inCompanyCampaign.has(u.uid);
+    if (!tagged && !untaggedTester) continue;
+    if (untaggedTester) {
+      u.companyOwnerId = companyId;
+      u.companyName = u.companyName || admin.companyName;
+      u.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      await saveUserRecord(u);
+    }
+    members.push(u);
+  }
+  return members;
+}
 function canManageCampaign(r, u) {
   if (!u) return false;
   if (r.ownerId && r.ownerId === u.uid) return true;
@@ -2405,10 +2428,7 @@ function createApiApp() {
           res.status(403).json({ error: "Only Admin accounts can view staff accounts" });
           return;
         }
-        const allUsers = await listUsers();
-        const staff = allUsers.filter(
-          (u) => u.accountRole !== "admin" && (u.createdByAdminId === authUser.uid || u.companyOwnerId === companyIdOfUser(authUser))
-        ).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(sanitizeUser);
+        const staff = (await companyMemberAccounts(authUser)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(sanitizeUser);
         res.json({ staff });
       } catch (err) {
         console.error("GET /api/admin/staff error:", err);
@@ -2579,8 +2599,9 @@ function createApiApp() {
           return;
         }
         const companyId = companyIdOfUser(authUser);
-        const target = await getUserByUid(String(req.params.uid || ""));
-        if (!target || target.accountRole === "admin" || target.companyOwnerId !== companyId && target.createdByAdminId !== authUser.uid) {
+        const targetUid = String(req.params.uid || "");
+        const target = (await companyMemberAccounts(authUser)).find((u) => u.uid === targetUid);
+        if (!target) {
           res.status(404).json({ error: "Account not found" });
           return;
         }
