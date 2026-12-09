@@ -14,7 +14,13 @@ import {useEffect, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
 import {BrandLogo} from '../components/BrandLogo.tsx';
 import {RulesOverlayModal} from '../components/RulesOverlayModal.tsx';
-import {fetchCampaign, saveCampaignApi, submitLogApi} from '../lib/api.ts';
+import {
+  checkDriveLinkApi,
+  type DriveVisibility,
+  fetchCampaign,
+  saveCampaignApi,
+  submitLogApi,
+} from '../lib/api.ts';
 import {useAuth} from '../lib/auth.ts';
 import {
   calculateLogXp,
@@ -29,6 +35,7 @@ import {getCachedCampaign} from '../lib/storage.ts';
 import {isValidGoogleDriveUrl} from '../lib/versioning.ts';
 import type {
   Campaign,
+  TestLog,
   TestPriority,
   TestResult,
   TestSeverity,
@@ -78,6 +85,30 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
 
   const [device, setDevice] = useState('');
   const [screenshotUrl, setScreenshotUrl] = useState('');
+  const [driveVisibility, setDriveVisibility] = useState<
+    DriveVisibility | 'checking' | null
+  >(null);
+  const [submitted, setSubmitted] = useState<TestLog | null>(null);
+
+  // Check (debounced) whether the evidence link opens without signing in.
+  useEffect(() => {
+    const url = screenshotUrl.trim();
+    if (!isValidGoogleDriveUrl(url)) {
+      setDriveVisibility(null);
+      return;
+    }
+    setDriveVisibility('checking');
+    let active = true;
+    const t = window.setTimeout(() => {
+      checkDriveLinkApi(url)
+        .then((v) => active && setDriveVisibility(v))
+        .catch(() => active && setDriveVisibility('unknown'));
+    }, 600);
+    return () => {
+      active = false;
+      window.clearTimeout(t);
+    };
+  }, [screenshotUrl]);
   const [driveNotice, setDriveNotice] = useState('');
   const [comments, setComments] = useState('');
   const [customValues, setCustomValues] = useState<Record<string, string>>({});
@@ -137,18 +168,14 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     try {
       const uploaded = await uploadScreenshotToDrive(
         file,
-        campaign?.googleDriveFolderId,
+        `TestPool - ${campaign?.name ?? 'evidence'} - ${testerName || 'me'}`,
       );
       setScreenshotUrl(uploaded.webViewLink);
-      if (campaign?.googleDriveFolderId && !uploaded.usedFolder) {
-        setDriveNotice(
-          'Uploaded to your Google Drive. Move or upload directly in the Shared Evidence folder if team leads require folder alerts.',
-        );
-      } else if (uploaded.usedFolder) {
-        setDriveNotice(
-          'Uploaded directly to the campaign Shared Evidence Drive folder.',
-        );
-      }
+      setDriveNotice(
+        uploaded.shared
+          ? 'Uploaded to your Drive and shared as view-only link.'
+          : 'Uploaded to your Drive. Set it to "Anyone with the link".',
+      );
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to upload to Google Drive',
@@ -194,14 +221,12 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
       );
       return;
     }
-    if (!testCaseId.trim() || !description.trim()) {
-      setError('Test Case# and Test Summary are required');
+    if (!description.trim()) {
+      setError('Add a test summary');
       return;
     }
     if (!isValidGoogleDriveUrl(screenshotUrl)) {
-      setError(
-        'A valid Google Drive evidence link (https://drive.google.com/...) is required for every test log.',
-      );
+      setError('Add a Google Drive link to your evidence');
       return;
     }
 
@@ -216,7 +241,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     setSubmitting(true);
     setError('');
     try {
-      await submitLogApi({
+      const result = await submitLogApi({
         campaignId: campaign.id,
         testerName: testerName.trim(),
         date,
@@ -226,7 +251,6 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         testDesignedBy: testDesignedBy.trim() || testerName.trim(),
         testDesignedDate: testDesignedDate || date,
         dependencies: dependencies.trim(),
-        testCaseId: testCaseId.trim(),
         testTitle: testTitle.trim(),
         description: description.trim(),
         priority,
@@ -243,7 +267,8 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         comments: comments.trim(),
         ...(Object.keys(customValues).length > 0 ? {customValues} : {}),
       });
-      onNavigate(`/campaign/${campaign.id}`);
+      setSubmitted(result.log);
+      window.scrollTo({top: 0, behavior: 'smooth'});
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to submit test log');
     } finally {
@@ -294,8 +319,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
             Admins Cannot Participate
           </h1>
           <p className="text-sm text-slate-600 mb-6">
-            Campaign Admins manage rules, staff accounts, and payout splits and
-            cannot log test cases or earn pool payouts.
+            Admins don't log tests or earn payouts.
           </p>
           <button
             type="button"
@@ -323,6 +347,69 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     'w-full min-h-[40px] px-3 py-1.5 bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 rounded-xl text-sm focus:outline-none focus:border-slate-900';
   const textareaClass =
     'w-full px-3 py-2 bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 rounded-xl text-sm focus:outline-none focus:border-slate-900';
+
+  if (submitted) {
+    const shareText = `I just logged ${submitted.testCaseId}${
+      submitted.severity && submitted.severity !== 'None'
+        ? ` - ${submitted.severity}`
+        : ''
+    } - ${submitted.testTitle || submitted.description} on TestPool (${campaign.name}).`;
+    return (
+      <AppShell
+        campaignId={campaignId}
+        activeTab="log"
+        userRole="tester"
+        onNavigate={onNavigate}
+      >
+        <section className="max-w-md mx-auto bg-white border border-slate-200 rounded-2xl p-6 text-center spring-enter">
+          <div className="w-12 h-12 mx-auto rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-xl font-bold">
+            ✓
+          </div>
+          <h1 className="font-display text-xl font-bold text-slate-900 mt-3">
+            Logged {submitted.testCaseId}
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            +{submitted.xp} pts · Let your admin know.
+          </p>
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-5 w-full min-h-[48px] px-4 py-2.5 bg-[#25D366] hover:bg-[#1ebe5b] text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 spring-btn"
+          >
+            Share to WhatsApp
+          </a>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSubmitted(null);
+                setTestTitle('');
+                setDescription('');
+                setSteps('');
+                setInputs('');
+                setExpectedOutput('');
+                setActualOutput('');
+                setScreenshotUrl('');
+                setComments('');
+                setDriveNotice('');
+              }}
+              className="min-h-[46px] px-4 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-sm font-semibold rounded-xl cursor-pointer spring-btn"
+            >
+              Log another
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate(`/campaign/${campaign.id}`)}
+              className="min-h-[46px] px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl cursor-pointer spring-btn"
+            >
+              Done
+            </button>
+          </div>
+        </section>
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell
@@ -594,17 +681,15 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
             <div className="pt-4 border-t border-slate-200 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
                 <div className="sm:col-span-3">
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Test Case# *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={testCaseId}
-                    onChange={(e) => setTestCaseId(e.target.value)}
-                    placeholder="e.g. TC-01"
-                    className={`${inputClass} font-mono-num`}
-                  />
+                  <span className="block text-xs font-semibold text-slate-600 mb-1">
+                    Test case #
+                  </span>
+                  <div
+                    className={`${inputClass} font-mono-num flex items-center text-slate-500 bg-slate-50`}
+                    title="Assigned automatically when you submit"
+                  >
+                    Auto
+                  </div>
                 </div>
 
                 {vf.testTitle !== false && (
@@ -797,13 +882,10 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
-                    Google Drive Evidence Link *
+                    Evidence link (your own Drive) *
                   </label>
                   <p className="text-[11px] text-slate-500">
-                    Required: paste a{' '}
-                    <span className="font-mono-num">drive.google.com</span> or{' '}
-                    <span className="font-mono-num">docs.google.com</span>{' '}
-                    evidence link (screenshot, screen recording, or doc).
+                    Share the file only: Anyone with the link → Viewer.
                   </p>
                 </div>
                 {campaign.googleDriveFolderUrl && (
@@ -814,7 +896,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                     className="min-h-[34px] px-3 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
                     <FolderOpen className="w-3.5 h-3.5" />
-                    Open Shared Drive
+                    Team folder
                     <ExternalLink className="w-3 h-3" />
                   </a>
                 )}
@@ -853,17 +935,13 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
 
               {screenshotUrl && (
                 <div className="flex items-center gap-3 text-xs">
-                  <span
-                    className={`font-semibold ${
-                      isValidGoogleDriveUrl(screenshotUrl)
-                        ? 'text-emerald-700'
-                        : 'text-rose-600'
-                    }`}
-                  >
-                    {isValidGoogleDriveUrl(screenshotUrl)
-                      ? 'Valid Google Drive link'
-                      : 'Must be a valid drive.google.com or docs.google.com HTTPS link'}
-                  </span>
+                  {isValidGoogleDriveUrl(screenshotUrl) ? (
+                    <DriveVisibilityBadge state={driveVisibility} />
+                  ) : (
+                    <span className="font-semibold text-rose-600">
+                      Not a Google Drive link
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -1011,5 +1089,26 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         </div>
       </div>
     </AppShell>
+  );
+}
+
+function DriveVisibilityBadge({
+  state,
+}: {
+  state: DriveVisibility | 'checking' | null;
+}) {
+  if (!state) return null;
+  const map = {
+    checking: ['bg-slate-100 text-slate-600', 'Checking link…'],
+    public: ['bg-emerald-100 text-emerald-800', 'Viewable by link ✓'],
+    private: ['bg-rose-100 text-rose-800', 'Private: set to "Anyone with the link"'],
+    not_found: ['bg-rose-100 text-rose-800', 'File not found'],
+    unknown: ['bg-amber-100 text-amber-800', "Couldn't verify sharing"],
+  } as const;
+  const [cls, text] = map[state];
+  return (
+    <span className={`px-2 py-0.5 rounded-full font-semibold ${cls}`}>
+      {text}
+    </span>
   );
 }

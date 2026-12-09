@@ -14,6 +14,7 @@ import {
 import {useEffect, useMemo, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
 import {GettingStarted} from '../components/GettingStarted.tsx';
+import {ResultPill, SeverityPill} from '../components/Indicators.tsx';
 import {
   deleteAccountApi,
   fetchCampaigns,
@@ -573,21 +574,10 @@ export function UserPage({onNavigate}: UserPageProps) {
                         {log.description}
                       </td>
                       <td className="py-3 px-4 text-xs whitespace-nowrap">
-                        <span
-                          className={`font-semibold ${
-                            log.testResult === 'Pass'
-                              ? 'text-emerald-700'
-                              : 'text-rose-600'
-                          }`}
-                        >
-                          {log.testResult}
+                        <span className="inline-flex gap-1">
+                          <ResultPill result={log.testResult} />
+                          <SeverityPill severity={log.severity} />
                         </span>
-                        {log.severity !== 'None' && (
-                          <span className="text-slate-500">
-                            {' '}
-                            · {log.severity}
-                          </span>
-                        )}
                       </td>
                       <td
                         className="py-3 px-4 text-xs whitespace-nowrap"
@@ -821,8 +811,7 @@ export function UserPage({onNavigate}: UserPageProps) {
               Delete Your Account?
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 mb-5 leading-relaxed">
-              This action is permanent and irreversible. All your personal data and
-              associated admin campaign records will be removed from TestPool.
+              This can't be undone. Your account and campaigns will be deleted.
             </p>
 
             {error && (

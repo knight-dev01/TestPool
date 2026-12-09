@@ -201,9 +201,7 @@ export function CreateCampaignPage({onNavigate}: CreateCampaignPageProps) {
             Create Testing Campaign
           </h1>
           <p className="text-sm text-slate-600 mb-6">
-            Configure your private team campaign for 5 to 15 testers, offline
-            pool target, Shared Google Drive folder, custom fields, and scoring
-            rules.
+            Set dates, pool and scoring for 5–15 testers.
           </p>
 
           <form onSubmit={handleSubmit} className="space-y-6">
@@ -501,32 +499,14 @@ export function CreateCampaignPage({onNavigate}: CreateCampaignPageProps) {
             </div>
 
             <div className="pt-5 border-t border-slate-200 space-y-4">
-              <div>
-                <h2 className="font-display text-base font-bold text-slate-900 mb-1">
-                  Shared Evidence Google Drive Folder &amp; Existing Drive
-                </h2>
-                <p className="text-xs text-slate-500 mb-2">
-                  Link an existing Google Drive folder or spreadsheet. People
-                  with authority on that Drive receive notifications when proof
-                  is added.
-                </p>
-                <input
-                  type="url"
-                  value={googleDriveFolderUrl}
-                  onChange={(e) => setGoogleDriveFolderUrl(e.target.value)}
-                  placeholder="https://drive.google.com/drive/folders/..."
-                  className={inputClass}
-                />
-              </div>
-
+              {/* Evidence lives in each tester's own Drive; no shared folder. */}
               {/* Import Existing Test List from Excel / CSV */}
-              <div className="pt-4 border-t border-slate-200 space-y-2">
+              <div className="space-y-2">
                 <h2 className="font-display text-base font-bold text-slate-900 mb-1">
                   Import Existing Test List (Excel / CSV / Text)
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Upload an Excel/CSV file or paste your existing test case rows
-                  to pre-configure custom fields and test scope.
+                  Upload a CSV to pre-fill custom fields.
                 </p>
                 <div className="flex items-center gap-3">
                   <label className="min-h-[40px] px-4 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition-colors">

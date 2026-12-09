@@ -19,6 +19,7 @@ import {GettingStarted} from '../components/GettingStarted.tsx';
 import {GoogleConnectControl} from '../components/GoogleSignInButton.tsx';
 import {QuickLinkModal} from '../components/QuickLinkModal.tsx';
 import {StaffAccountModal} from '../components/StaffAccountModal.tsx';
+import {StaffImportModal} from '../components/StaffImportModal.tsx';
 import {
   addStaffToCampaignApi,
   deleteCampaignApi,
@@ -79,6 +80,7 @@ export function LandingPage({onNavigate}: LandingPageProps) {
     null,
   );
   const [showStaffModal, setShowStaffModal] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
   const [assignCampaignByStaff, setAssignCampaignByStaff] = useState<
     Record<string, string>
   >({});
@@ -336,13 +338,11 @@ export function LandingPage({onNavigate}: LandingPageProps) {
             </div>
 
             <p className="text-sm sm:text-base text-slate-600 max-w-xl leading-relaxed mb-8">
-              Start an instant quick link for{' '}
+              Get a quick link for{' '}
               <strong className="text-slate-900">
                 {user?.companyName || 'your company'}
               </strong>
-              , invite 5 to 15 colleagues, and oversee Drive evidence, points,
-              and offline payout calculations. Admins manage campaigns and do not
-              participate as testers.
+               and invite 5–15 testers.
             </p>
           </div>
 
@@ -406,9 +406,7 @@ export function LandingPage({onNavigate}: LandingPageProps) {
               </h2>
             </div>
             <p className="text-xs sm:text-sm text-slate-600 mb-5 leading-relaxed">
-              Campaign admins sync Payouts, Test Cases, and Rules to Google
-              Sheets. Each campaign stays isolated to its creator and 5–15
-              invited testers.
+              Sync payouts and logs to Google Sheets. Optional.
             </p>
 
             <GoogleConnectControl
@@ -627,14 +625,24 @@ export function LandingPage({onNavigate}: LandingPageProps) {
               and can only participate in your campaigns
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowStaffModal(true)}
-            className="min-h-[42px] px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors shrink-0"
-          >
-            <UserPlus className="w-4 h-4" />
-            Create Staff Account
-          </button>
+          <div className="flex gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowImportModal(true)}
+              className="min-h-[42px] px-4 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 text-xs sm:text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+            >
+              <Users className="w-4 h-4" />
+              Import list
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowStaffModal(true)}
+              className="min-h-[42px] px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+            >
+              <UserPlus className="w-4 h-4" />
+              Add staff
+            </button>
+          </div>
         </div>
 
         {staffFeedback && (
@@ -646,8 +654,7 @@ export function LandingPage({onNavigate}: LandingPageProps) {
         {staffList.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
             <p className="text-sm text-slate-600 mb-4">
-              No staff accounts created yet. Create accounts here so your team
-              can sign in directly without setup steps.
+              No staff yet. Add people or import a list.
             </p>
             <button
               type="button"
@@ -774,6 +781,21 @@ export function LandingPage({onNavigate}: LandingPageProps) {
           onOpenSettings={(id) => {
             setQuickModalCampaign(null);
             onNavigate(`/campaign/${id}/settings`);
+          }}
+        />
+      )}
+
+      {showImportModal && (
+        <StaffImportModal
+          campaigns={myOwnedCampaigns}
+          onClose={() => setShowImportModal(false)}
+          onCreated={({staff, campaign: updatedCamp}) => {
+            setStaffList((prev) => [staff, ...prev]);
+            if (updatedCamp) {
+              setCampaigns((prev) =>
+                prev.map((c) => (c.id === updatedCamp.id ? updatedCamp : c)),
+              );
+            }
           }}
         />
       )}

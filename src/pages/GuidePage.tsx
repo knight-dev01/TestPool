@@ -162,9 +162,7 @@ export function GuidePage({onNavigate}: GuidePageProps) {
               Google Drive Evidence
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Every logged test case requires a valid Google Drive evidence
-              link. Link a Shared Evidence Drive folder so all proof lives in
-              one team repository.
+              Every log needs a Drive link to your evidence, kept in your own Drive and shared view-only.
             </p>
           </div>
 
@@ -190,9 +188,7 @@ export function GuidePage({onNavigate}: GuidePageProps) {
               Custom Fields &amp; Sheets
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Admins can add custom fields (text, number, dropdown, URL) to any
-              campaign. Values flow automatically into previews, CSVs, and
-              Google Sheets columns.
+              Admins can add custom fields. They show up in CSVs and Sheets.
             </p>
           </div>
         </section>

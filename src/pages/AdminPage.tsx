@@ -14,6 +14,7 @@ import {
 import {useEffect, useMemo, useState} from 'react';
 import {AdminOnlyGuard} from '../components/AdminOnlyGuard.tsx';
 import {AppShell} from '../components/AppShell.tsx';
+import {SEVERITY_STYLE} from '../components/Indicators.tsx';
 import {BrandLogo} from '../components/BrandLogo.tsx';
 import {CampaignActivityBar} from '../components/CampaignActivityBar.tsx';
 import {DeleteCampaignModal} from '../components/DeleteCampaignModal.tsx';
@@ -126,8 +127,9 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
   const filteredLogs = useMemo(() => {
     if (!campaign) return [];
     const q = search.trim().toLowerCase();
+    // Newest first so the admin sees fresh activity at the top.
     const sorted = [...campaign.logs].sort((a, b) =>
-      a.createdAt.localeCompare(b.createdAt),
+      b.createdAt.localeCompare(a.createdAt),
     );
     if (!q) return sorted;
     return sorted.filter(
@@ -725,7 +727,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                                 )
                               }
                               aria-label={`Severity for ${log.testCaseId}`}
-                              className="min-h-[38px] px-2.5 py-1 border border-slate-300 rounded-lg bg-white text-slate-900 text-xs font-semibold"
+                              className={`min-h-[38px] px-2.5 py-1 rounded-lg text-xs font-semibold border-0 ${SEVERITY_STYLE[log.severity]}`}
                             >
                               <option value="None">None</option>
                               <option value="Minor">Minor</option>
@@ -746,11 +748,11 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                               }
                               className={`min-h-[38px] px-3 py-1 rounded-lg border text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-40 ${
                                 log.isDuplicate
-                                  ? 'bg-amber-50 border-amber-400 text-amber-800'
+                                  ? 'bg-violet-100 border-violet-300 text-violet-800'
                                   : 'bg-white border-slate-300 text-slate-700 hover:border-slate-500'
                               }`}
                             >
-                              {log.isDuplicate ? 'YES (50%)' : 'NO (Full)'}
+                              {log.isDuplicate ? 'Duplicate' : 'Original'}
                             </button>
                           </td>
 

@@ -88,8 +88,7 @@ export function CustomFieldsBuilder({
             Custom Log Fields ({fields.length}/12)
           </h3>
           <p className="text-xs text-slate-500">
-            Add campaign-specific columns (e.g. Build Number, Environment,
-            Ticket ID). Synced automatically to CSV and Google Sheets.
+            Extra columns (e.g. Build, Environment). Included in CSV and Sheets.
           </p>
         </div>
       </div>

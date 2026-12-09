@@ -298,8 +298,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
             </span>
           </div>
           <p className="text-sm text-slate-600 mb-6">
-            Rule, field, or Drive folder updates increment the campaign version
-            and recalculate standings immediately.
+            Changes bump the version and recalculate standings.
           </p>
 
           <form onSubmit={handleSave} className="space-y-6">
@@ -652,45 +651,14 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
             </div>
 
             <div className="pt-5 border-t border-slate-200 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-display text-base font-bold text-slate-900">
-                    Shared Evidence Google Drive Folder &amp; Existing Drive
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Link an existing Shared Drive folder or spreadsheet so team
-                    authorities get notifications when new test evidence is added.
-                  </p>
-                </div>
-                {Boolean(getGoogleAccessToken()) && (
-                  <button
-                    type="button"
-                    disabled={creatingDriveFolder}
-                    onClick={() => void handleCreateDriveFolder()}
-                    className="min-h-[36px] px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer spring-btn disabled:opacity-50"
-                  >
-                    <FolderPlus className="w-3.5 h-3.5" />
-                    {creatingDriveFolder
-                      ? 'Creating...'
-                      : 'Create Drive Folder'}
-                  </button>
-                )}
-              </div>
-              <input
-                type="url"
-                value={googleDriveFolderUrl}
-                onChange={(e) => setGoogleDriveFolderUrl(e.target.value)}
-                placeholder="https://drive.google.com/drive/folders/..."
-                className={inputClass}
-              />
-
+              {/* Evidence lives in each tester's own Drive; no shared folder. */}
               {/* Import Existing Test List from Excel / CSV */}
-              <div className="pt-3">
+              <div>
                 <h3 className="font-display text-sm font-bold text-slate-900 mb-1">
                   Import Existing Test List (Excel / CSV / Text)
                 </h3>
                 <p className="text-xs text-slate-500 mb-2">
-                  Upload an Excel or CSV file to add existing test cases as custom fields.
+                  Upload a CSV to add custom fields.
                 </p>
                 <label className="min-h-[38px] px-4 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition-colors">
                   <span>Upload Excel / CSV File</span>

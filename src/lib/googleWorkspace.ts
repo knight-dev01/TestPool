@@ -143,59 +143,52 @@ export async function createEvidenceDriveFolder(
   };
 }
 
+/**
+ * Uploads evidence to the tester's OWN Google Drive (never a shared folder, so
+ * nobody can browse other testers' bugs) and shares just this one file as
+ * "Anyone with the link: Viewer" so the admin can open it from the log.
+ */
 export async function uploadScreenshotToDrive(
   file: File,
-  folderId?: string,
-): Promise<{id: string; webViewLink: string; usedFolder: boolean}> {
+  label = 'TestPool evidence',
+): Promise<{id: string; webViewLink: string; shared: boolean}> {
   const token = await requireToken();
-
-  async function doUpload(targetFolderId?: string) {
-    const metadata: {
-      name: string;
-      mimeType: string;
-      parents?: string[];
-    } = {
-      name: `testpool-${Date.now()}-${file.name}`,
-      mimeType: file.type || 'image/png',
-    };
-    if (targetFolderId) {
-      metadata.parents = [targetFolderId];
-    }
-    const form = new FormData();
-    form.append(
-      'metadata',
-      new Blob([JSON.stringify(metadata)], {type: 'application/json'}),
-    );
-    form.append('file', file);
-
-    return fetch(
-      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink',
-      {
-        method: 'POST',
-        headers: {Authorization: `Bearer ${token}`},
-        body: form,
-      },
-    );
-  }
-
-  let usedFolder = Boolean(folderId);
-  let res = await doUpload(folderId);
-  if (!res.ok && folderId && (res.status === 403 || res.status === 404)) {
-    // External shared folder created outside this app's drive.file scope:
-    // fall back to uploading to the user's Drive root so they still get a Drive link.
-    usedFolder = false;
-    res = await doUpload(undefined);
-  }
-
+  const metadata = {
+    name: `${label} - ${new Date().toISOString().slice(0, 16).replace('T', ' ')} - ${file.name}`,
+    mimeType: file.type || 'image/png',
+  };
+  const form = new FormData();
+  form.append(
+    'metadata',
+    new Blob([JSON.stringify(metadata)], {type: 'application/json'}),
+  );
+  form.append('file', file);
+  const res = await fetch(
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink',
+    {method: 'POST', headers: {Authorization: `Bearer ${token}`}, body: form},
+  );
   if (!res.ok) {
-    throw new Error(`Failed to upload evidence to Google Drive (${res.status})`);
+    throw new Error(`Upload to Google Drive failed (${res.status})`);
   }
   const data = (await res.json()) as {id: string; webViewLink?: string};
+
+  const perm = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(data.id)}/permissions`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({role: 'reader', type: 'anyone'}),
+    },
+  );
+
   return {
     id: data.id,
     webViewLink:
       data.webViewLink || `https://drive.google.com/file/d/${data.id}/view`,
-    usedFolder,
+    shared: perm.ok,
   };
 }
 

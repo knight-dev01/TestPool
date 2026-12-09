@@ -200,6 +200,19 @@ export async function deleteCampaignApi(id: string): Promise<void> {
   removeCampaignFromStorage(id);
 }
 
+export type DriveVisibility = 'public' | 'private' | 'not_found' | 'unknown';
+
+export async function checkDriveLinkApi(url: string): Promise<DriveVisibility> {
+  const res = await fetch('/api/drive/check', {
+    method: 'POST',
+    headers: await authHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify({url}),
+  });
+  if (!res.ok) return 'unknown';
+  const data = (await res.json()) as {visibility: DriveVisibility};
+  return data.visibility;
+}
+
 export async function fetchMyStaffApi(): Promise<AuthUser[]> {
   const res = await fetch('/api/admin/staff', {
     headers: await authHeaders(),

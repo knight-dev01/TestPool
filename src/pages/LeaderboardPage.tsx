@@ -158,8 +158,7 @@ export function LeaderboardPage({
               </span>
             </p>
             <p className="text-xs text-slate-500 mt-1">
-              TestPool calculates the fair split — real money stays offline and
-              is settled directly outside the app.
+              TestPool calculates the split. Money is paid outside the app.
             </p>
           </div>
 

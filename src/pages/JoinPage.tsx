@@ -226,9 +226,7 @@ export function JoinPage({code, onNavigate}: JoinPageProps) {
                     You are the Admin of {preview.companyName}
                   </div>
                   <p className="text-xs text-slate-600">
-                    Admins manage campaigns and cannot participate as testers.
-                    Share this quick link with 5 to {preview.maxUsers} testers
-                    from your company or open your Admin Console.
+                    Admins don't take part. Share this link with up to {preview.maxUsers} testers.
                   </p>
                   <button
                     type="button"
@@ -246,9 +244,7 @@ export function JoinPage({code, onNavigate}: JoinPageProps) {
                     Admin Accounts Cannot Participate
                   </div>
                   <p className="text-xs text-amber-800 leading-relaxed">
-                    Admin accounts only create and administer campaigns for
-                    their own company. Sign in with a Staff / Tester account to
-                    participate in {preview.companyName}.
+                    Admins can't join as testers. Use a tester account to join {preview.companyName}.
                   </p>
                   <button
                     type="button"
@@ -301,9 +297,7 @@ export function JoinPage({code, onNavigate}: JoinPageProps) {
                     {preview.maxUsers} users)
                   </div>
                   <p className="text-xs text-rose-700">
-                    This campaign has reached its maximum limit of{' '}
-                    {preview.maxUsers} users and is no longer accepting new
-                    testers.
+                    This campaign is full ({preview.maxUsers} testers).
                   </p>
                   <button
                     type="button"

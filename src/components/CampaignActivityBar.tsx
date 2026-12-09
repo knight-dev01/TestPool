@@ -97,44 +97,15 @@ export function CampaignActivityBar({
           </div>
           <div className="min-w-0">
             <div className="text-sm font-semibold text-slate-900">
-              Shared Evidence Drive &amp; Activity Feed
+              Activity
             </div>
             <p className="text-xs text-slate-500 leading-relaxed">
-              {campaign.googleDriveFolderUrl
-                ? 'Team members with Drive folder authority receive Google Drive notifications when proof is uploaded, plus real-time logs below.'
-                : 'Every test log requires a Google Drive evidence link. Link a Shared Drive folder in Settings for centralized team notifications.'}
+              Evidence stays in each tester's own Drive.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {campaign.googleDriveFolderUrl ? (
-            <a
-              href={campaign.googleDriveFolderUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="min-h-[38px] px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap spring-btn"
-            >
-              Open Evidence Drive
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-          ) : (
-            isAdmin &&
-            hasWorkspaceToken && (
-              <button
-                type="button"
-                disabled={creatingFolder}
-                onClick={() => void handleCreateSharedFolder()}
-                className="min-h-[38px] px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer spring-btn disabled:opacity-50"
-              >
-                <FolderPlus className="w-3.5 h-3.5" />
-                {creatingFolder
-                  ? 'Creating Folder...'
-                  : 'Create Evidence Folder'}
-              </button>
-            )
-          )}
-
           <button
             type="button"
             onClick={handleToggleFeed}
@@ -186,8 +157,7 @@ export function CampaignActivityBar({
           </div>
           {notifications.length === 0 ? (
             <p className="text-xs text-slate-500">
-              No activity recorded yet. Submitting a test case with a Drive link
-              will appear here immediately.
+              No activity yet.
             </p>
           ) : (
             <ul className="divide-y divide-slate-200 border border-slate-200 rounded-xl bg-slate-50 max-h-60 overflow-y-auto">

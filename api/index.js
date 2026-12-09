@@ -874,13 +874,91 @@ function sanitizeCampaign(record, viewerUid) {
     customFields: publicFields.customFields ?? [],
     version: publicFields.version ?? 1,
     versionHistory: publicFields.versionHistory ?? [],
-    notifications: publicFields.notifications ?? [],
     testers: publicFields.testers.map((t) => ({
       ...t,
       email: isOwner || t.userId === viewerUid ? t.email : void 0
     })),
+    logs: isOwner ? publicFields.logs : redactOthersLogs(publicFields.logs, publicFields.testers, viewerUid),
+    notifications: isOwner ? publicFields.notifications ?? [] : (publicFields.notifications ?? []).map(
+      ({ driveUrl: _d, ...n }) => n
+    ),
     hasAdminPin: false
   };
+}
+function redactOthersLogs(logs, testers, viewerUid) {
+  const myTesterIds = new Set(
+    testers.filter((t) => viewerUid && t.userId === viewerUid).map((t) => t.id)
+  );
+  return logs.map(
+    (log) => myTesterIds.has(log.testerId) ? log : {
+      id: log.id,
+      campaignId: log.campaignId,
+      testerId: log.testerId,
+      testerName: log.testerName,
+      date: log.date,
+      dayNumber: log.dayNumber,
+      scenarioId: "",
+      testCaseId: "",
+      description: "",
+      priority: log.priority,
+      prerequisite: "",
+      steps: "",
+      inputs: "",
+      expectedOutput: "",
+      actualOutput: "",
+      testResult: log.testResult,
+      severity: log.severity,
+      isDuplicate: log.isDuplicate,
+      screenshotUrl: "",
+      device: "",
+      comments: "",
+      manualXp: log.manualXp,
+      xp: log.xp,
+      createdAt: log.createdAt
+    }
+  );
+}
+function nextTestCaseId(logs) {
+  let max = 0;
+  for (const l of logs) {
+    const m = /^TC-(\d+)$/i.exec(l.testCaseId || "");
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `TC-${String(max + 1).padStart(3, "0")}`;
+}
+async function checkDriveVisibility(rawUrl) {
+  let url;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return "unknown";
+  }
+  if (url.protocol !== "https:" || !["drive.google.com", "docs.google.com"].includes(url.hostname)) {
+    return "unknown";
+  }
+  try {
+    const res = await fetch(url.toString(), {
+      redirect: "manual",
+      signal: AbortSignal.timeout(6e3),
+      headers: { "User-Agent": "Mozilla/5.0 (TestPool link check)" }
+    });
+    const location = res.headers.get("location") || "";
+    if (res.status >= 300 && res.status < 400) {
+      if (/accounts\.google\.com|ServiceLogin|\/signin/i.test(location)) {
+        return "private";
+      }
+      if (location && /^https:\/\/(drive|docs)\.google\.com\//.test(location)) {
+        return location === rawUrl ? "unknown" : checkDriveVisibility(location);
+      }
+      return "unknown";
+    }
+    if (res.status === 200) return "public";
+    if (res.status === 401 || res.status === 403) return "private";
+    if (res.status === 404) return "not_found";
+    return "unknown";
+  } catch {
+    return "unknown";
+  }
 }
 function buildJoinPreview(record, viewer) {
   const limits = clampUserLimits(record.minUsers, record.maxUsers);
@@ -2274,12 +2352,10 @@ function createApiApp() {
           });
           return;
         }
-        const testCaseId = String(body.testCaseId || "").trim().slice(0, 60);
+        const testCaseId = nextTestCaseId(record.logs);
         const description = String(body.description || "").trim().slice(0, 600);
-        if (!testCaseId || !description) {
-          res.status(400).json({
-            error: "Test Case ID and Description are required"
-          });
+        if (!description) {
+          res.status(400).json({ error: "Description is required" });
           return;
         }
         const customFields = record.customFields ?? [];
@@ -2397,6 +2473,18 @@ function createApiApp() {
         console.error("POST /api/log error:", err);
         res.status(500).json({ error: "Failed to save log" });
       }
+    }
+  );
+  app.post(
+    "/api/drive/check",
+    requireAuth,
+    async (req, res) => {
+      const url = String(req.body?.url || "").trim();
+      if (!isValidGoogleDriveUrl(url)) {
+        res.status(400).json({ error: "Not a Google Drive link" });
+        return;
+      }
+      res.json({ visibility: await checkDriveVisibility(url) });
     }
   );
   app.use("/api", (_req, res) => {

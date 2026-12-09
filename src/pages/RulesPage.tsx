@@ -128,9 +128,7 @@ export function RulesPage({campaignId, onNavigate}: RulesPageProps) {
               Real Money Is NOT Held or Transferred on TestPool
             </div>
             <p className="text-slate-300 leading-relaxed">
-              The pool figure below is for calculation only. Your team leader
-              holds the real funds offline (cash, Opay, bank transfer) and pays
-              each teammate directly outside TestPool based on the calculated
+              The pool is for calculation only. Your team leader pays everyone directly, outside TestPool based on the calculated
               split. Admins manage campaigns and never participate as testers.
             </p>
           </div>

@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import {useEffect, useMemo, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
+import {AdminTodayPanel, LiveCountdowns} from '../components/LiveOps.tsx';
+import {DuplicatePill, ResultPill, SeverityPill} from '../components/Indicators.tsx';
 import {CampaignActivityBar} from '../components/CampaignActivityBar.tsx';
 import {BadgeIcon, LevelIcon} from '../components/GameIcons.tsx';
 import {GoalRing} from '../components/GoalRings.tsx';
@@ -59,6 +61,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
   const [myStaff, setMyStaff] = useState<AuthUser[]>([]);
   const [selectedStaffUid, setSelectedStaffUid] = useState('');
   const [addingStaff, setAddingStaff] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [staffError, setStaffError] = useState('');
 
   useEffect(() => {
@@ -68,6 +71,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
         const data = await fetchCampaign(campaignId);
         if (active) {
           setCampaign(data);
+          setUpdatedAt(new Date());
           setError('');
         }
         if (user?.accountRole === 'admin') {
@@ -94,6 +98,21 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
     () => (campaign ? calculateCampaignSummary(campaign) : null),
     [campaign],
   );
+
+  // Keep the admin's live view fresh without a manual reload.
+  const ownsCampaign = Boolean(campaign && user && campaign.ownerId === user.uid);
+  useEffect(() => {
+    if (!ownsCampaign) return;
+    const t = window.setInterval(() => {
+      fetchCampaign(campaignId)
+        .then((data) => {
+          setCampaign(data);
+          setUpdatedAt(new Date());
+        })
+        .catch(() => {});
+    }, 30_000);
+    return () => window.clearInterval(t);
+  }, [ownsCampaign, campaignId]);
 
   const isAdmin = Boolean(campaign && user && campaign.ownerId === user.uid);
 
@@ -289,6 +308,13 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
       {/* ==================== ADMIN CAMPAIGN VIEW ==================== */}
       {isAdmin ? (
         <div className="space-y-6">
+          {summary && (
+            <AdminTodayPanel
+              campaign={campaign}
+              summary={summary}
+              updatedAt={updatedAt}
+            />
+          )}
           <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -496,10 +522,13 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
       ) : (
         /* ==================== USER (TESTER) CAMPAIGN WORKSPACE ==================== */
         <>
+          <div className="mb-6">
+            <LiveCountdowns campaign={campaign} />
+          </div>
           {campaign.googleSheetUrl && (
             <div className="bg-white border border-slate-200 rounded-2xl p-4 mb-6 flex items-center justify-between gap-3">
               <div className="text-xs sm:text-sm text-slate-600">
-                Campaign Google Sheet is live with updated standings and logs.
+                Live Google Sheet
               </div>
               <a
                 href={campaign.googleSheetUrl}
@@ -807,37 +836,9 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                                 </>
                               )}
                               <span className="text-slate-300">·</span>
-                              <span
-                                className={
-                                  log.severity === 'Critical'
-                                    ? 'text-rose-600'
-                                    : log.severity === 'Major'
-                                      ? 'text-amber-700'
-                                      : log.severity === 'Improvement'
-                                        ? 'text-sky-700'
-                                        : 'text-slate-500'
-                                }
-                              >
-                                {log.severity}
-                              </span>
-                              <span className="text-slate-300">·</span>
-                              <span
-                                className={
-                                  log.testResult === 'Pass'
-                                    ? 'text-emerald-700'
-                                    : 'text-rose-600'
-                                }
-                              >
-                                {log.testResult}
-                              </span>
-                              {log.isDuplicate && (
-                                <>
-                                  <span className="text-slate-300">·</span>
-                                  <span className="text-amber-700">
-                                    Duplicate (50% Pts)
-                                  </span>
-                                </>
-                              )}
+                              <SeverityPill severity={log.severity} />
+                              <ResultPill result={log.testResult} />
+                              {log.isDuplicate && <DuplicatePill />}
                               <span className="text-slate-300">·</span>
                               <span className="font-mono-num text-[11px] text-slate-500">
                                 v{log.version ?? 1}
