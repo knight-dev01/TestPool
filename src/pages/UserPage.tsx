@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import {useEffect, useMemo, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
+import {GettingStarted} from '../components/GettingStarted.tsx';
 import {
   deleteAccountApi,
   fetchCampaigns,
@@ -214,6 +215,63 @@ export function UserPage({onNavigate}: UserPageProps) {
 
   return (
     <AppShell activeTab="user" onNavigate={onNavigate}>
+      {!loading && user?.accountRole === 'user' && (
+        <GettingStarted
+          storageKey={`testpool:onboarding-dismissed:${user.uid}`}
+          title={`Welcome, ${user.name.split(' ')[0] || 'there'}!`}
+          subtitle="Two steps and you're in the running for this pool."
+          steps={[
+            {
+              id: 'join',
+              title: "Join your team's campaign",
+              description:
+                'Paste the invite link or code your admin sent you into the box below.',
+              done: joinedCampaigns.length > 0,
+              action: {
+                label: 'Enter invite',
+                onClick: () => {
+                  const input = document.getElementById('user-join-code');
+                  input?.scrollIntoView({behavior: 'smooth', block: 'center'});
+                  input?.focus({preventScroll: true});
+                },
+              },
+            },
+            {
+              id: 'rules',
+              title: 'Read how scoring works',
+              description:
+                'See how points, streaks and the payout split are calculated before you start.',
+              done: false,
+              optional: true,
+              action: joinedCampaigns[0]
+                ? {
+                    label: 'View rules',
+                    onClick: () =>
+                      onNavigate(
+                        `/campaign/${encodeURIComponent(joinedCampaigns[0].id)}/rules`,
+                      ),
+                  }
+                : undefined,
+            },
+            {
+              id: 'log',
+              title: 'Log your first test case',
+              description:
+                'Record what you tested, the result and a Drive link to your evidence. Log daily to build a streak.',
+              done: totals.cases > 0,
+              action: joinedCampaigns[0]
+                ? {
+                    label: 'Log a test',
+                    onClick: () =>
+                      onNavigate(
+                        `/campaign/${encodeURIComponent(joinedCampaigns[0].id)}/log`,
+                      ),
+                  }
+                : undefined,
+            },
+          ]}
+        />
+      )}
       {/* Personal Profile & Stats Header */}
       <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 mb-6 spring-enter spring-card">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 mb-5 border-b border-slate-200">
@@ -352,7 +410,7 @@ export function UserPage({onNavigate}: UserPageProps) {
         </div>
 
         {loading ? (
-          <div className="grid md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {[1, 2].map((n) => (
               <div
                 key={n}
@@ -368,7 +426,7 @@ export function UserPage({onNavigate}: UserPageProps) {
             </p>
           </div>
         ) : (
-          <div className="grid md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {enrichedEntries.map(
               ({
                 campaign: camp,
@@ -586,7 +644,7 @@ export function UserPage({onNavigate}: UserPageProps) {
               Failed to load super admin overview.
             </div>
           ) : (
-            <div className="grid lg:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="bg-white border border-slate-200 rounded-2xl p-5">
                 <h3 className="font-display text-base font-bold text-slate-900 mb-3">
                   All Platform Users ({superAdminData.users.length})

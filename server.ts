@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import express from 'express';
-import type {NextFunction, Request, Response} from 'express';
+import type {Express, NextFunction, Request, Response} from 'express';
+import firebaseAppletConfig from './firebase-applet-config.json' with {type: 'json'};
+import {getStorage} from './server/storage.ts';
 import {
   calculateCampaignSummary,
   calculateLogXp,
@@ -49,13 +50,15 @@ import {
 dotenv.config();
 
 const PORT = Number(process.env.PORT || 3000);
-const DATA_FILE = path.resolve(process.cwd(), '.testpool-data.json');
+const USE_FIRESTORE = Boolean(process.env.FIREBASE_SERVICE_ACCOUNT?.trim());
 
-const KV_URL = process.env.KV_REST_API_URL?.trim() || '';
-const KV_TOKEN = process.env.KV_REST_API_TOKEN?.trim() || '';
-const USE_KV = Boolean(KV_URL && KV_TOKEN);
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const IS_PRODUCTION = process.env.NODE_ENV === 'production' || IS_VERCEL;
 
-const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+// Problems that make the API unusable. On a long-running server we refuse to
+// start; on Vercel (no process to stop) every API call returns 503 with this
+// message so the cause shows up in the browser and the function logs.
+const CONFIG_ERRORS: string[] = [];
 
 const SESSION_SECRET = (() => {
   const configured = process.env.SESSION_SECRET?.trim() || '';
@@ -63,10 +66,12 @@ const SESSION_SECRET = (() => {
   if (IS_PRODUCTION) {
     // A random per-process secret logs everyone out on every restart and breaks
     // sessions across multiple instances, so refuse to run without one.
-    console.error(
-      'FATAL: SESSION_SECRET must be set in production (e.g. `openssl rand -hex 32`).',
-    );
-    process.exit(1);
+    const msg =
+      'SESSION_SECRET is not set. Add it in your hosting environment variables (e.g. `openssl rand -hex 32`).';
+    console.error(`FATAL: ${msg}`);
+    if (!IS_VERCEL) process.exit(1);
+    CONFIG_ERRORS.push(msg);
+    return crypto.randomBytes(32).toString('hex');
   }
   console.warn(
     'SESSION_SECRET not set: using a random dev secret (sessions reset on restart).',
@@ -74,11 +79,15 @@ const SESSION_SECRET = (() => {
   return crypto.randomBytes(32).toString('hex');
 })();
 
-if (IS_PRODUCTION && !USE_KV) {
+if (IS_VERCEL && !USE_FIRESTORE) {
+  // Vercel's filesystem is read-only and not shared between invocations.
+  CONFIG_ERRORS.push(
+    'Database is not configured. Set FIREBASE_SERVICE_ACCOUNT to a Firebase service account key so data is stored in Firestore.',
+  );
+} else if (IS_PRODUCTION && !USE_FIRESTORE) {
   console.warn(
-    'WARNING: KV_REST_API_URL/KV_REST_API_TOKEN not set. Data is stored in ' +
-      '.testpool-data.json on local disk, which is lost on serverless/container ' +
-      'hosts (Vercel, Cloud Run). Configure KV for production persistence.',
+    'WARNING: FIREBASE_SERVICE_ACCOUNT not set. Data is stored in ' +
+      '.testpool-data.json on local disk. Set it to use Firestore.',
   );
 }
 
@@ -119,126 +128,24 @@ function rateLimit(maxRequests: number, windowMs: number) {
   };
 }
 
-function loadFirebaseProjectId(): string {
-  try {
-    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    const raw = fs.readFileSync(cfgPath, 'utf-8');
-    const parsed = JSON.parse(raw) as {projectId?: string};
-    return String(parsed.projectId || '').trim();
-  } catch {
-    return '';
-  }
-}
+const FIREBASE_PROJECT_ID = String(firebaseAppletConfig.projectId || '').trim();
 
-const FIREBASE_PROJECT_ID = loadFirebaseProjectId();
-
-interface LocalStore {
-  campaigns: Record<string, ServerCampaignRecord>;
-  users?: Record<string, ServerUserRecord>;
-}
-
-const INDEX_KEY = 'testpool:campaigns:index';
-const USERS_INDEX_KEY = 'testpool:users:index';
-
-function campaignKey(id: string): string {
-  return `testpool:campaign:${id}`;
-}
-
-function userKey(uid: string): string {
-  return `testpool:user:${uid}`;
-}
-
-async function kvCommand(args: unknown[]): Promise<unknown> {
-  const res = await fetch(KV_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${KV_TOKEN}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(args),
-  });
-  if (!res.ok) {
-    throw new Error(`KV request failed with status ${res.status}`);
-  }
-  const data = (await res.json()) as {result?: unknown; error?: string};
-  if (data.error) {
-    throw new Error(data.error);
-  }
-  return data.result;
-}
-
-function readLocalStore(): LocalStore {
-  try {
-    if (!fs.existsSync(DATA_FILE)) {
-      return {campaigns: {}, users: {}};
-    }
-    const raw = fs.readFileSync(DATA_FILE, 'utf-8');
-    const parsed = JSON.parse(raw) as LocalStore;
-    if (!parsed || typeof parsed !== 'object') {
-      return {campaigns: {}, users: {}};
-    }
-    return {
-      campaigns: parsed.campaigns || {},
-      users: parsed.users || {},
-    };
-  } catch {
-    return {campaigns: {}, users: {}};
-  }
-}
-
-function writeLocalStore(store: LocalStore): void {
-  fs.writeFileSync(DATA_FILE, JSON.stringify(store, null, 2), 'utf-8');
-}
+const storage = () => getStorage(FIREBASE_PROJECT_ID);
 
 async function getUserByUid(uid: string): Promise<ServerUserRecord | null> {
-  if (USE_KV) {
-    const raw = await kvCommand(['GET', userKey(uid)]);
-    if (typeof raw === 'string') return JSON.parse(raw) as ServerUserRecord;
-    if (raw && typeof raw === 'object') return raw as ServerUserRecord;
-    return null;
-  }
-  const store = readLocalStore();
-  return store.users?.[uid] ?? null;
+  return (await storage()).getUser(uid);
 }
 
 async function listUsers(): Promise<ServerUserRecord[]> {
-  if (USE_KV) {
-    const rawIds = await kvCommand(['GET', USERS_INDEX_KEY]);
-    const ids: string[] =
-      typeof rawIds === 'string' ? (JSON.parse(rawIds) as string[]) : [];
-    const results: ServerUserRecord[] = [];
-    for (const uid of ids) {
-      const u = await getUserByUid(uid);
-      if (u) results.push(u);
-    }
-    return results;
-  }
-  const store = readLocalStore();
-  return Object.values(store.users || {});
+  return (await storage()).listUsers();
 }
 
 async function getUserByEmail(email: string): Promise<ServerUserRecord | null> {
-  const normalized = email.trim().toLowerCase();
-  const all = await listUsers();
-  return all.find((u) => u.email.toLowerCase() === normalized) ?? null;
+  return (await storage()).getUserByEmail(email);
 }
 
 async function saveUserRecord(user: ServerUserRecord): Promise<void> {
-  if (USE_KV) {
-    await kvCommand(['SET', userKey(user.uid), JSON.stringify(user)]);
-    const rawIds = await kvCommand(['GET', USERS_INDEX_KEY]);
-    const ids: string[] =
-      typeof rawIds === 'string' ? (JSON.parse(rawIds) as string[]) : [];
-    if (!ids.includes(user.uid)) {
-      ids.unshift(user.uid);
-      await kvCommand(['SET', USERS_INDEX_KEY, JSON.stringify(ids)]);
-    }
-    return;
-  }
-  const store = readLocalStore();
-  store.users = store.users || {};
-  store.users[user.uid] = user;
-  writeLocalStore(store);
+  await (await storage()).saveUser(user);
 }
 
 function sanitizeUser(user: ServerUserRecord): AuthUser {
@@ -429,72 +336,19 @@ async function requireAuth(
 async function getCampaignRecord(
   id: string,
 ): Promise<ServerCampaignRecord | null> {
-  if (USE_KV) {
-    const raw = await kvCommand(['GET', campaignKey(id)]);
-    if (typeof raw === 'string') {
-      return JSON.parse(raw) as ServerCampaignRecord;
-    }
-    if (raw && typeof raw === 'object') {
-      return raw as ServerCampaignRecord;
-    }
-    return null;
-  }
-  const store = readLocalStore();
-  return store.campaigns[id] ?? null;
+  return (await storage()).getCampaign(id);
 }
 
 async function saveCampaignRecord(record: ServerCampaignRecord): Promise<void> {
-  if (USE_KV) {
-    await kvCommand(['SET', campaignKey(record.id), JSON.stringify(record)]);
-    const rawIds = await kvCommand(['GET', INDEX_KEY]);
-    const ids: string[] =
-      typeof rawIds === 'string' ? (JSON.parse(rawIds) as string[]) : [];
-    if (!ids.includes(record.id)) {
-      ids.unshift(record.id);
-      await kvCommand(['SET', INDEX_KEY, JSON.stringify(ids)]);
-    }
-    return;
-  }
-  const store = readLocalStore();
-  store.campaigns[record.id] = record;
-  writeLocalStore(store);
+  await (await storage()).saveCampaign(record);
 }
 
 async function deleteCampaignRecord(id: string): Promise<boolean> {
-  if (USE_KV) {
-    const existing = await getCampaignRecord(id);
-    if (!existing) return false;
-    await kvCommand(['DEL', campaignKey(id)]);
-    const rawIds = await kvCommand(['GET', INDEX_KEY]);
-    const ids: string[] =
-      typeof rawIds === 'string' ? (JSON.parse(rawIds) as string[]) : [];
-    const nextIds = ids.filter((item) => item !== id);
-    await kvCommand(['SET', INDEX_KEY, JSON.stringify(nextIds)]);
-    return true;
-  }
-  const store = readLocalStore();
-  if (!store.campaigns[id]) return false;
-  delete store.campaigns[id];
-  writeLocalStore(store);
-  return true;
+  return (await storage()).deleteCampaign(id);
 }
 
 async function listCampaignRecords(): Promise<ServerCampaignRecord[]> {
-  if (USE_KV) {
-    const rawIds = await kvCommand(['GET', INDEX_KEY]);
-    const ids: string[] =
-      typeof rawIds === 'string' ? (JSON.parse(rawIds) as string[]) : [];
-    const results: ServerCampaignRecord[] = [];
-    for (const id of ids) {
-      const rec = await getCampaignRecord(id);
-      if (rec) results.push(rec);
-    }
-    return results.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  }
-  const store = readLocalStore();
-  return Object.values(store.campaigns).sort((a, b) =>
-    b.updatedAt.localeCompare(a.updatedAt),
-  );
+  return (await storage()).listCampaigns();
 }
 
 function clampUserLimits(
@@ -541,17 +395,8 @@ async function findCampaignByCodeOrId(
 ): Promise<ServerCampaignRecord | null> {
   const raw = rawCodeOrId.trim();
   if (!raw) return null;
-  const normalized = raw.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-  const all = await listCampaignRecords();
-  return (
-    all.find(
-      (c) =>
-        (normalized &&
-          c.inviteCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase() ===
-            normalized) ||
-        c.id === raw,
-    ) ?? null
-  );
+  const store = await storage();
+  return (await store.findCampaignByInviteCode(raw)) ?? (await store.getCampaign(raw));
 }
 
 function sanitizeCampaign(
@@ -882,7 +727,8 @@ function recalculateAllLogs(record: ServerCampaignRecord): ServerCampaignRecord 
   return updated;
 }
 
-async function createApp() {
+/** Builds the Express app with all API routes (no frontend, no listen). */
+export function createApiApp(): Express {
   const app = express();
   app.disable('x-powered-by');
   // Behind a proxy (Vercel, Cloud Run, nginx) so req.ip is the client address.
@@ -893,6 +739,11 @@ async function createApp() {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     next();
   });
+  if (CONFIG_ERRORS.length > 0) {
+    app.use('/api', (_req: Request, res: Response) => {
+      res.status(503).json({error: `Server misconfigured: ${CONFIG_ERRORS.join(' ')}`});
+    });
+  }
   app.use(express.json({limit: '6mb'}));
   const authLimiter = rateLimit(20, 15 * 60 * 1000);
   app.post(
@@ -1101,6 +952,16 @@ async function createApp() {
         return;
       }
 
+      // New Google account with no role chosen yet (plain "Sign in with
+      // Google"): let the client run the account setup step instead of
+      // silently creating a tester account.
+      if (body.accountRole !== 'admin' && body.accountRole !== 'user') {
+        res
+          .status(404)
+          .json({error: 'Account setup required', needsOnboarding: true});
+        return;
+      }
+
       const accountRole: AccountRole =
         body.accountRole === 'admin' ? 'admin' : 'user';
       const displayName =
@@ -1184,15 +1045,7 @@ async function createApp() {
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const authUser = req.authUser!;
-        if (USE_KV) {
-          await kvCommand(['DEL', userKey(authUser.uid)]);
-        } else {
-          const store = readLocalStore();
-          if (store.users && store.users[authUser.uid]) {
-            delete store.users[authUser.uid];
-            writeLocalStore(store);
-          }
-        }
+        await (await storage()).deleteUser(authUser.uid);
         if (authUser.accountRole === 'admin') {
           const allComps = await listCampaignRecords();
           for (const c of allComps) {
@@ -2607,7 +2460,17 @@ async function createApp() {
     },
   );
 
-  // Frontend middleware / static serving
+  // Unknown API routes get a JSON 404 rather than falling through to the SPA.
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({error: 'Not found'});
+  });
+
+  return app;
+}
+
+/** Long-running server: API plus the Vite dev server or the built frontend. */
+async function startServer(): Promise<void> {
+  const app = createApiApp();
   if (process.env.NODE_ENV !== 'production') {
     const {createServer: createViteServer} = await import('vite');
     const vite = await createViteServer({
@@ -2618,9 +2481,6 @@ async function createApp() {
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
-    app.use('/api', (_req: Request, res: Response) => {
-      res.status(404).json({error: 'Not found'});
-    });
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
@@ -2631,4 +2491,9 @@ async function createApp() {
   });
 }
 
-void createApp();
+// On Vercel the app is imported by the api/ function instead of listening.
+if (!IS_VERCEL) {
+  void startServer();
+}
+
+export default IS_VERCEL ? createApiApp() : undefined;

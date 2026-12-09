@@ -207,7 +207,7 @@ export function CreateCampaignPage({onNavigate}: CreateCampaignPageProps) {
           </p>
 
           <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="grid sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-sm font-semibold text-slate-700 mb-1.5">
                   Campaign Name

@@ -118,7 +118,7 @@ export function GuidePage({onNavigate}: GuidePageProps) {
             </p>
           </div>
 
-          <div className="grid sm:grid-cols-2 gap-4 mb-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
             <div className="p-4 rounded-xl border border-slate-200 bg-white">
               <div className="flex items-center gap-2 font-display text-sm font-bold text-slate-900 mb-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-700" />
@@ -153,7 +153,7 @@ export function GuidePage({onNavigate}: GuidePageProps) {
         </section>
 
         {/* Evidence Drive, Authority Notifications & Custom Fields */}
-        <section className="grid sm:grid-cols-3 gap-4">
+        <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-white border border-slate-200 rounded-2xl p-5 spring-card">
             <div className="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center mb-3">
               <FolderOpen className="w-4 h-4 text-slate-900" />

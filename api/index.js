@@ -1,0 +1,2434 @@
+// server.ts
+import crypto from "node:crypto";
+import path2 from "node:path";
+import dotenv from "dotenv";
+import express from "express";
+
+// firebase-applet-config.json
+var firebase_applet_config_default = {
+  projectId: "gen-lang-client-0382001148",
+  appId: "1:828807068817:web:81d6bb09024d7840085330",
+  apiKey: "AIzaSyDUyY6jObbIycqRpoxM-HWZj7qsl5-Yn_I",
+  authDomain: "gen-lang-client-0382001148.firebaseapp.com",
+  storageBucket: "gen-lang-client-0382001148.firebasestorage.app",
+  messagingSenderId: "828807068817",
+  measurementId: "",
+  oAuthClientId: "828807068817-bbonct56cad136vsom64558pujqjjep2.apps.googleusercontent.com",
+  recaptchaSiteKey: ""
+};
+
+// server/storage.ts
+import fs from "node:fs";
+import path from "node:path";
+function normalizeInviteCode(code) {
+  return code.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+}
+function byUpdatedDesc(a, b) {
+  return b.updatedAt.localeCompare(a.updatedAt);
+}
+var USERS = "users";
+var CAMPAIGNS = "campaigns";
+function parseServiceAccount(raw) {
+  const text = raw.trim().startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf-8");
+  const parsed = JSON.parse(text);
+  if (parsed.private_key) {
+    parsed.private_key = parsed.private_key.replace(/\\n/g, "\n");
+  }
+  return parsed;
+}
+async function createFirestoreStorage(serviceAccountRaw, projectId) {
+  const { cert, getApps, initializeApp } = await import("firebase-admin/app");
+  const { getFirestore } = await import("firebase-admin/firestore");
+  const account = parseServiceAccount(serviceAccountRaw);
+  const app = getApps().find((a) => a.name === "testpool-server") ?? initializeApp(
+    {
+      credential: cert(account),
+      projectId: account.project_id || projectId
+    },
+    "testpool-server"
+  );
+  const db = getFirestore(app);
+  const decode = (doc) => {
+    const data = doc.exists ? doc.get("data") : null;
+    return typeof data === "string" ? JSON.parse(data) : null;
+  };
+  return {
+    kind: "firestore",
+    async getUser(uid) {
+      return decode(await db.collection(USERS).doc(uid).get());
+    },
+    async getUserByEmail(email) {
+      const snap = await db.collection(USERS).where("email", "==", email.trim().toLowerCase()).limit(1).get();
+      return snap.empty ? null : decode(snap.docs[0]);
+    },
+    async listUsers() {
+      const snap = await db.collection(USERS).get();
+      return snap.docs.map((d) => decode(d)).filter((u) => u !== null);
+    },
+    async saveUser(user) {
+      await db.collection(USERS).doc(user.uid).set({
+        data: JSON.stringify(user),
+        email: user.email.trim().toLowerCase(),
+        updatedAt: user.updatedAt ?? (/* @__PURE__ */ new Date()).toISOString()
+      });
+    },
+    async deleteUser(uid) {
+      await db.collection(USERS).doc(uid).delete();
+    },
+    async getCampaign(id) {
+      return decode(
+        await db.collection(CAMPAIGNS).doc(id).get()
+      );
+    },
+    async findCampaignByInviteCode(code) {
+      const key = normalizeInviteCode(code);
+      if (!key) return null;
+      const snap = await db.collection(CAMPAIGNS).where("inviteKey", "==", key).limit(1).get();
+      return snap.empty ? null : decode(snap.docs[0]);
+    },
+    async listCampaigns() {
+      const snap = await db.collection(CAMPAIGNS).get();
+      return snap.docs.map((d) => decode(d)).filter((c) => c !== null).sort(byUpdatedDesc);
+    },
+    async saveCampaign(record) {
+      await db.collection(CAMPAIGNS).doc(record.id).set({
+        data: JSON.stringify(record),
+        inviteKey: normalizeInviteCode(record.inviteCode || ""),
+        ownerId: record.ownerId ?? null,
+        updatedAt: record.updatedAt
+      });
+    },
+    async deleteCampaign(id) {
+      const ref = db.collection(CAMPAIGNS).doc(id);
+      if (!(await ref.get()).exists) return false;
+      await ref.delete();
+      return true;
+    }
+  };
+}
+function createLocalFileStorage(file) {
+  const read = () => {
+    try {
+      if (!fs.existsSync(file)) return { campaigns: {}, users: {} };
+      const parsed = JSON.parse(fs.readFileSync(file, "utf-8"));
+      return {
+        campaigns: parsed?.campaigns || {},
+        users: parsed?.users || {}
+      };
+    } catch {
+      return { campaigns: {}, users: {} };
+    }
+  };
+  const write = (store) => fs.writeFileSync(file, JSON.stringify(store, null, 2), "utf-8");
+  return {
+    kind: "local-file",
+    async getUser(uid) {
+      return read().users[uid] ?? null;
+    },
+    async getUserByEmail(email) {
+      const normalized = email.trim().toLowerCase();
+      return Object.values(read().users).find(
+        (u) => u.email.toLowerCase() === normalized
+      ) ?? null;
+    },
+    async listUsers() {
+      return Object.values(read().users);
+    },
+    async saveUser(user) {
+      const store = read();
+      store.users[user.uid] = user;
+      write(store);
+    },
+    async deleteUser(uid) {
+      const store = read();
+      if (store.users[uid]) {
+        delete store.users[uid];
+        write(store);
+      }
+    },
+    async getCampaign(id) {
+      return read().campaigns[id] ?? null;
+    },
+    async findCampaignByInviteCode(code) {
+      const key = normalizeInviteCode(code);
+      if (!key) return null;
+      return Object.values(read().campaigns).find(
+        (c) => normalizeInviteCode(c.inviteCode || "") === key
+      ) ?? null;
+    },
+    async listCampaigns() {
+      return Object.values(read().campaigns).sort(byUpdatedDesc);
+    },
+    async saveCampaign(record) {
+      const store = read();
+      store.campaigns[record.id] = record;
+      write(store);
+    },
+    async deleteCampaign(id) {
+      const store = read();
+      if (!store.campaigns[id]) return false;
+      delete store.campaigns[id];
+      write(store);
+      return true;
+    }
+  };
+}
+var storagePromise = null;
+function getStorage(projectId) {
+  if (!storagePromise) {
+    const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT?.trim() || "";
+    storagePromise = serviceAccount ? createFirestoreStorage(serviceAccount, projectId) : Promise.resolve(
+      createLocalFileStorage(
+        path.resolve(process.cwd(), ".testpool-data.json")
+      )
+    );
+    storagePromise.catch(() => {
+      storagePromise = null;
+    });
+  }
+  return storagePromise;
+}
+
+// src/lib/calculate.ts
+var LEVELS = [
+  { name: "Newbie", minXp: 0, badge: "L1" },
+  { name: "Scout", minXp: 100, badge: "L2" },
+  { name: "Hunter", minXp: 250, badge: "L3" },
+  { name: "Guardian", minXp: 400, badge: "L4" },
+  { name: "Champion", minXp: 600, badge: "L5" }
+];
+var LEAGUE_ORDER = [
+  "Bronze",
+  "Silver",
+  "Gold",
+  "Diamond"
+];
+function getLocalDateString(date = /* @__PURE__ */ new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+function parseDateUtc(dateStr) {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  if (!y || !m || !d) return NaN;
+  return Date.UTC(y, m - 1, d);
+}
+function addDaysToDateStr(dateStr, offsetDays) {
+  const ms = parseDateUtc(dateStr);
+  if (Number.isNaN(ms)) return dateStr;
+  const next = new Date(ms + offsetDays * 864e5);
+  const y = next.getUTCFullYear();
+  const m = String(next.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(next.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+function getCampaignTotalDays(startDate, endDate) {
+  const startMs = parseDateUtc(startDate);
+  const endMs = parseDateUtc(endDate);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) {
+    return 1;
+  }
+  return Math.floor((endMs - startMs) / 864e5) + 1;
+}
+function getDayNumberForDate(startDate, logDate) {
+  const startMs = parseDateUtc(startDate);
+  const logMs = parseDateUtc(logDate);
+  if (Number.isNaN(startMs) || Number.isNaN(logMs)) return 1;
+  const diff = Math.floor((logMs - startMs) / 864e5) + 1;
+  return Math.max(1, diff);
+}
+function calculateLogXp(testResult, severity, isDuplicate, pointsConfig, manualXp) {
+  if (typeof manualXp === "number" && Number.isFinite(manualXp) && manualXp >= 0) {
+    return Math.round(manualXp);
+  }
+  if (testResult === "Pass") {
+    return pointsConfig.pass;
+  }
+  switch (severity) {
+    case "Minor":
+      return isDuplicate ? pointsConfig.minorDup : pointsConfig.minorFull;
+    case "Major":
+      return isDuplicate ? pointsConfig.majorDup : pointsConfig.majorFull;
+    case "Critical":
+      return isDuplicate ? pointsConfig.criticalDup : pointsConfig.criticalFull;
+    case "Improvement":
+      return isDuplicate ? pointsConfig.improvementDup : pointsConfig.improvementFull;
+    case "None":
+    default:
+      return pointsConfig.pass;
+  }
+}
+function mround(value, step) {
+  if (!Number.isFinite(value)) return 0;
+  if (!step || step <= 0) return Math.round(value);
+  return Math.round(value / step) * step;
+}
+function calculateLevel(totalXp) {
+  let currentIndex = 0;
+  for (let i = 0; i < LEVELS.length; i += 1) {
+    if (totalXp >= LEVELS[i].minXp) {
+      currentIndex = i;
+    }
+  }
+  const current = LEVELS[currentIndex];
+  const next = currentIndex < LEVELS.length - 1 ? LEVELS[currentIndex + 1] : null;
+  if (!next) {
+    return {
+      current,
+      next: null,
+      progress: 1,
+      xpToNext: 0,
+      isMax: true
+    };
+  }
+  const span = Math.max(1, next.minXp - current.minXp);
+  const progress = Math.min(1, Math.max(0, (totalXp - current.minXp) / span));
+  return {
+    current,
+    next,
+    progress,
+    xpToNext: Math.max(0, next.minXp - totalXp),
+    isMax: false
+  };
+}
+function calculateBadges(testerLogs, daysLogged, totalDays) {
+  const badges = [];
+  const bugLogs = testerLogs.filter((l) => l.testResult === "Fail");
+  if (bugLogs.length > 0) {
+    badges.push("first-bug");
+  }
+  if (bugLogs.some((l) => l.severity === "Critical")) {
+    badges.push("critical-hunter");
+  }
+  if (daysLogged >= Math.min(7, totalDays) && daysLogged >= totalDays) {
+    badges.push("7-day-warrior");
+  }
+  const uniqueFindings = bugLogs.filter(
+    (l) => !l.isDuplicate && l.severity !== "None"
+  );
+  if (uniqueFindings.length >= 3) {
+    badges.push("duplicate-slayer");
+  }
+  if (testerLogs.some((l) => l.severity === "Improvement")) {
+    badges.push("improvement-star");
+  }
+  return badges;
+}
+function calculateStreakState(uniqueDates, campaignStart, campaignEnd, todayStr) {
+  const dateSet = new Set(uniqueDates);
+  const loggedToday = dateSet.has(todayStr);
+  const inSprint = todayStr >= campaignStart && todayStr <= campaignEnd;
+  const afterSprint = todayStr > campaignEnd;
+  let anchor = todayStr;
+  if (afterSprint) {
+    anchor = campaignEnd;
+  }
+  const countBackwards = (startDay) => {
+    let count = 0;
+    let cursor = startDay;
+    while (dateSet.has(cursor)) {
+      count += 1;
+      cursor = addDaysToDateStr(cursor, -1);
+    }
+    return count;
+  };
+  if (dateSet.has(anchor)) {
+    return {
+      streak: countBackwards(anchor),
+      loggedToday,
+      needsLogToday: inSprint && !loggedToday,
+      streakBroken: false
+    };
+  }
+  const yesterday = addDaysToDateStr(anchor, -1);
+  if (dateSet.has(yesterday) && !afterSprint) {
+    return {
+      streak: countBackwards(yesterday),
+      loggedToday,
+      needsLogToday: inSprint && !loggedToday,
+      streakBroken: false
+    };
+  }
+  if (todayStr <= campaignStart) {
+    const sorted = [...dateSet].sort();
+    const latest = sorted[sorted.length - 1];
+    if (latest && (latest === todayStr || latest === yesterday)) {
+      return {
+        streak: countBackwards(latest),
+        loggedToday,
+        needsLogToday: !loggedToday,
+        streakBroken: false
+      };
+    }
+    return {
+      streak: 0,
+      loggedToday,
+      needsLogToday: todayStr === campaignStart && !loggedToday,
+      streakBroken: false
+    };
+  }
+  return {
+    streak: 0,
+    loggedToday,
+    needsLogToday: inSprint && !loggedToday,
+    streakBroken: uniqueDates.length > 0
+  };
+}
+function promoteLeague(current) {
+  const idx = LEAGUE_ORDER.indexOf(current);
+  if (idx < 0 || idx >= LEAGUE_ORDER.length - 1) return current;
+  return LEAGUE_ORDER[idx + 1];
+}
+function isCampaignExpiredByClock(campaign, now = /* @__PURE__ */ new Date()) {
+  const todayStr = getLocalDateString(now);
+  return todayStr > campaign.endDate;
+}
+function calculateCampaignSummary(campaign, now = /* @__PURE__ */ new Date()) {
+  const todayStr = getLocalDateString(now);
+  const totalDays = getCampaignTotalDays(campaign.startDate, campaign.endDate);
+  const effectiveLocked = campaign.isLocked || isCampaignExpiredByClock(campaign, now);
+  const logsByTester = /* @__PURE__ */ new Map();
+  for (const tester of campaign.testers) {
+    logsByTester.set(tester.id, []);
+  }
+  for (const log of campaign.logs) {
+    const arr = logsByTester.get(log.testerId);
+    if (arr) {
+      arr.push(log);
+    } else {
+      logsByTester.set(log.testerId, [log]);
+    }
+  }
+  const sharingMode = campaign.sharingMode || "auto";
+  const overrides = campaign.manualOverrides || {};
+  const prelim = campaign.testers.map((tester) => {
+    const override = overrides[tester.id];
+    const testerLogs = (logsByTester.get(tester.id) ?? []).map((log) => ({
+      ...log,
+      xp: calculateLogXp(
+        log.testResult,
+        log.severity,
+        log.isDuplicate,
+        campaign.pointsConfig,
+        log.manualXp
+      )
+    }));
+    const uniqueDates = Array.from(new Set(testerLogs.map((l) => l.date)));
+    const daysLogged = uniqueDates.length;
+    const baseXp = testerLogs.reduce((sum, l) => sum + l.xp, 0);
+    const streakBonusApplied = daysLogged >= totalDays ? campaign.streakBonus : 0;
+    const autoTotalXp = baseXp + streakBonusApplied;
+    const totalXp = typeof override?.manualXp === "number" && Number.isFinite(override.manualXp) && override.manualXp >= 0 ? Math.round(override.manualXp) : autoTotalXp;
+    const autoParticipation = daysLogged >= totalDays ? campaign.maxParticipation : daysLogged * campaign.dailyRate;
+    const participationMoney = sharingMode === "manual_percent" ? 0 : sharingMode === "manual_amount" && typeof override?.participationAmount === "number" && Number.isFinite(override.participationAmount) ? Math.max(0, override.participationAmount) : autoParticipation;
+    const streakState = calculateStreakState(
+      uniqueDates,
+      campaign.startDate,
+      campaign.endDate,
+      todayStr
+    );
+    const qualifiesForPerformance = daysLogged >= campaign.minDaysToQualify;
+    const levelInfo = calculateLevel(totalXp);
+    const badges = calculateBadges(testerLogs, daysLogged, totalDays);
+    return {
+      tester,
+      override,
+      logs: testerLogs,
+      casesCount: testerLogs.length,
+      daysLogged,
+      streak: streakState.streak,
+      loggedToday: streakState.loggedToday,
+      needsLogToday: streakState.needsLogToday,
+      streakBroken: streakState.streakBroken,
+      baseXp,
+      streakBonusApplied,
+      totalXp,
+      participationMoney,
+      qualifiesForPerformance,
+      levelInfo,
+      badges
+    };
+  });
+  const totalParticipation = prelim.reduce(
+    (sum, item) => sum + item.participationMoney,
+    0
+  );
+  const performancePot = Math.max(0, campaign.totalPool - totalParticipation);
+  const qualifiers = prelim.filter((p) => p.qualifiesForPerformance);
+  const totalQualifierXp = qualifiers.reduce((sum, p) => sum + p.totalXp, 0);
+  const withEarnings = prelim.map((item) => {
+    const ov = item.override;
+    let performanceShare = 0;
+    let totalEarnings = 0;
+    let roundedPayout = 0;
+    let isManualPayout = false;
+    let manualSharePercent;
+    if (sharingMode === "manual_percent") {
+      const pct = Math.max(0, ov?.sharePercent ?? 0);
+      manualSharePercent = pct;
+      performanceShare = campaign.totalPool * pct / 100;
+      totalEarnings = performanceShare;
+      roundedPayout = mround(totalEarnings, campaign.roundingStep);
+      isManualPayout = true;
+    } else if (sharingMode === "manual_amount") {
+      performanceShare = Math.max(0, ov?.performanceAmount ?? 0);
+      if (typeof ov?.finalPayout === "number" && Number.isFinite(ov.finalPayout)) {
+        totalEarnings = Math.max(0, ov.finalPayout);
+        roundedPayout = Math.round(totalEarnings);
+      } else {
+        totalEarnings = item.participationMoney + performanceShare;
+        roundedPayout = mround(totalEarnings, campaign.roundingStep);
+      }
+      isManualPayout = true;
+    } else {
+      performanceShare = !item.qualifiesForPerformance || totalQualifierXp <= 0 ? 0 : item.totalXp / totalQualifierXp * performancePot;
+      totalEarnings = item.participationMoney + performanceShare;
+      roundedPayout = mround(totalEarnings, campaign.roundingStep);
+    }
+    return {
+      ...item,
+      performanceShare,
+      totalEarnings,
+      roundedPayout,
+      isManualPayout,
+      manualSharePercent
+    };
+  });
+  withEarnings.sort((a, b) => {
+    if (b.totalXp !== a.totalXp) return b.totalXp - a.totalXp;
+    if (b.roundedPayout !== a.roundedPayout)
+      return b.roundedPayout - a.roundedPayout;
+    if (b.daysLogged !== a.daysLogged) return b.daysLogged - a.daysLogged;
+    if (b.casesCount !== a.casesCount) return b.casesCount - a.casesCount;
+    return a.tester.name.localeCompare(b.tester.name);
+  });
+  const standings = withEarnings.map((item, idx) => {
+    const rank = idx + 1;
+    const effectiveLeague = effectiveLocked && rank <= 3 && item.totalXp > 0 ? promoteLeague(item.tester.league) : item.tester.league;
+    return {
+      rank,
+      tester: item.tester,
+      logs: item.logs,
+      casesCount: item.casesCount,
+      daysLogged: item.daysLogged,
+      streak: item.streak,
+      loggedToday: item.loggedToday,
+      needsLogToday: item.needsLogToday,
+      streakBroken: item.streakBroken,
+      baseXp: item.baseXp,
+      streakBonusApplied: item.streakBonusApplied,
+      totalXp: item.totalXp,
+      participationMoney: item.participationMoney,
+      qualifiesForPerformance: item.qualifiesForPerformance,
+      performanceShare: item.performanceShare,
+      totalEarnings: item.totalEarnings,
+      roundedPayout: item.roundedPayout,
+      levelInfo: item.levelInfo,
+      badges: item.badges,
+      effectiveLeague,
+      isManualPayout: item.isManualPayout,
+      manualSharePercent: item.manualSharePercent
+    };
+  });
+  return {
+    totalDays,
+    totalParticipation,
+    performancePot,
+    totalQualifierXp,
+    qualifiersCount: qualifiers.length,
+    standings,
+    effectiveLocked
+  };
+}
+
+// src/lib/seed.ts
+var DEFAULT_POINTS_CONFIG = {
+  minorFull: 10,
+  minorDup: 5,
+  majorFull: 40,
+  majorDup: 20,
+  criticalFull: 100,
+  criticalDup: 50,
+  improvementFull: 20,
+  improvementDup: 10,
+  pass: 0
+};
+var DEFAULT_VISIBLE_FIELDS = {
+  scenarioId: true,
+  priority: true,
+  prerequisite: true,
+  steps: true,
+  inputs: true,
+  expectedOutput: true,
+  actualOutput: true,
+  device: true,
+  screenshot: true,
+  comments: true,
+  moduleName: true,
+  releaseVersion: true,
+  designedMeta: true,
+  dependencies: true,
+  testTitle: true,
+  postCondition: true
+};
+var CODE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+function randomSegment(length) {
+  let out = "";
+  for (let i = 0; i < length; i += 1) {
+    out += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+  }
+  return out;
+}
+function generateInviteCode(_seedName) {
+  return `${randomSegment(3)}-${randomSegment(4)}-${randomSegment(3)}`;
+}
+function generateId(prefix) {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}-${Date.now().toString(36)}-${rand}`;
+}
+
+// src/lib/versioning.ts
+function isValidGoogleDriveUrl(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === "drive.google.com" || host.endsWith(".drive.google.com") || host === "docs.google.com" || host.endsWith(".docs.google.com");
+  } catch {
+    return false;
+  }
+}
+function extractDriveFolderId(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const folderMatch = trimmed.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+  if (folderMatch) return folderMatch[1];
+  const idParamMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (idParamMatch) return idParamMatch[1];
+  if (/^[a-zA-Z0-9_-]{10,80}$/.test(trimmed)) return trimmed;
+  return "";
+}
+
+// src/types/testpool.ts
+var MIN_CAMPAIGN_USERS = 5;
+var MAX_CAMPAIGN_USERS = 15;
+
+// server.ts
+dotenv.config();
+var PORT = Number(process.env.PORT || 3e3);
+var USE_FIRESTORE = Boolean(process.env.FIREBASE_SERVICE_ACCOUNT?.trim());
+var IS_VERCEL = Boolean(process.env.VERCEL);
+var IS_PRODUCTION = process.env.NODE_ENV === "production" || IS_VERCEL;
+var CONFIG_ERRORS = [];
+var SESSION_SECRET = (() => {
+  const configured = process.env.SESSION_SECRET?.trim() || "";
+  if (configured) return configured;
+  if (IS_PRODUCTION) {
+    const msg = "SESSION_SECRET is not set. Add it in your hosting environment variables (e.g. `openssl rand -hex 32`).";
+    console.error(`FATAL: ${msg}`);
+    if (!IS_VERCEL) process.exit(1);
+    CONFIG_ERRORS.push(msg);
+    return crypto.randomBytes(32).toString("hex");
+  }
+  console.warn(
+    "SESSION_SECRET not set: using a random dev secret (sessions reset on restart)."
+  );
+  return crypto.randomBytes(32).toString("hex");
+})();
+if (IS_VERCEL && !USE_FIRESTORE) {
+  CONFIG_ERRORS.push(
+    "Database is not configured. Set FIREBASE_SERVICE_ACCOUNT to a Firebase service account key so data is stored in Firestore."
+  );
+} else if (IS_PRODUCTION && !USE_FIRESTORE) {
+  console.warn(
+    "WARNING: FIREBASE_SERVICE_ACCOUNT not set. Data is stored in .testpool-data.json on local disk. Set it to use Firestore."
+  );
+}
+var SUPER_ADMIN_EMAILS = new Set(
+  (process.env.SUPER_ADMIN_EMAILS ?? "greatifet12@gmail.com").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)
+);
+function isSuperAdminEmail(email) {
+  return Boolean(email && SUPER_ADMIN_EMAILS.has(email.toLowerCase()));
+}
+function rateLimit(maxRequests, windowMs) {
+  const hits = /* @__PURE__ */ new Map();
+  return (req, res, next) => {
+    const now = Date.now();
+    const key = req.ip || "unknown";
+    const entry = hits.get(key);
+    if (!entry || entry.resetAt <= now) {
+      hits.set(key, { count: 1, resetAt: now + windowMs });
+      if (hits.size > 1e4) {
+        for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
+      }
+      next();
+      return;
+    }
+    entry.count += 1;
+    if (entry.count > maxRequests) {
+      res.setHeader("Retry-After", String(Math.ceil((entry.resetAt - now) / 1e3)));
+      res.status(429).json({ error: "Too many attempts. Please try again later." });
+      return;
+    }
+    next();
+  };
+}
+var FIREBASE_PROJECT_ID = String(firebase_applet_config_default.projectId || "").trim();
+var storage = () => getStorage(FIREBASE_PROJECT_ID);
+async function getUserByUid(uid) {
+  return (await storage()).getUser(uid);
+}
+async function listUsers() {
+  return (await storage()).listUsers();
+}
+async function getUserByEmail(email) {
+  return (await storage()).getUserByEmail(email);
+}
+async function saveUserRecord(user) {
+  await (await storage()).saveUser(user);
+}
+function sanitizeUser(user) {
+  const { passwordHash: _ph, passwordSalt: _ps, updatedAt: _u, ...pub } = user;
+  return { ...pub, isSuperAdmin: isSuperAdminEmail(user.email) };
+}
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(password, salt, 64).toString("hex");
+  return { salt, hash };
+}
+function verifyPassword(password, salt, hash) {
+  const derived = crypto.scryptSync(password, salt, 64);
+  const stored = Buffer.from(hash, "hex");
+  if (derived.length !== stored.length) return false;
+  return crypto.timingSafeEqual(derived, stored);
+}
+function signCustomToken(user) {
+  const payload = {
+    uid: user.uid,
+    email: user.email,
+    accountRole: user.accountRole,
+    exp: Math.floor(Date.now() / 1e3) + 60 * 60 * 24 * 7
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf-8").toString(
+    "base64url"
+  );
+  const sig = crypto.createHmac("sha256", SESSION_SECRET).update(payloadB64).digest("base64url");
+  return `tp1.${payloadB64}.${sig}`;
+}
+function verifyCustomToken(token) {
+  const parts = token.split(".");
+  if (parts.length !== 3 || parts[0] !== "tp1") return null;
+  const [, payloadB64, sigB64] = parts;
+  const expectedSig = crypto.createHmac("sha256", SESSION_SECRET).update(payloadB64).digest("base64url");
+  const a = Buffer.from(sigB64);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const decoded = JSON.parse(
+      Buffer.from(payloadB64, "base64url").toString("utf-8")
+    );
+    if (!decoded.uid || decoded.exp < Math.floor(Date.now() / 1e3)) {
+      return null;
+    }
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+var cachedCerts = null;
+async function getFirebasePublicCerts() {
+  const now = Date.now();
+  if (cachedCerts && cachedCerts.expiresAt > now) {
+    return cachedCerts.certs;
+  }
+  const res = await fetch(
+    "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com"
+  );
+  if (!res.ok) {
+    throw new Error("Failed to fetch Firebase public certificates");
+  }
+  const cacheControl = res.headers.get("cache-control") || "";
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/);
+  const maxAgeSec = maxAgeMatch ? Number(maxAgeMatch[1]) : 3600;
+  const certs = await res.json();
+  cachedCerts = { certs, expiresAt: now + maxAgeSec * 1e3 };
+  return certs;
+}
+async function verifyFirebaseIdToken(token) {
+  if (!FIREBASE_PROJECT_ID) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, sigB64] = parts;
+  try {
+    const header = JSON.parse(
+      Buffer.from(headerB64, "base64url").toString("utf-8")
+    );
+    if (header.alg !== "RS256" || !header.kid) return null;
+    const certs = await getFirebasePublicCerts();
+    const pem = certs[header.kid];
+    if (!pem) return null;
+    const verifier = crypto.createVerify("RSA-SHA256");
+    verifier.update(`${headerB64}.${payloadB64}`);
+    const valid = verifier.verify(pem, Buffer.from(sigB64, "base64url"));
+    if (!valid) return null;
+    const claims = JSON.parse(
+      Buffer.from(payloadB64, "base64url").toString("utf-8")
+    );
+    const nowSec = Math.floor(Date.now() / 1e3);
+    if (claims.aud !== FIREBASE_PROJECT_ID || claims.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}` || !claims.sub || claims.exp <= nowSec || claims.iat > nowSec + 300) {
+      return null;
+    }
+    return claims;
+  } catch {
+    return null;
+  }
+}
+async function requireAuth(req, res, next) {
+  const header = req.headers.authorization || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  if (!token) {
+    res.status(401).json({ error: "Authentication required" });
+    return;
+  }
+  if (token.startsWith("tp1.")) {
+    const verified = verifyCustomToken(token);
+    if (!verified) {
+      res.status(401).json({ error: "Session expired. Please sign in again." });
+      return;
+    }
+    const userRecord2 = await getUserByUid(verified.uid);
+    if (!userRecord2) {
+      res.status(401).json({ error: "Account not found" });
+      return;
+    }
+    req.authUser = sanitizeUser(userRecord2);
+    next();
+    return;
+  }
+  const fbClaims = await verifyFirebaseIdToken(token);
+  if (!fbClaims) {
+    res.status(401).json({ error: "Invalid or expired sign-in token" });
+    return;
+  }
+  const userRecord = await getUserByUid(fbClaims.sub);
+  if (!userRecord) {
+    res.status(404).json({ error: "Profile setup not completed" });
+    return;
+  }
+  req.authUser = sanitizeUser(userRecord);
+  next();
+}
+async function getCampaignRecord(id) {
+  return (await storage()).getCampaign(id);
+}
+async function saveCampaignRecord(record) {
+  await (await storage()).saveCampaign(record);
+}
+async function deleteCampaignRecord(id) {
+  return (await storage()).deleteCampaign(id);
+}
+async function listCampaignRecords() {
+  return (await storage()).listCampaigns();
+}
+function clampUserLimits(rawMin, rawMax) {
+  const parsedMax = Number(rawMax);
+  const maxUsers = Number.isFinite(parsedMax) ? Math.min(
+    MAX_CAMPAIGN_USERS,
+    Math.max(MIN_CAMPAIGN_USERS, Math.round(parsedMax))
+  ) : MAX_CAMPAIGN_USERS;
+  const parsedMin = Number(rawMin);
+  let minUsers = Number.isFinite(parsedMin) ? Math.min(
+    MAX_CAMPAIGN_USERS,
+    Math.max(MIN_CAMPAIGN_USERS, Math.round(parsedMin))
+  ) : MIN_CAMPAIGN_USERS;
+  if (minUsers > maxUsers) {
+    minUsers = maxUsers;
+  }
+  return { minUsers, maxUsers };
+}
+function getJoinedTesterCount(record) {
+  return record.testers.filter((t) => t.role !== "admin").length;
+}
+function resolveCompanyName(record) {
+  return record.companyName?.trim() || record.projectName?.trim() || record.ownerName?.trim() || record.name;
+}
+async function findCampaignByCodeOrId(rawCodeOrId) {
+  const raw = rawCodeOrId.trim();
+  if (!raw) return null;
+  const store = await storage();
+  return await store.findCampaignByInviteCode(raw) ?? await store.getCampaign(raw);
+}
+function sanitizeCampaign(record, viewerUid) {
+  const { adminPinHash: _h, adminPinSalt: _s, ...publicFields } = record;
+  const isOwner = Boolean(viewerUid && record.ownerId === viewerUid);
+  const limits = clampUserLimits(record.minUsers, record.maxUsers);
+  return {
+    ...publicFields,
+    companyName: resolveCompanyName(record),
+    ownerEmail: isOwner ? record.ownerEmail : void 0,
+    minUsers: limits.minUsers,
+    maxUsers: limits.maxUsers,
+    customFields: publicFields.customFields ?? [],
+    version: publicFields.version ?? 1,
+    versionHistory: publicFields.versionHistory ?? [],
+    notifications: publicFields.notifications ?? [],
+    testers: publicFields.testers.map((t) => ({
+      ...t,
+      email: isOwner || t.userId === viewerUid ? t.email : void 0
+    })),
+    hasAdminPin: false
+  };
+}
+function buildJoinPreview(record, viewer) {
+  const limits = clampUserLimits(record.minUsers, record.maxUsers);
+  const currentUserCount = getJoinedTesterCount(record);
+  const isOwner = record.ownerId === viewer.uid;
+  const isJoined = record.testers.some((t) => t.userId === viewer.uid);
+  const isAdminBlocked = viewer.accountRole === "admin";
+  const companyConflict = Boolean(
+    viewer.accountRole === "user" && viewer.companyOwnerId && record.ownerId && viewer.companyOwnerId !== record.ownerId
+  );
+  return {
+    id: record.id,
+    name: record.name,
+    companyName: resolveCompanyName(record),
+    companyOwnerId: record.ownerId,
+    ownerName: record.ownerName,
+    inviteCode: record.inviteCode,
+    startDate: record.startDate,
+    endDate: record.endDate,
+    totalPool: record.totalPool,
+    currency: record.currency,
+    dailyRate: record.dailyRate,
+    maxParticipation: record.maxParticipation,
+    streakBonus: record.streakBonus,
+    minDaysToQualify: record.minDaysToQualify,
+    minCasesToQualify: record.minCasesToQualify,
+    roundingStep: record.roundingStep,
+    pointsConfig: record.pointsConfig,
+    sharingMode: record.sharingMode,
+    minUsers: limits.minUsers,
+    maxUsers: limits.maxUsers,
+    currentUserCount,
+    isFull: currentUserCount >= limits.maxUsers,
+    isOwner,
+    isJoined,
+    isAdminBlocked,
+    companyConflict,
+    boundCompanyName: viewer.companyName,
+    isLocked: record.isLocked || isCampaignExpiredByClock(record),
+    version: record.version ?? 1,
+    googleDriveFolderUrl: record.googleDriveFolderUrl,
+    customFields: record.customFields ?? []
+  };
+}
+function buildPublicInvitePreview(record) {
+  const limits = clampUserLimits(record.minUsers, record.maxUsers);
+  const currentUserCount = getJoinedTesterCount(record);
+  return {
+    id: record.id,
+    companyName: resolveCompanyName(record),
+    campaignName: record.name,
+    ownerName: record.ownerName,
+    inviteCode: record.inviteCode,
+    startDate: record.startDate,
+    endDate: record.endDate,
+    minUsers: limits.minUsers,
+    maxUsers: limits.maxUsers,
+    currentUserCount,
+    isFull: currentUserCount >= limits.maxUsers
+  };
+}
+function sanitizeCustomFields(raw, fallback = []) {
+  if (!Array.isArray(raw)) return fallback;
+  const allowedTypes = ["text", "number", "select", "url"];
+  const cleaned = [];
+  const seenIds = /* @__PURE__ */ new Set();
+  for (const item of raw.slice(0, 12)) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item;
+    const label = String(obj.label || "").trim().slice(0, 48);
+    if (!label) continue;
+    let id = String(obj.id || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
+    if (!id) {
+      id = `cf_${cleaned.length + 1}_${label.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 16)}`;
+    }
+    if (seenIds.has(id)) {
+      id = `${id}_${cleaned.length + 1}`;
+    }
+    seenIds.add(id);
+    const type = allowedTypes.includes(
+      obj.type
+    ) ? obj.type : "text";
+    const options = type === "select" && Array.isArray(obj.options) ? obj.options.map((o) => String(o || "").trim().slice(0, 40)).filter(Boolean).slice(0, 15) : void 0;
+    cleaned.push({
+      id,
+      label,
+      type,
+      required: Boolean(obj.required),
+      placeholder: obj.placeholder ? String(obj.placeholder).trim().slice(0, 80) : void 0,
+      ...options && options.length > 0 ? { options } : {}
+    });
+  }
+  return cleaned;
+}
+function appendNotification(existing, item) {
+  const entry = {
+    ...item,
+    id: generateId("ntf"),
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  return [entry, ...existing || []].slice(0, 50);
+}
+function sanitizeNumber(value, fallback, min = 0) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, n);
+}
+function sanitizeCurrency(val) {
+  if (val === "\u20A6" || val === "$" || val === "\xA3" || val === "\u20AC") return val;
+  return "\u20A6";
+}
+function sanitizePointsConfig(raw, fallback) {
+  if (!raw) return fallback;
+  return {
+    minorFull: sanitizeNumber(raw.minorFull, fallback.minorFull),
+    minorDup: sanitizeNumber(raw.minorDup, fallback.minorDup),
+    majorFull: sanitizeNumber(raw.majorFull, fallback.majorFull),
+    majorDup: sanitizeNumber(raw.majorDup, fallback.majorDup),
+    criticalFull: sanitizeNumber(raw.criticalFull, fallback.criticalFull),
+    criticalDup: sanitizeNumber(raw.criticalDup, fallback.criticalDup),
+    improvementFull: sanitizeNumber(
+      raw.improvementFull,
+      fallback.improvementFull
+    ),
+    improvementDup: sanitizeNumber(raw.improvementDup, fallback.improvementDup),
+    pass: sanitizeNumber(raw.pass, fallback.pass)
+  };
+}
+function sanitizeVisibleFields(raw, fallback) {
+  if (!raw) return fallback;
+  return {
+    scenarioId: typeof raw.scenarioId === "boolean" ? raw.scenarioId : fallback.scenarioId,
+    priority: typeof raw.priority === "boolean" ? raw.priority : fallback.priority,
+    prerequisite: typeof raw.prerequisite === "boolean" ? raw.prerequisite : fallback.prerequisite,
+    steps: typeof raw.steps === "boolean" ? raw.steps : fallback.steps,
+    inputs: typeof raw.inputs === "boolean" ? raw.inputs : fallback.inputs,
+    expectedOutput: typeof raw.expectedOutput === "boolean" ? raw.expectedOutput : fallback.expectedOutput,
+    actualOutput: typeof raw.actualOutput === "boolean" ? raw.actualOutput : fallback.actualOutput,
+    device: typeof raw.device === "boolean" ? raw.device : fallback.device,
+    screenshot: typeof raw.screenshot === "boolean" ? raw.screenshot : fallback.screenshot,
+    comments: typeof raw.comments === "boolean" ? raw.comments : fallback.comments,
+    moduleName: typeof raw.moduleName === "boolean" ? raw.moduleName : fallback.moduleName ?? true,
+    releaseVersion: typeof raw.releaseVersion === "boolean" ? raw.releaseVersion : fallback.releaseVersion ?? true,
+    designedMeta: typeof raw.designedMeta === "boolean" ? raw.designedMeta : fallback.designedMeta ?? true,
+    dependencies: typeof raw.dependencies === "boolean" ? raw.dependencies : fallback.dependencies ?? true,
+    testTitle: typeof raw.testTitle === "boolean" ? raw.testTitle : fallback.testTitle ?? true,
+    postCondition: typeof raw.postCondition === "boolean" ? raw.postCondition : fallback.postCondition ?? true
+  };
+}
+function sanitizeSharingMode(val, fallback) {
+  if (val === "auto" || val === "manual_percent" || val === "manual_amount") {
+    return val;
+  }
+  return fallback;
+}
+function sanitizeManualOverrides(raw, fallback) {
+  if (!raw || typeof raw !== "object") return fallback || {};
+  const cleaned = {};
+  for (const [testerId, ov] of Object.entries(raw)) {
+    if (!ov || typeof ov !== "object") continue;
+    const entry = { testerId };
+    if (typeof ov.manualXp === "number" && Number.isFinite(ov.manualXp)) {
+      entry.manualXp = Math.max(0, Math.round(ov.manualXp));
+    }
+    if (typeof ov.sharePercent === "number" && Number.isFinite(ov.sharePercent)) {
+      entry.sharePercent = Math.max(0, ov.sharePercent);
+    }
+    if (typeof ov.participationAmount === "number" && Number.isFinite(ov.participationAmount)) {
+      entry.participationAmount = Math.max(0, ov.participationAmount);
+    }
+    if (typeof ov.performanceAmount === "number" && Number.isFinite(ov.performanceAmount)) {
+      entry.performanceAmount = Math.max(0, ov.performanceAmount);
+    }
+    if (typeof ov.finalPayout === "number" && Number.isFinite(ov.finalPayout)) {
+      entry.finalPayout = Math.max(0, ov.finalPayout);
+    }
+    cleaned[testerId] = entry;
+  }
+  return cleaned;
+}
+function recalculateAllLogs(record) {
+  const updatedLogs = record.logs.map((log) => ({
+    ...log,
+    dayNumber: getDayNumberForDate(record.startDate, log.date),
+    xp: calculateLogXp(
+      log.testResult,
+      log.severity,
+      log.isDuplicate,
+      record.pointsConfig,
+      log.manualXp
+    )
+  }));
+  const updated = {
+    ...record,
+    logs: updatedLogs,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  const summary = calculateCampaignSummary(updated);
+  updated.testers = updated.testers.map((t) => {
+    const st = summary.standings.find((s) => s.tester.id === t.id);
+    if (!st) return t;
+    return {
+      ...t,
+      badges: st.badges,
+      streak: st.streak,
+      league: st.effectiveLeague
+    };
+  });
+  return updated;
+}
+function createApiApp() {
+  const app = express();
+  app.disable("x-powered-by");
+  app.set("trust proxy", 1);
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    next();
+  });
+  if (CONFIG_ERRORS.length > 0) {
+    app.use("/api", (_req, res) => {
+      res.status(503).json({ error: `Server misconfigured: ${CONFIG_ERRORS.join(" ")}` });
+    });
+  }
+  app.use(express.json({ limit: "6mb" }));
+  const authLimiter = rateLimit(20, 15 * 60 * 1e3);
+  app.post(
+    ["/api/auth/login", "/api/auth/register", "/api/auth/google"],
+    authLimiter
+  );
+  app.get("/api/public/invite/:code", async (req, res) => {
+    try {
+      const rawCode = String(req.params.code || "").trim();
+      if (!rawCode) {
+        res.status(400).json({ error: "Invite code is required" });
+        return;
+      }
+      const match = await findCampaignByCodeOrId(rawCode);
+      if (!match) {
+        res.status(404).json({ error: "Invite link not found" });
+        return;
+      }
+      res.json({ invite: buildPublicInvitePreview(match) });
+    } catch (err) {
+      console.error("GET /api/public/invite/:code error:", err);
+      res.status(500).json({ error: "Failed to resolve invite link" });
+    }
+  });
+  app.get(
+    "/api/auth/me",
+    requireAuth,
+    (req, res) => {
+      res.json({ user: req.authUser });
+    }
+  );
+  app.post("/api/auth/register", async (req, res) => {
+    try {
+      const body = req.body || {};
+      const name = String(body.name || "").trim().slice(0, 60);
+      const email = String(body.email || "").trim().toLowerCase();
+      const password = String(body.password || "");
+      const accountRole = body.accountRole === "admin" ? "admin" : "user";
+      const requestedCompanyName = String(body.companyName || "").trim().slice(0, 80);
+      const inviteCode = String(body.inviteCode || "").trim();
+      if (!name) {
+        res.status(400).json({ error: "Full name is required" });
+        return;
+      }
+      if (accountRole === "admin" && !requestedCompanyName) {
+        res.status(400).json({ error: "Company or team name is required for Admin accounts" });
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        res.status(400).json({ error: "Valid email address is required" });
+        return;
+      }
+      if (password.length < 8) {
+        res.status(400).json({ error: "Password must be at least 8 characters long" });
+        return;
+      }
+      const existing = await getUserByEmail(email);
+      if (existing) {
+        res.status(409).json({
+          error: "An account with this email already exists. Please sign in."
+        });
+        return;
+      }
+      const uid = generateId("usr");
+      let companyName = accountRole === "admin" ? requestedCompanyName : void 0;
+      let companyOwnerId = accountRole === "admin" ? uid : void 0;
+      if (accountRole === "user" && inviteCode) {
+        const invitedCampaign = await findCampaignByCodeOrId(inviteCode);
+        if (invitedCampaign && invitedCampaign.ownerId) {
+          companyOwnerId = invitedCampaign.ownerId;
+          companyName = resolveCompanyName(invitedCampaign);
+        }
+      }
+      const { salt, hash } = hashPassword(password);
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const user = {
+        uid,
+        email,
+        name,
+        accountRole,
+        provider: "password",
+        ...companyName ? { companyName } : {},
+        ...companyOwnerId ? { companyOwnerId } : {},
+        passwordSalt: salt,
+        passwordHash: hash,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+      await saveUserRecord(user);
+      const token = signCustomToken(user);
+      res.status(201).json({ token, user: sanitizeUser(user) });
+    } catch (err) {
+      console.error("POST /api/auth/register error:", err);
+      res.status(500).json({ error: "Failed to create account" });
+    }
+  });
+  app.post("/api/auth/login", async (req, res) => {
+    try {
+      const body = req.body || {};
+      const email = String(body.email || "").trim().toLowerCase();
+      const password = String(body.password || "");
+      const inviteCode = String(body.inviteCode || "").trim();
+      const user = await getUserByEmail(email);
+      if (!user || user.provider !== "password" || !user.passwordSalt || !user.passwordHash) {
+        res.status(401).json({ error: "Invalid email or password" });
+        return;
+      }
+      if (!verifyPassword(password, user.passwordSalt, user.passwordHash)) {
+        res.status(401).json({ error: "Invalid email or password" });
+        return;
+      }
+      if (user.accountRole === "user" && inviteCode && !user.companyOwnerId) {
+        const invitedCampaign = await findCampaignByCodeOrId(inviteCode);
+        if (invitedCampaign && invitedCampaign.ownerId) {
+          user.companyOwnerId = invitedCampaign.ownerId;
+          user.companyName = resolveCompanyName(invitedCampaign);
+          user.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+          await saveUserRecord(user);
+        }
+      }
+      const token = signCustomToken(user);
+      res.json({ token, user: sanitizeUser(user) });
+    } catch (err) {
+      console.error("POST /api/auth/login error:", err);
+      res.status(500).json({ error: "Failed to sign in" });
+    }
+  });
+  app.post("/api/auth/google", async (req, res) => {
+    try {
+      const header = req.headers.authorization || "";
+      const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+      if (!token) {
+        res.status(401).json({ error: "Google sign-in token is required" });
+        return;
+      }
+      const claims = await verifyFirebaseIdToken(token);
+      if (!claims || !claims.email) {
+        res.status(401).json({ error: "Invalid Google sign-in token" });
+        return;
+      }
+      const body = req.body || {};
+      const existing = await getUserByUid(claims.sub);
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const inviteCode = String(body.inviteCode || "").trim();
+      if (existing) {
+        if (existing.accountRole === "user" && inviteCode && !existing.companyOwnerId) {
+          const invitedCampaign = await findCampaignByCodeOrId(inviteCode);
+          if (invitedCampaign && invitedCampaign.ownerId) {
+            existing.companyOwnerId = invitedCampaign.ownerId;
+            existing.companyName = resolveCompanyName(invitedCampaign);
+            existing.updatedAt = nowIso;
+            await saveUserRecord(existing);
+          }
+        }
+        res.json({ user: sanitizeUser(existing) });
+        return;
+      }
+      if (body.accountRole !== "admin" && body.accountRole !== "user") {
+        res.status(404).json({ error: "Account setup required", needsOnboarding: true });
+        return;
+      }
+      const accountRole = body.accountRole === "admin" ? "admin" : "user";
+      const displayName = String(body.name || claims.name || claims.email.split("@")[0] || "User").trim().slice(0, 60) || "User";
+      const requestedCompanyName = String(body.companyName || "").trim().slice(0, 80);
+      let companyName = accountRole === "admin" ? requestedCompanyName || `${displayName}'s Team` : void 0;
+      let companyOwnerId = accountRole === "admin" ? claims.sub : void 0;
+      if (accountRole === "user" && inviteCode) {
+        const invitedCampaign = await findCampaignByCodeOrId(inviteCode);
+        if (invitedCampaign && invitedCampaign.ownerId) {
+          companyOwnerId = invitedCampaign.ownerId;
+          companyName = resolveCompanyName(invitedCampaign);
+        }
+      }
+      const created = {
+        uid: claims.sub,
+        email: claims.email.toLowerCase(),
+        name: displayName,
+        accountRole,
+        provider: "google",
+        ...companyName ? { companyName } : {},
+        ...companyOwnerId ? { companyOwnerId } : {},
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+      await saveUserRecord(created);
+      res.status(201).json({ user: sanitizeUser(created) });
+    } catch (err) {
+      console.error("POST /api/auth/google error:", err);
+      res.status(500).json({ error: "Google sign-in failed" });
+    }
+  });
+  app.put(
+    "/api/auth/profile",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        const body = req.body || {};
+        const user = await getUserByUid(authUser.uid);
+        if (!user) {
+          res.status(404).json({ error: "User not found" });
+          return;
+        }
+        if (body.name !== void 0) {
+          user.name = String(body.name || "").trim().slice(0, 60) || user.name;
+        }
+        if (body.companyName !== void 0 && user.accountRole === "admin") {
+          user.companyName = String(body.companyName || "").trim().slice(0, 80) || user.companyName;
+        }
+        user.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        await saveUserRecord(user);
+        res.json({ user: sanitizeUser(user) });
+      } catch (err) {
+        console.error("PUT /api/auth/profile error:", err);
+        res.status(500).json({ error: "Failed to update profile" });
+      }
+    }
+  );
+  app.delete(
+    "/api/auth/account",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        await (await storage()).deleteUser(authUser.uid);
+        if (authUser.accountRole === "admin") {
+          const allComps = await listCampaignRecords();
+          for (const c of allComps) {
+            if (c.ownerId === authUser.uid) {
+              await deleteCampaignRecord(c.id);
+            }
+          }
+        }
+        res.json({ success: true });
+      } catch (err) {
+        console.error("DELETE /api/auth/account error:", err);
+        res.status(500).json({ error: "Failed to delete account" });
+      }
+    }
+  );
+  app.get(
+    "/api/super-admin/overview",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        if (!isSuperAdminEmail(authUser.email)) {
+          res.status(403).json({ error: "Super admin access required" });
+          return;
+        }
+        const users = (await listUsers()).map(sanitizeUser);
+        const campaigns = await listCampaignRecords();
+        res.json({ users, campaigns });
+      } catch (err) {
+        console.error("GET /api/super-admin/overview error:", err);
+        res.status(500).json({ error: "Failed to load super admin overview" });
+      }
+    }
+  );
+  app.delete(
+    "/api/super-admin/campaign/:id",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        if (!isSuperAdminEmail(authUser.email)) {
+          res.status(403).json({ error: "Super admin access required" });
+          return;
+        }
+        const id = String(req.params.id || "").trim();
+        const deleted = await deleteCampaignRecord(id);
+        if (!deleted) {
+          res.status(404).json({ error: "Campaign not found" });
+          return;
+        }
+        res.json({ success: true });
+      } catch (err) {
+        console.error("DELETE /api/super-admin/campaign/:id error:", err);
+        res.status(500).json({ error: "Failed to delete campaign" });
+      }
+    }
+  );
+  app.get(
+    "/api/admin/staff",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        if (authUser.accountRole !== "admin") {
+          res.status(403).json({ error: "Only Admin accounts can view staff accounts" });
+          return;
+        }
+        const allUsers = await listUsers();
+        const staff = allUsers.filter((u) => u.createdByAdminId === authUser.uid).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(sanitizeUser);
+        res.json({ staff });
+      } catch (err) {
+        console.error("GET /api/admin/staff error:", err);
+        res.status(500).json({ error: "Failed to load staff accounts" });
+      }
+    }
+  );
+  app.post(
+    "/api/admin/staff",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        if (authUser.accountRole !== "admin") {
+          res.status(403).json({ error: "Only Admin accounts can create staff accounts" });
+          return;
+        }
+        const body = req.body || {};
+        const name = String(body.name || "").trim().slice(0, 60);
+        const email = String(body.email || "").trim().toLowerCase();
+        const password = String(body.password || "");
+        const campaignId = String(body.campaignId || "").trim();
+        if (!name) {
+          res.status(400).json({ error: "Staff full name is required" });
+          return;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          res.status(400).json({ error: "Valid staff email address is required" });
+          return;
+        }
+        if (password.length < 8) {
+          res.status(400).json({ error: "Password must be at least 8 characters long" });
+          return;
+        }
+        const existingUser = await getUserByEmail(email);
+        if (existingUser) {
+          res.status(409).json({
+            error: "An account with this email already exists."
+          });
+          return;
+        }
+        let targetCampaign = null;
+        if (campaignId) {
+          targetCampaign = await getCampaignRecord(campaignId);
+          if (!targetCampaign) {
+            res.status(404).json({ error: "Selected campaign not found" });
+            return;
+          }
+          if (targetCampaign.ownerId !== authUser.uid) {
+            res.status(403).json({
+              error: "Only the campaign owner admin can add staff to it"
+            });
+            return;
+          }
+          const limits = clampUserLimits(
+            targetCampaign.minUsers,
+            targetCampaign.maxUsers
+          );
+          const currentCount = getJoinedTesterCount(targetCampaign);
+          if (currentCount >= limits.maxUsers) {
+            res.status(403).json({
+              error: `This campaign is full (${currentCount}/${limits.maxUsers} users joined).`
+            });
+            return;
+          }
+        }
+        const { salt, hash } = hashPassword(password);
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        const boundCompanyName = targetCampaign ? resolveCompanyName(targetCampaign) : authUser.companyName || authUser.name;
+        const staffRecord = {
+          uid: generateId("usr"),
+          email,
+          name,
+          accountRole: "user",
+          provider: "password",
+          companyOwnerId: authUser.uid,
+          companyName: boundCompanyName,
+          createdByAdminId: authUser.uid,
+          passwordSalt: salt,
+          passwordHash: hash,
+          createdAt: nowIso,
+          updatedAt: nowIso
+        };
+        await saveUserRecord(staffRecord);
+        let sanitizedCampaign;
+        if (targetCampaign) {
+          const limits = clampUserLimits(
+            targetCampaign.minUsers,
+            targetCampaign.maxUsers
+          );
+          targetCampaign.testers.push({
+            id: generateId("tester"),
+            userId: staffRecord.uid,
+            email: staffRecord.email,
+            name: staffRecord.name,
+            role: "tester",
+            league: targetCampaign.league,
+            badges: [],
+            streak: 0,
+            joinedAt: nowIso
+          });
+          targetCampaign.minUsers = limits.minUsers;
+          targetCampaign.maxUsers = limits.maxUsers;
+          targetCampaign.updatedAt = nowIso;
+          await saveCampaignRecord(targetCampaign);
+          sanitizedCampaign = sanitizeCampaign(targetCampaign, authUser.uid);
+        }
+        res.status(201).json({
+          staff: sanitizeUser(staffRecord),
+          ...sanitizedCampaign ? { campaign: sanitizedCampaign } : {}
+        });
+      } catch (err) {
+        console.error("POST /api/admin/staff error:", err);
+        res.status(500).json({ error: "Failed to create staff account" });
+      }
+    }
+  );
+  app.post(
+    "/api/campaign/:id/add-staff",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        if (authUser.accountRole !== "admin") {
+          res.status(403).json({ error: "Only Admin accounts can enroll staff" });
+          return;
+        }
+        const id = String(req.params.id || "").trim();
+        const body = req.body || {};
+        const staffUid = String(body.staffUid || "").trim();
+        if (!staffUid) {
+          res.status(400).json({ error: "staffUid is required" });
+          return;
+        }
+        const record = await getCampaignRecord(id);
+        if (!record) {
+          res.status(404).json({ error: "Campaign not found" });
+          return;
+        }
+        if (record.ownerId !== authUser.uid) {
+          res.status(403).json({
+            error: "Only the campaign owner admin can add staff to this campaign"
+          });
+          return;
+        }
+        const staffUser = await getUserByUid(staffUid);
+        if (!staffUser || staffUser.createdByAdminId !== authUser.uid) {
+          res.status(404).json({ error: "Staff account not found under your admin profile" });
+          return;
+        }
+        if (staffUser.accountRole === "admin") {
+          res.status(403).json({ error: "Admin accounts cannot participate in campaigns" });
+          return;
+        }
+        if (!staffUser.companyOwnerId) {
+          staffUser.companyOwnerId = authUser.uid;
+          staffUser.companyName = resolveCompanyName(record);
+          await saveUserRecord(staffUser);
+        }
+        const existing = record.testers.find((t) => t.userId === staffUser.uid);
+        if (existing) {
+          res.json({ campaign: sanitizeCampaign(record, authUser.uid) });
+          return;
+        }
+        const limits = clampUserLimits(record.minUsers, record.maxUsers);
+        const currentCount = getJoinedTesterCount(record);
+        if (currentCount >= limits.maxUsers) {
+          res.status(403).json({
+            error: `This campaign is full (${currentCount}/${limits.maxUsers} users joined).`
+          });
+          return;
+        }
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        record.testers.push({
+          id: generateId("tester"),
+          userId: staffUser.uid,
+          email: staffUser.email,
+          name: staffUser.name,
+          role: "tester",
+          league: record.league,
+          badges: [],
+          streak: 0,
+          joinedAt: nowIso
+        });
+        record.minUsers = limits.minUsers;
+        record.maxUsers = limits.maxUsers;
+        record.updatedAt = nowIso;
+        await saveCampaignRecord(record);
+        res.json({ campaign: sanitizeCampaign(record, authUser.uid) });
+      } catch (err) {
+        console.error("POST /api/campaign/:id/add-staff error:", err);
+        res.status(500).json({ error: "Failed to enroll staff in campaign" });
+      }
+    }
+  );
+  app.get(
+    "/api/campaigns",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        const uid = authUser.uid;
+        const records = await listCampaignRecords();
+        const visible = records.filter((r) => {
+          if (authUser.accountRole === "admin") {
+            return r.ownerId === uid;
+          }
+          const isTester = r.testers.some((t) => t.userId === uid);
+          if (!isTester) return false;
+          if (authUser.companyOwnerId && r.ownerId) {
+            return r.ownerId === authUser.companyOwnerId;
+          }
+          return true;
+        });
+        res.json({ campaigns: visible.map((r) => sanitizeCampaign(r, uid)) });
+      } catch (err) {
+        console.error("GET /api/campaigns error:", err);
+        res.status(500).json({ error: "Failed to load campaigns" });
+      }
+    }
+  );
+  app.get(
+    "/api/join/:code",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        const rawCode = String(req.params.code || "").trim();
+        if (!rawCode) {
+          res.status(400).json({ error: "Invite code is required" });
+          return;
+        }
+        const match = await findCampaignByCodeOrId(rawCode);
+        if (!match) {
+          res.status(404).json({ error: "Campaign not found for that invite code" });
+          return;
+        }
+        res.json({ preview: buildJoinPreview(match, authUser) });
+      } catch (err) {
+        console.error("GET /api/join/:code error:", err);
+        res.status(500).json({ error: "Failed to look up invite code" });
+      }
+    }
+  );
+  app.post(
+    "/api/join",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        const body = req.body || {};
+        let record = null;
+        if (body.campaignId) {
+          record = await getCampaignRecord(body.campaignId);
+        } else if (body.inviteCode) {
+          record = await findCampaignByCodeOrId(body.inviteCode);
+        }
+        if (!record) {
+          res.status(404).json({ error: "Campaign not found" });
+          return;
+        }
+        if (authUser.accountRole === "admin" || record.ownerId === authUser.uid) {
+          res.status(403).json({
+            error: "Admin accounts cannot participate in campaigns. Only Staff / Tester accounts can join as participants."
+          });
+          return;
+        }
+        const freshUser = await getUserByUid(authUser.uid);
+        const targetCompanyOwnerId = record.ownerId || "";
+        const targetCompanyName = resolveCompanyName(record);
+        if (freshUser?.companyOwnerId && targetCompanyOwnerId && freshUser.companyOwnerId !== targetCompanyOwnerId) {
+          res.status(403).json({
+            error: `You can only participate within your company (${freshUser.companyName || "assigned team"}). This campaign belongs to ${targetCompanyName}.`
+          });
+          return;
+        }
+        if (freshUser && !freshUser.companyOwnerId && targetCompanyOwnerId) {
+          freshUser.companyOwnerId = targetCompanyOwnerId;
+          freshUser.companyName = targetCompanyName;
+          freshUser.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+          await saveUserRecord(freshUser);
+        }
+        const trimmedName = String(body.name || authUser.name || "").trim().slice(0, 60);
+        if (!trimmedName) {
+          res.status(400).json({ error: "Please enter your name" });
+          return;
+        }
+        const limits = clampUserLimits(record.minUsers, record.maxUsers);
+        let activeTester = record.testers.find(
+          (t) => t.userId === authUser.uid
+        );
+        if (activeTester) {
+          activeTester.name = trimmedName;
+          activeTester.email = authUser.email;
+        } else {
+          const currentCount = getJoinedTesterCount(record);
+          if (currentCount >= limits.maxUsers) {
+            res.status(403).json({
+              error: `This campaign is full (${currentCount}/${limits.maxUsers} users joined).`
+            });
+            return;
+          }
+          activeTester = {
+            id: generateId("tester"),
+            userId: authUser.uid,
+            email: authUser.email,
+            name: trimmedName,
+            role: "tester",
+            league: record.league,
+            badges: [],
+            streak: 0,
+            joinedAt: (/* @__PURE__ */ new Date()).toISOString()
+          };
+          record.testers.push(activeTester);
+        }
+        record.minUsers = limits.minUsers;
+        record.maxUsers = limits.maxUsers;
+        record.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        await saveCampaignRecord(record);
+        res.json({
+          campaign: sanitizeCampaign(record, authUser.uid),
+          tester: activeTester
+        });
+      } catch (err) {
+        console.error("POST /api/join error:", err);
+        res.status(500).json({ error: "Failed to join campaign" });
+      }
+    }
+  );
+  app.get(
+    "/api/campaign/:id",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const uid = req.authUser.uid;
+        const id = String(req.params.id || "").trim();
+        if (!id) {
+          res.status(400).json({ error: "Campaign ID is required" });
+          return;
+        }
+        const record = await getCampaignRecord(id);
+        if (!record) {
+          res.status(404).json({ error: "Campaign not found" });
+          return;
+        }
+        const isMember = record.ownerId === uid || record.testers.some((t) => t.userId === uid);
+        if (!isMember) {
+          res.status(403).json({
+            error: "You do not have access to this campaign. Join using the invite link first."
+          });
+          return;
+        }
+        res.json({ campaign: sanitizeCampaign(record, uid) });
+      } catch (err) {
+        console.error("GET /api/campaign/:id error:", err);
+        res.status(500).json({ error: "Failed to load campaign" });
+      }
+    }
+  );
+  app.post(
+    "/api/campaign/:id",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        const id = String(req.params.id || "").trim();
+        if (!id || !/^[a-zA-Z0-9_-]{3,80}$/.test(id)) {
+          res.status(400).json({ error: "Invalid campaign ID" });
+          return;
+        }
+        const existing = await getCampaignRecord(id);
+        const body = req.body || {};
+        if (existing) {
+          if (existing.ownerId !== authUser.uid) {
+            res.status(403).json({
+              error: "Only the campaign owner admin can modify settings"
+            });
+            return;
+          }
+          const limits2 = clampUserLimits(
+            body.minUsers ?? existing.minUsers,
+            body.maxUsers ?? existing.maxUsers
+          );
+          const currentCount = getJoinedTesterCount(existing);
+          if (limits2.maxUsers < currentCount) {
+            res.status(400).json({
+              error: `Max users (${limits2.maxUsers}) cannot be less than the ${currentCount} users already joined.`
+            });
+            return;
+          }
+          if (typeof body.googleDriveFolderUrl === "string" && body.googleDriveFolderUrl.trim() && !isValidGoogleDriveUrl(body.googleDriveFolderUrl)) {
+            res.status(400).json({
+              error: "Shared Google Drive folder URL must be a valid https://drive.google.com/... link"
+            });
+            return;
+          }
+          const nextDriveFolderUrl = typeof body.googleDriveFolderUrl === "string" ? body.googleDriveFolderUrl.trim().slice(0, 300) || void 0 : existing.googleDriveFolderUrl;
+          const nextDriveFolderId = typeof body.googleDriveFolderId === "string" ? body.googleDriveFolderId.trim().slice(0, 120) || void 0 : nextDriveFolderUrl ? extractDriveFolderId(nextDriveFolderUrl) || existing.googleDriveFolderId : existing.googleDriveFolderId;
+          const nextCustomFields = body.customFields !== void 0 ? sanitizeCustomFields(body.customFields, existing.customFields) : existing.customFields ?? [];
+          const nextSharingMode = sanitizeSharingMode(
+            body.sharingMode,
+            existing.sharingMode || "auto"
+          );
+          const nextManualOverrides = sanitizeManualOverrides(
+            body.manualOverrides,
+            existing.manualOverrides
+          );
+          const nextPointsConfig = sanitizePointsConfig(
+            body.pointsConfig,
+            existing.pointsConfig
+          );
+          const nextVisibleFields = sanitizeVisibleFields(
+            body.visibleFields,
+            existing.visibleFields
+          );
+          const changedParts = [];
+          if (typeof body.name === "string" && body.name.trim() && body.name.trim() !== existing.name) {
+            changedParts.push("name");
+          }
+          if (typeof body.totalPool === "number" && body.totalPool !== existing.totalPool) {
+            changedParts.push("pool amount");
+          }
+          if (typeof body.dailyRate === "number" && body.dailyRate !== existing.dailyRate) {
+            changedParts.push("daily rate");
+          }
+          if (body.pointsConfig && JSON.stringify(nextPointsConfig) !== JSON.stringify(existing.pointsConfig)) {
+            changedParts.push("scoring rules");
+          }
+          if (body.visibleFields && JSON.stringify(nextVisibleFields) !== JSON.stringify(existing.visibleFields)) {
+            changedParts.push("form fields");
+          }
+          if (body.customFields !== void 0 && JSON.stringify(nextCustomFields) !== JSON.stringify(existing.customFields ?? [])) {
+            changedParts.push("custom fields");
+          }
+          if (nextSharingMode !== (existing.sharingMode || "auto")) {
+            changedParts.push("sharing mode");
+          }
+          if (typeof body.googleDriveFolderUrl === "string" && nextDriveFolderUrl !== existing.googleDriveFolderUrl) {
+            changedParts.push("shared Drive folder");
+          }
+          if (typeof body.releaseVersion === "string" && body.releaseVersion.trim() !== (existing.releaseVersion || "")) {
+            changedParts.push("release version");
+          }
+          const shouldBumpVersion = changedParts.length > 0;
+          const prevVersion = existing.version ?? 1;
+          const nextVersion = shouldBumpVersion ? prevVersion + 1 : prevVersion;
+          const versionSummary = shouldBumpVersion ? `Updated ${changedParts.join(", ")}` : "Campaign settings saved";
+          const prevHistory = existing.versionHistory && existing.versionHistory.length > 0 ? existing.versionHistory : [
+            {
+              version: prevVersion,
+              updatedAt: existing.createdAt,
+              updatedBy: existing.ownerName,
+              summary: "Initial campaign configuration"
+            }
+          ];
+          const nextHistory = shouldBumpVersion ? [
+            {
+              version: nextVersion,
+              updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+              updatedBy: authUser.name,
+              summary: versionSummary
+            },
+            ...prevHistory
+          ].slice(0, 30) : prevHistory;
+          const nextNotifications = shouldBumpVersion ? appendNotification(existing.notifications, {
+            type: "version_updated",
+            actorName: authUser.name,
+            message: `Campaign updated to v${nextVersion}: ${versionSummary}`
+          }) : existing.notifications ?? [];
+          const updated = recalculateAllLogs({
+            ...existing,
+            minUsers: limits2.minUsers,
+            maxUsers: limits2.maxUsers,
+            name: typeof body.name === "string" && body.name.trim() ? body.name.trim().slice(0, 80) : existing.name,
+            companyName: typeof body.companyName === "string" && body.companyName.trim() ? body.companyName.trim().slice(0, 80) : existing.companyName || authUser.companyName,
+            ownerName: typeof body.ownerName === "string" && body.ownerName.trim() ? body.ownerName.trim().slice(0, 60) : existing.ownerName,
+            projectName: typeof body.projectName === "string" ? body.projectName.trim().slice(0, 80) : existing.projectName,
+            moduleName: typeof body.moduleName === "string" ? body.moduleName.trim().slice(0, 80) : existing.moduleName,
+            releaseVersion: typeof body.releaseVersion === "string" ? body.releaseVersion.trim().slice(0, 40) : existing.releaseVersion,
+            startDate: typeof body.startDate === "string" && body.startDate ? body.startDate : existing.startDate,
+            endDate: typeof body.endDate === "string" && body.endDate ? body.endDate : existing.endDate,
+            totalPool: sanitizeNumber(body.totalPool, existing.totalPool, 0),
+            currency: body.currency ? sanitizeCurrency(body.currency) : existing.currency,
+            dailyRate: sanitizeNumber(body.dailyRate, existing.dailyRate, 0),
+            maxParticipation: sanitizeNumber(
+              body.maxParticipation,
+              existing.maxParticipation,
+              0
+            ),
+            streakBonus: sanitizeNumber(
+              body.streakBonus,
+              existing.streakBonus,
+              0
+            ),
+            minDaysToQualify: sanitizeNumber(
+              body.minDaysToQualify,
+              existing.minDaysToQualify,
+              1
+            ),
+            minCasesToQualify: sanitizeNumber(
+              body.minCasesToQualify,
+              existing.minCasesToQualify,
+              1
+            ),
+            roundingStep: sanitizeNumber(
+              body.roundingStep,
+              existing.roundingStep,
+              1
+            ),
+            isLocked: typeof body.isLocked === "boolean" ? body.isLocked : existing.isLocked,
+            allowEarlyTesting: typeof body.allowEarlyTesting === "boolean" ? body.allowEarlyTesting : existing.allowEarlyTesting,
+            soundEnabled: typeof body.soundEnabled === "boolean" ? body.soundEnabled : existing.soundEnabled,
+            pointsConfig: nextPointsConfig,
+            visibleFields: nextVisibleFields,
+            customFields: nextCustomFields,
+            sharingMode: nextSharingMode,
+            manualOverrides: nextManualOverrides,
+            googleSheetId: typeof body.googleSheetId === "string" ? body.googleSheetId.trim().slice(0, 120) : existing.googleSheetId,
+            googleSheetUrl: typeof body.googleSheetUrl === "string" ? body.googleSheetUrl.trim().slice(0, 300) : existing.googleSheetUrl,
+            googleDriveFolderId: nextDriveFolderId,
+            googleDriveFolderUrl: nextDriveFolderUrl,
+            version: nextVersion,
+            versionHistory: nextHistory,
+            notifications: nextNotifications,
+            hasAdminPin: false
+          });
+          await saveCampaignRecord(updated);
+          res.json({ campaign: sanitizeCampaign(updated, authUser.uid) });
+          return;
+        }
+        if (authUser.accountRole !== "admin") {
+          res.status(403).json({
+            error: "Only Admin accounts can create new testing campaigns."
+          });
+          return;
+        }
+        if (typeof body.googleDriveFolderUrl === "string" && body.googleDriveFolderUrl.trim() && !isValidGoogleDriveUrl(body.googleDriveFolderUrl)) {
+          res.status(400).json({
+            error: "Shared Google Drive folder URL must be a valid https://drive.google.com/... link"
+          });
+          return;
+        }
+        const limits = clampUserLimits(body.minUsers, body.maxUsers);
+        const name = String(body.name || "New Testing Sprint").trim().slice(0, 80);
+        const ownerName = String(body.ownerName || authUser.name || "Admin").trim().slice(0, 60);
+        const startDate = typeof body.startDate === "string" && body.startDate ? body.startDate : getLocalDateString();
+        const endDate = typeof body.endDate === "string" && body.endDate ? body.endDate : startDate;
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        const createdFolderUrl = typeof body.googleDriveFolderUrl === "string" ? body.googleDriveFolderUrl.trim().slice(0, 300) || void 0 : void 0;
+        const createdFolderId = typeof body.googleDriveFolderId === "string" ? body.googleDriveFolderId.trim().slice(0, 120) || void 0 : createdFolderUrl ? extractDriveFolderId(createdFolderUrl) || void 0 : void 0;
+        const createdCustomFields = sanitizeCustomFields(body.customFields, []);
+        const companyName = String(
+          body.companyName || authUser.companyName || ownerName || name
+        ).trim().slice(0, 80);
+        const created = {
+          id,
+          name,
+          companyName,
+          ownerId: authUser.uid,
+          ownerEmail: authUser.email,
+          ownerName,
+          minUsers: limits.minUsers,
+          maxUsers: limits.maxUsers,
+          projectName: typeof body.projectName === "string" && body.projectName.trim() ? body.projectName.trim().slice(0, 80) : name,
+          moduleName: typeof body.moduleName === "string" ? body.moduleName.trim().slice(0, 80) : "",
+          releaseVersion: typeof body.releaseVersion === "string" ? body.releaseVersion.trim().slice(0, 40) : "v1.0",
+          inviteCode: typeof body.inviteCode === "string" && body.inviteCode.trim() ? body.inviteCode.trim().toLowerCase().slice(0, 16) : generateInviteCode(name),
+          startDate,
+          endDate,
+          totalPool: sanitizeNumber(body.totalPool, 5e4, 0),
+          currency: sanitizeCurrency(body.currency),
+          dailyRate: sanitizeNumber(body.dailyRate, 350, 0),
+          maxParticipation: sanitizeNumber(body.maxParticipation, 2500, 0),
+          streakBonus: sanitizeNumber(body.streakBonus, 50, 0),
+          minDaysToQualify: sanitizeNumber(body.minDaysToQualify, 7, 1),
+          minCasesToQualify: sanitizeNumber(body.minCasesToQualify, 7, 1),
+          roundingStep: sanitizeNumber(body.roundingStep, 500, 1),
+          isLocked: false,
+          allowEarlyTesting: Boolean(body.allowEarlyTesting),
+          league: "Bronze",
+          pointsConfig: sanitizePointsConfig(
+            body.pointsConfig,
+            DEFAULT_POINTS_CONFIG
+          ),
+          visibleFields: sanitizeVisibleFields(
+            body.visibleFields,
+            DEFAULT_VISIBLE_FIELDS
+          ),
+          customFields: createdCustomFields,
+          soundEnabled: false,
+          hasAdminPin: false,
+          sharingMode: sanitizeSharingMode(body.sharingMode, "auto"),
+          manualOverrides: sanitizeManualOverrides(body.manualOverrides, {}),
+          googleDriveFolderId: createdFolderId,
+          googleDriveFolderUrl: createdFolderUrl,
+          version: 1,
+          versionHistory: [
+            {
+              version: 1,
+              updatedAt: nowIso,
+              updatedBy: ownerName,
+              summary: "Initial campaign configuration"
+            }
+          ],
+          notifications: [],
+          testers: [],
+          logs: [],
+          createdAt: nowIso,
+          updatedAt: nowIso
+        };
+        await saveCampaignRecord(created);
+        res.status(201).json({
+          campaign: sanitizeCampaign(created, authUser.uid)
+        });
+      } catch (err) {
+        console.error("POST /api/campaign/:id error:", err);
+        res.status(500).json({ error: "Failed to save campaign" });
+      }
+    }
+  );
+  app.delete(
+    "/api/campaign/:id",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        const id = String(req.params.id || "").trim();
+        if (!id) {
+          res.status(400).json({ error: "Campaign ID is required" });
+          return;
+        }
+        const existing = await getCampaignRecord(id);
+        if (!existing) {
+          res.status(404).json({ error: "Campaign not found" });
+          return;
+        }
+        if (existing.ownerId !== authUser.uid) {
+          res.status(403).json({ error: "Only the campaign owner admin can delete it" });
+          return;
+        }
+        await deleteCampaignRecord(id);
+        res.json({ deleted: true, id });
+      } catch (err) {
+        console.error("DELETE /api/campaign/:id error:", err);
+        res.status(500).json({ error: "Failed to delete campaign" });
+      }
+    }
+  );
+  app.post(
+    "/api/campaign/:id/admin-action",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        const id = String(req.params.id || "").trim();
+        const record = await getCampaignRecord(id);
+        if (!record) {
+          res.status(404).json({ error: "Campaign not found" });
+          return;
+        }
+        if (record.ownerId !== authUser.uid) {
+          res.status(403).json({ error: "Only the campaign owner admin can perform this" });
+          return;
+        }
+        const body = req.body || {};
+        const nowIsoAction = (/* @__PURE__ */ new Date()).toISOString();
+        if (body.action === "toggle_lock") {
+          record.isLocked = !record.isLocked;
+          record.notifications = appendNotification(record.notifications, {
+            type: "pool_updated",
+            actorName: authUser.name,
+            message: record.isLocked ? "Campaign locked for final payout review" : "Campaign unlocked for continued logging"
+          });
+        } else if (body.action === "toggle_duplicate" && body.logId) {
+          const target = record.logs.find((l) => l.id === body.logId);
+          record.logs = record.logs.map(
+            (l) => l.id === body.logId ? {
+              ...l,
+              isDuplicate: !l.isDuplicate,
+              version: (l.version ?? 1) + 1,
+              updatedAt: nowIsoAction
+            } : l
+          );
+          if (target) {
+            record.notifications = appendNotification(record.notifications, {
+              type: "duplicate_flagged",
+              actorName: authUser.name,
+              testCaseId: target.testCaseId,
+              message: `${target.testCaseId} marked as ${!target.isDuplicate ? "duplicate (50% score)" : "original (100% score)"}`
+            });
+          }
+        } else if (body.action === "update_severity" && body.logId && body.severity) {
+          const allowed = [
+            "Minor",
+            "Major",
+            "Critical",
+            "None",
+            "Improvement"
+          ];
+          if (!allowed.includes(body.severity)) {
+            res.status(400).json({ error: "Invalid severity" });
+            return;
+          }
+          const target = record.logs.find((l) => l.id === body.logId);
+          record.logs = record.logs.map(
+            (l) => l.id === body.logId ? {
+              ...l,
+              severity: body.severity,
+              version: (l.version ?? 1) + 1,
+              updatedAt: nowIsoAction
+            } : l
+          );
+          if (target) {
+            record.notifications = appendNotification(record.notifications, {
+              type: "pool_updated",
+              actorName: authUser.name,
+              testCaseId: target.testCaseId,
+              message: `${target.testCaseId} severity updated to ${body.severity}`
+            });
+          }
+        } else if (body.action === "set_manual_xp" && body.logId) {
+          const nextManualXp = typeof body.manualXp === "number" && Number.isFinite(body.manualXp) && body.manualXp >= 0 ? Math.round(body.manualXp) : null;
+          record.logs = record.logs.map(
+            (l) => l.id === body.logId ? {
+              ...l,
+              manualXp: nextManualXp,
+              version: (l.version ?? 1) + 1,
+              updatedAt: nowIsoAction
+            } : l
+          );
+        } else if (body.action === "delete_log" && body.logId) {
+          record.logs = record.logs.filter((l) => l.id !== body.logId);
+        } else {
+          res.status(400).json({ error: "Unsupported admin action" });
+          return;
+        }
+        const updated = recalculateAllLogs(record);
+        await saveCampaignRecord(updated);
+        res.json({ campaign: sanitizeCampaign(updated, authUser.uid) });
+      } catch (err) {
+        console.error("POST /api/campaign/:id/admin-action error:", err);
+        res.status(500).json({ error: "Failed to run admin action" });
+      }
+    }
+  );
+  app.post(
+    "/api/campaign/:id/clone",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        const id = String(req.params.id || "").trim();
+        const source = await getCampaignRecord(id);
+        if (!source) {
+          res.status(404).json({ error: "Source campaign not found" });
+          return;
+        }
+        if (source.ownerId !== authUser.uid || authUser.accountRole !== "admin") {
+          res.status(403).json({ error: "Only the campaign owner admin can clone it" });
+          return;
+        }
+        const body = req.body || {};
+        const newName = (body.name || `${source.name} Round 2`).trim().slice(0, 80);
+        const startDate = body.startDate || getLocalDateString();
+        const endDate = body.endDate || startDate;
+        const newId = generateId("camp");
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        const limits = clampUserLimits(source.minUsers, source.maxUsers);
+        const cloned = {
+          ...source,
+          id: newId,
+          name: newName,
+          ownerId: authUser.uid,
+          ownerEmail: authUser.email,
+          ownerName: (body.ownerName || source.ownerName).trim().slice(0, 60),
+          minUsers: limits.minUsers,
+          maxUsers: limits.maxUsers,
+          inviteCode: generateInviteCode(newName),
+          startDate,
+          endDate,
+          isLocked: false,
+          hasAdminPin: false,
+          manualOverrides: {},
+          googleSheetId: void 0,
+          googleSheetUrl: void 0,
+          version: 1,
+          versionHistory: [
+            {
+              version: 1,
+              updatedAt: nowIso,
+              updatedBy: authUser.name,
+              summary: `Cloned from ${source.name}`
+            }
+          ],
+          notifications: [],
+          testers: [],
+          logs: [],
+          createdAt: nowIso,
+          updatedAt: nowIso
+        };
+        await saveCampaignRecord(cloned);
+        res.status(201).json({ campaign: sanitizeCampaign(cloned, authUser.uid) });
+      } catch (err) {
+        console.error("POST /api/campaign/:id/clone error:", err);
+        res.status(500).json({ error: "Failed to clone campaign" });
+      }
+    }
+  );
+  app.post(
+    "/api/log",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        const body = req.body || {};
+        const campaignId = String(body.campaignId || "").trim();
+        if (!campaignId) {
+          res.status(400).json({ error: "campaignId is required" });
+          return;
+        }
+        const record = await getCampaignRecord(campaignId);
+        if (!record) {
+          res.status(404).json({ error: "Campaign not found" });
+          return;
+        }
+        const isOwner = record.ownerId === authUser.uid;
+        if (authUser.accountRole === "admin" || isOwner) {
+          res.status(403).json({
+            error: "Admin accounts cannot participate or log test cases in campaigns."
+          });
+          return;
+        }
+        if (authUser.companyOwnerId && record.ownerId && authUser.companyOwnerId !== record.ownerId) {
+          res.status(403).json({
+            error: `You can only participate within your company (${authUser.companyName || "assigned team"}).`
+          });
+          return;
+        }
+        const tester = record.testers.find((t) => t.userId === authUser.uid);
+        if (!tester) {
+          res.status(403).json({
+            error: "Please join this campaign before submitting test cases."
+          });
+          return;
+        }
+        const todayStr = getLocalDateString();
+        if (record.isLocked || isCampaignExpiredByClock(record)) {
+          res.status(403).json({ error: "Campaign is locked and no longer accepts logs" });
+          return;
+        }
+        const logDate = String(body.date || todayStr).trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(logDate)) {
+          res.status(400).json({ error: "Invalid date format" });
+          return;
+        }
+        if (logDate > todayStr) {
+          res.status(400).json({ error: "Cannot log a future date" });
+          return;
+        }
+        if (!record.allowEarlyTesting) {
+          if (logDate < record.startDate || logDate > record.endDate) {
+            res.status(400).json({
+              error: `Date must be within ${record.startDate} to ${record.endDate}`
+            });
+            return;
+          }
+        }
+        const screenshotUrl = String(body.screenshotUrl || "").trim();
+        if (!isValidGoogleDriveUrl(screenshotUrl)) {
+          res.status(400).json({
+            error: "A valid Google Drive evidence link (https://drive.google.com/...) is required for every test log."
+          });
+          return;
+        }
+        const testCaseId = String(body.testCaseId || "").trim().slice(0, 60);
+        const description = String(body.description || "").trim().slice(0, 600);
+        if (!testCaseId || !description) {
+          res.status(400).json({
+            error: "Test Case ID and Description are required"
+          });
+          return;
+        }
+        const customFields = record.customFields ?? [];
+        const rawCustomValues = body.customValues && typeof body.customValues === "object" ? body.customValues : {};
+        const customValues = {};
+        for (const field of customFields) {
+          const val = String(rawCustomValues[field.id] ?? "").trim().slice(0, 400);
+          if (field.required && !val) {
+            res.status(400).json({
+              error: `Custom field "${field.label}" is required.`
+            });
+            return;
+          }
+          if (val) {
+            if (field.type === "url") {
+              try {
+                const parsedFieldUrl = new URL(val);
+                if (parsedFieldUrl.protocol !== "https:" && parsedFieldUrl.protocol !== "http:") {
+                  res.status(400).json({
+                    error: `Custom field "${field.label}" must be a valid http/https URL.`
+                  });
+                  return;
+                }
+              } catch {
+                res.status(400).json({
+                  error: `Custom field "${field.label}" must be a valid URL.`
+                });
+                return;
+              }
+            }
+            customValues[field.id] = val;
+          }
+        }
+        const testResult = body.testResult === "Pass" ? "Pass" : "Fail";
+        const allowedSeverities = [
+          "Minor",
+          "Major",
+          "Critical",
+          "None",
+          "Improvement"
+        ];
+        const severity = allowedSeverities.includes(
+          body.severity
+        ) ? body.severity : testResult === "Pass" ? "None" : "Minor";
+        const allowedPriorities = ["High", "Medium", "Low"];
+        const priority = allowedPriorities.includes(
+          body.priority
+        ) ? body.priority : "Medium";
+        const xp = calculateLogXp(
+          testResult,
+          severity,
+          false,
+          record.pointsConfig
+        );
+        const authorId = tester ? tester.id : `admin-${authUser.uid}`;
+        const authorName = String(
+          body.testerName || tester?.name || authUser.name
+        ).trim().slice(0, 60);
+        const nowLogIso = (/* @__PURE__ */ new Date()).toISOString();
+        const newLog = {
+          id: generateId("log"),
+          campaignId,
+          testerId: authorId,
+          testerName: authorName,
+          date: logDate,
+          dayNumber: getDayNumberForDate(record.startDate, logDate),
+          projectName: String(
+            body.projectName || record.projectName || record.name
+          ).trim().slice(0, 80),
+          moduleName: String(body.moduleName || record.moduleName || "").trim().slice(0, 80),
+          releaseVersion: String(
+            body.releaseVersion || record.releaseVersion || ""
+          ).trim().slice(0, 40),
+          testDesignedBy: String(body.testDesignedBy || authorName).trim().slice(0, 60),
+          testDesignedDate: String(body.testDesignedDate || logDate).trim().slice(0, 20),
+          dependencies: String(body.dependencies || "").trim().slice(0, 400),
+          scenarioId: String(body.scenarioId || "").trim().slice(0, 60),
+          testCaseId,
+          testTitle: String(body.testTitle || "").trim().slice(0, 120),
+          description,
+          priority,
+          prerequisite: String(body.prerequisite || "").trim().slice(0, 400),
+          steps: String(body.steps || "").trim().slice(0, 1200),
+          inputs: String(body.inputs || "").trim().slice(0, 400),
+          expectedOutput: String(body.expectedOutput || "").trim().slice(0, 600),
+          postCondition: String(body.postCondition || "").trim().slice(0, 400),
+          actualOutput: String(body.actualOutput || "").trim().slice(0, 600),
+          testResult,
+          severity,
+          isDuplicate: false,
+          screenshotUrl,
+          device: String(body.device || "").trim().slice(0, 120),
+          comments: String(body.comments || "").trim().slice(0, 600),
+          ...Object.keys(customValues).length > 0 ? { customValues } : {},
+          version: 1,
+          xp,
+          createdAt: nowLogIso,
+          updatedAt: nowLogIso
+        };
+        record.logs.unshift(newLog);
+        record.notifications = appendNotification(record.notifications, {
+          type: "evidence_added",
+          actorName: authorName,
+          testCaseId,
+          driveUrl: screenshotUrl,
+          message: `${authorName} logged ${testCaseId} (${testResult}${severity !== "None" ? ` \xB7 ${severity}` : ""}) with Google Drive evidence`
+        });
+        const updated = recalculateAllLogs(record);
+        await saveCampaignRecord(updated);
+        res.status(201).json({
+          campaign: sanitizeCampaign(updated, authUser.uid),
+          log: newLog
+        });
+      } catch (err) {
+        console.error("POST /api/log error:", err);
+        res.status(500).json({ error: "Failed to save log" });
+      }
+    }
+  );
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ error: "Not found" });
+  });
+  return app;
+}
+async function startServer() {
+  const app = createApiApp();
+  if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa"
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path2.resolve(process.cwd(), "dist");
+    app.use(express.static(distDir));
+    app.get("*", (_req, res) => {
+      res.sendFile(path2.join(distDir, "index.html"));
+    });
+  }
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`TestPool server listening on http://localhost:${PORT}`);
+  });
+}
+if (!IS_VERCEL) {
+  void startServer();
+}
+var server_default = IS_VERCEL ? createApiApp() : void 0;
+export {
+  createApiApp,
+  server_default as default
+};

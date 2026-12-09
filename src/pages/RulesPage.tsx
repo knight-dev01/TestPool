@@ -268,7 +268,7 @@ export function RulesPage({campaignId, onNavigate}: RulesPageProps) {
           <h2 className="font-display text-base font-bold text-slate-900 mb-3">
             Points Scoring Table
           </h2>
-          <div className="border border-slate-200 rounded-xl overflow-hidden mb-6">
+          <div className="border border-slate-200 rounded-xl overflow-x-auto mb-6">
             <table className="w-full text-sm text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
@@ -361,7 +361,7 @@ export function RulesPage({campaignId, onNavigate}: RulesPageProps) {
           )}
 
           {/* Levels & Badges */}
-          <div className="grid sm:grid-cols-2 gap-6 mb-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-6">
             <div>
               <h3 className="font-display text-sm font-bold text-slate-900 mb-2">
                 Contribution Tiers

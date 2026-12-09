@@ -560,7 +560,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
             </button>
           </div>
 
-          <div className="grid sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">
                 New Campaign Name
@@ -895,7 +895,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
           </div>
 
           {/* 3-Way Sharing Mode Selector */}
-          <div className="grid sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {(
               [
                 {
@@ -1208,7 +1208,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
             </div>
 
             {/* Structured Template Header Block */}
-            <div className="grid sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs mb-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs mb-4">
               <div className="space-y-1">
                 <div>
                   <span className="text-slate-500">Project Name:</span>{' '}
@@ -1309,7 +1309,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                   <p className="whitespace-pre-line">{previewLog.inputs}</p>
                 </div>
               )}
-              <div className="grid sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <div className="text-xs font-bold text-slate-500">
                     Expected Result
@@ -1345,7 +1345,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                     <div className="text-xs font-bold text-slate-600">
                       Custom Campaign Fields
                     </div>
-                    <div className="grid sm:grid-cols-2 gap-2.5 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                       {campaign.customFields.map((field) => {
                         const val = previewLog.customValues?.[field.id];
                         if (!val) return null;

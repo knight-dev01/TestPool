@@ -303,7 +303,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
           </p>
 
           <form onSubmit={handleSave} className="space-y-6">
-            <div className="grid sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
                   Campaign Name
@@ -416,7 +416,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
               <h2 className="font-display text-base font-bold text-slate-900 mb-3">
                 Default Test Template Header
               </h2>
-              <div className="grid sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
                     Project Name

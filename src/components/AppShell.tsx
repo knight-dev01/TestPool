@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  Home,
   LayoutDashboard,
   LogOut,
   Plus,
@@ -25,6 +26,16 @@ export type NavTab =
   | 'campaigns'
   | 'guide';
 
+interface MobileTab {
+  key: string;
+  label: string;
+  path: string;
+  icon: ReactNode;
+  active: boolean;
+  /** Highlighted centre action (log a test, new campaign, admin console). */
+  primary?: boolean;
+}
+
 interface AppShellProps {
   campaignId?: string;
   activeTab?: NavTab;
@@ -44,6 +55,40 @@ export function AppShell({
   const basePath = campaignId ? `/campaign/${campaignId}` : '';
   const isCampaignAdmin = userRole === 'admin';
   const isAdminAccount = user?.accountRole === 'admin';
+  const homePath = isAdminAccount ? '/' : '/my';
+
+  const icon = 'w-5 h-5';
+  const mobileTabs: MobileTab[] = campaignId
+    ? [
+        {key: 'dashboard', label: 'Overview', path: basePath, icon: <LayoutDashboard className={icon} />},
+        {key: 'leaderboard', label: 'Payouts', path: `${basePath}/leaderboard`, icon: <Trophy className={icon} />},
+        ...(isCampaignAdmin
+          ? [
+              {key: 'admin', label: 'Admin', path: `${basePath}/admin`, icon: <Shield className={icon} />, primary: true},
+              {key: 'rules', label: 'Rules', path: `${basePath}/rules`, icon: <BookOpen className={icon} />},
+              {key: 'settings', label: 'Settings', path: `${basePath}/settings`, icon: <Settings className={icon} />},
+            ]
+          : isAdminAccount
+            ? [
+                {key: 'rules', label: 'Rules', path: `${basePath}/rules`, icon: <BookOpen className={icon} />},
+                {key: 'campaigns', label: 'Campaigns', path: '/', icon: <Home className={icon} />},
+              ]
+            : [
+                {key: 'log', label: 'Log test', path: `${basePath}/log`, icon: <Plus className={icon} />, primary: true},
+                {key: 'rules', label: 'Rules', path: `${basePath}/rules`, icon: <BookOpen className={icon} />},
+                {key: 'user', label: 'Me', path: '/my', icon: <User className={icon} />},
+              ]),
+      ].map((t) => ({...t, active: activeTab === t.key}))
+    : isAdminAccount
+      ? [
+          {key: 'campaigns', label: 'Campaigns', path: '/', icon: <Home className={icon} />, active: activeTab === 'campaigns'},
+          {key: 'new', label: 'New', path: '/campaign/new', icon: <Plus className={icon} />, primary: true, active: false},
+          {key: 'guide', label: 'Guide', path: '/guide', icon: <BookOpen className={icon} />, active: activeTab === 'guide'},
+        ]
+      : [
+          {key: 'user', label: 'My page', path: '/my', icon: <User className={icon} />, active: activeTab !== 'guide'},
+          {key: 'guide', label: 'Guide', path: '/guide', icon: <BookOpen className={icon} />, active: activeTab === 'guide'},
+        ];
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">
@@ -53,7 +98,7 @@ export function AppShell({
           {/* Zone 1: Brand mark + wordmark */}
           <button
             type="button"
-            onClick={() => onNavigate(isAdminAccount ? '/' : '/my')}
+            onClick={() => onNavigate(homePath)}
             className="flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
           >
             <BrandLogo size="sm" />
@@ -181,6 +226,25 @@ export function AppShell({
           {/* Zone 3: User indicator + Primary CTA */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {user && (
+              <div className="flex sm:hidden items-center gap-1.5 min-w-0">
+                <span
+                  className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold flex items-center justify-center shrink-0"
+                  title={`${user.name} (${user.email})`}
+                  aria-label={`Signed in as ${user.name}`}
+                >
+                  {(user.name.trim()[0] || '?').toUpperCase()}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void signOutAccount()}
+                  aria-label="Sign out"
+                  className="w-10 h-10 -mr-2 rounded-lg text-slate-500 active:bg-slate-100 flex items-center justify-center cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+            {user && (
               <div className="hidden sm:flex items-center gap-2 text-xs text-slate-600 pr-1">
                 <button
                   type="button"
@@ -219,7 +283,7 @@ export function AppShell({
                 <button
                   type="button"
                   onClick={() => onNavigate(`${basePath}/log`)}
-                  className="min-h-[38px] px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer spring-btn"
+                  className="hidden md:flex min-h-[38px] px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold rounded-xl items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer spring-btn"
                 >
                   <Plus className="w-4 h-4 shrink-0" />
                   Log Test
@@ -228,7 +292,7 @@ export function AppShell({
                 <button
                   type="button"
                   onClick={() => onNavigate(`${basePath}/admin`)}
-                  className="min-h-[38px] px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer spring-btn"
+                  className="hidden md:flex min-h-[38px] px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold rounded-xl items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer spring-btn"
                 >
                   <Shield className="w-4 h-4 shrink-0" />
                   Admin Console
@@ -238,166 +302,64 @@ export function AppShell({
               <button
                 type="button"
                 onClick={() => onNavigate('/campaign/new')}
-                className="min-h-[38px] px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer spring-btn"
+                className="hidden md:flex min-h-[38px] px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold rounded-xl items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer spring-btn"
               >
                 <Plus className="w-4 h-4 shrink-0" />
                 New Campaign
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void signOutAccount()}
-                className="sm:hidden min-h-[38px] px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Sign Out
-              </button>
-            )}
+            ) : null}
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-24 md:pb-12">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-8 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-12">
         {children}
       </main>
 
-      {/* Mobile Bottom Thumb Bar (separated by role) */}
-      {campaignId ? (
-        <nav
-          aria-label="Mobile Navigation"
-          className={`md:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white/95 backdrop-blur-md border-t border-slate-200 grid items-center ${
-            isCampaignAdmin ? 'grid-cols-5' : 'grid-cols-5'
-          }`}
+      {/* Mobile bottom tab bar (thumb zone), built from the role's tab list */}
+      <nav
+        aria-label="Mobile navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-[env(safe-area-inset-bottom)]"
+      >
+        <ul
+          className="grid h-16"
+          style={{gridTemplateColumns: `repeat(${mobileTabs.length}, minmax(0, 1fr))`}}
         >
-          <button
-            type="button"
-            onClick={() => onNavigate(basePath)}
-            className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-              activeTab === 'dashboard' ? 'text-slate-900' : 'text-slate-400'
-            }`}
-          >
-            <LayoutDashboard className="w-5 h-5" />
-            <span className="text-[10px] font-semibold">Overview</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate(`${basePath}/leaderboard`)}
-            className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-              activeTab === 'leaderboard' ? 'text-slate-900' : 'text-slate-400'
-            }`}
-          >
-            <Trophy className="w-5 h-5" />
-            <span className="text-[10px] font-semibold">Payouts</span>
-          </button>
-          {isCampaignAdmin || isAdminAccount ? (
-            <button
-              type="button"
-              onClick={() => onNavigate(`${basePath}/rules`)}
-              className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-                activeTab === 'rules' ? 'text-slate-900' : 'text-slate-400'
-              }`}
-            >
-              <BookOpen className="w-5 h-5" />
-              <span className="text-[10px] font-semibold">Rules</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onNavigate(`${basePath}/log`)}
-              className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-                activeTab === 'log' ? 'text-slate-900' : 'text-slate-400'
-              }`}
-            >
-              <Plus className="w-5 h-5" />
-              <span className="text-[10px] font-semibold">Log</span>
-            </button>
-          )}
-          {isCampaignAdmin ? (
-            <>
-              <button
-                type="button"
-                onClick={() => onNavigate(`${basePath}/admin`)}
-                className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-                  activeTab === 'admin' ? 'text-slate-900' : 'text-slate-400'
-                }`}
-              >
-                <Shield className="w-5 h-5" />
-                <span className="text-[10px] font-semibold">Admin</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate(`${basePath}/settings`)}
-                className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-                  activeTab === 'settings' ? 'text-slate-900' : 'text-slate-400'
-                }`}
-              >
-                <Settings className="w-5 h-5" />
-                <span className="text-[10px] font-semibold">Settings</span>
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => onNavigate(`${basePath}/rules`)}
-                className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-                  activeTab === 'rules' ? 'text-slate-900' : 'text-slate-400'
-                }`}
-              >
-                <BookOpen className="w-5 h-5" />
-                <span className="text-[10px] font-semibold">Rules</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('/my')}
-                className="h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer text-slate-400"
-              >
-                <User className="w-5 h-5" />
-                <span className="text-[10px] font-semibold">My Page</span>
-              </button>
-            </>
-          )}
-        </nav>
-      ) : (
-        <nav
-          aria-label="Mobile Global Navigation"
-          className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white/95 backdrop-blur-md border-t border-slate-200 flex items-center justify-around px-4"
-        >
-          {isAdminAccount && (
-            <button
-              type="button"
-              onClick={() => onNavigate('/')}
-              className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-                activeTab !== 'user' ? 'text-slate-900' : 'text-slate-400'
-              }`}
-            >
-              <Shield className="w-5 h-5" />
-              <span className="text-[10px] font-semibold">Admin</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onNavigate('/my')}
-            className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-              activeTab === 'user' || !isAdminAccount
-                ? 'text-slate-900'
-                : 'text-slate-400'
-            }`}
-          >
-            <User className="w-5 h-5" />
-            <span className="text-[10px] font-semibold">My Page</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void signOutAccount()}
-            className="h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer text-slate-400"
-          >
-            <LogOut className="w-5 h-5" />
-            <span className="text-[10px] font-semibold">Sign Out</span>
-          </button>
-        </nav>
-      )}
+          {mobileTabs.map((tab) => {
+            const active = tab.active;
+            return (
+              <li key={tab.key} className="h-full">
+                <button
+                  type="button"
+                  onClick={() => onNavigate(tab.path)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`w-full h-full flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
+                    active ? 'text-slate-900' : 'text-slate-400 active:text-slate-700'
+                  }`}
+                >
+                  {tab.primary ? (
+                    <span className="w-10 h-8 -mt-0.5 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm">
+                      {tab.icon}
+                    </span>
+                  ) : (
+                    <span
+                      className={`h-8 px-3 rounded-xl flex items-center justify-center ${
+                        active ? 'bg-slate-100' : ''
+                      }`}
+                    >
+                      {tab.icon}
+                    </span>
+                  )}
+                  <span className="text-[11px] font-semibold leading-none">
+                    {tab.label}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
     </div>
   );
 }

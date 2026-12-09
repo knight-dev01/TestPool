@@ -193,10 +193,15 @@ export async function loginWithPassword(payload: {
   return data.user;
 }
 
+/**
+ * Signs in with Google. Without `accountRole`, a Google account that has no
+ * TestPool profile yet is not created; instead `pendingGoogle` is set so the
+ * auth screen can run account setup, and this resolves to null.
+ */
 export async function signInWithGoogleAccount(
-  accountRole: AccountRole,
+  accountRole?: AccountRole,
   options?: {companyName?: string; inviteCode?: string},
-): Promise<AuthUser> {
+): Promise<AuthUser | null> {
   signingInWithGoogle = true;
   try {
     const result = await signInWithPopup(primaryAuth, googleAuthProvider);
@@ -214,6 +219,20 @@ export async function signInWithGoogleAccount(
         inviteCode: options?.inviteCode,
       }),
     });
+    if (res.status === 404 && !accountRole) {
+      currentUser = null;
+      pendingGoogle = {
+        uid: result.user.uid,
+        email: result.user.email || '',
+        name:
+          result.user.displayName ||
+          result.user.email?.split('@')[0] ||
+          'User',
+      };
+      authReady = true;
+      notify();
+      return null;
+    }
     if (!res.ok) {
       throw new Error(await parseAuthError(res, 'Google sign-in failed'));
     }

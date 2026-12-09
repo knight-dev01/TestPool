@@ -424,7 +424,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
 
           <form onSubmit={handleSubmit} className="space-y-5">
             {/* Template Header Grid: Project / Module / Release + Design & Execution Meta */}
-            <div className="grid lg:grid-cols-2 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
               <div className="space-y-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -538,7 +538,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
 
             {/* Pre-condition, Dependencies, Test Priority */}
             {(vf.prerequisite || vf.dependencies !== false || vf.priority) && (
-              <div className="grid sm:grid-cols-3 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                 {vf.prerequisite && (
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -592,7 +592,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
 
             {/* Case Row: Test Case#, Test Title, Status, Severity */}
             <div className="pt-4 border-t border-slate-200 space-y-4">
-              <div className="grid sm:grid-cols-12 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
                 <div className="sm:col-span-3">
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
                     Test Case# *
@@ -638,7 +638,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
               </div>
 
               {(vf.steps || vf.inputs) && (
-                <div className="grid sm:grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   {vf.steps && (
                     <div>
                       <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -674,7 +674,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
               {(vf.expectedOutput ||
                 vf.postCondition !== false ||
                 vf.actualOutput) && (
-                <div className="grid sm:grid-cols-3 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                   {vf.expectedOutput && (
                     <div>
                       <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -723,7 +723,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
               )}
 
               {/* Status & Severity (XP Calculation) */}
-              <div className="grid sm:grid-cols-2 gap-3.5 pt-2 border-t border-slate-200">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2 border-t border-slate-200">
                 <div>
                   <span className="block text-xs font-semibold text-slate-600 mb-1.5">
                     Status *
@@ -889,7 +889,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                     Additional fields configured by your campaign admin
                   </p>
                 </div>
-                <div className="grid sm:grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   {(campaign.customFields ?? []).map((cf) => (
                     <div key={cf.id}>
                       <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -957,7 +957,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                 </button>
 
                 {showEnvironmentFields && (
-                  <div className="grid sm:grid-cols-2 gap-3.5 pt-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-3">
                     {vf.device && (
                       <div>
                         <label className="block text-xs font-semibold text-slate-600 mb-1">

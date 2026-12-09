@@ -565,7 +565,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
           </div>
 
           {/* Main Two-Column Grid */}
-          <div className="grid lg:grid-cols-12 gap-6 items-start mb-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start mb-8">
             <div className="lg:col-span-7 space-y-4">
               <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 spring-card">
                 <div className="flex items-center justify-between gap-4 mb-4">

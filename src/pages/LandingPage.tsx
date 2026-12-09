@@ -15,6 +15,7 @@ import {useEffect, useMemo, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
 import {BrandLogo} from '../components/BrandLogo.tsx';
 import {DeleteCampaignModal} from '../components/DeleteCampaignModal.tsx';
+import {GettingStarted} from '../components/GettingStarted.tsx';
 import {GoogleConnectControl} from '../components/GoogleSignInButton.tsx';
 import {QuickLinkModal} from '../components/QuickLinkModal.tsx';
 import {StaffAccountModal} from '../components/StaffAccountModal.tsx';
@@ -144,6 +145,11 @@ export function LandingPage({onNavigate}: LandingPageProps) {
     [campaigns, user?.uid],
   );
 
+  const firstOwnedCampaign = myOwnedCampaigns[0] ?? null;
+  const hasInvitedTesters = myOwnedCampaigns.some((c) =>
+    c.testers.some((t) => t.role !== 'admin'),
+  );
+
   function handleJoinSubmit(e: React.FormEvent) {
     e.preventDefault();
     const parsed = parseJoinInput(joinCode);
@@ -255,8 +261,66 @@ export function LandingPage({onNavigate}: LandingPageProps) {
 
   return (
     <AppShell activeTab="campaigns" onNavigate={onNavigate}>
+      {!loading && user?.accountRole === 'admin' && (
+        <GettingStarted
+          storageKey={`testpool:onboarding-dismissed:${user.uid}`}
+          title={`Welcome, ${user.name.split(' ')[0] || 'there'} — let's get ${user.companyName || 'your team'} testing`}
+          subtitle="Three steps to your first testing pool. This list updates as you go."
+          steps={[
+            {
+              id: 'team',
+              title: 'Create your team account',
+              description: '',
+              done: true,
+            },
+            {
+              id: 'campaign',
+              title: 'Set up your first campaign',
+              description:
+                'Choose the dates, prize pool and scoring rules. Takes about two minutes.',
+              done: myOwnedCampaigns.length > 0,
+              action: {
+                label: 'Create campaign',
+                onClick: () => onNavigate('/campaign/new'),
+              },
+            },
+            {
+              id: 'invite',
+              title: 'Invite your testers',
+              description: firstOwnedCampaign
+                ? `Share the invite link for ${firstOwnedCampaign.name} with 5–15 colleagues. They sign up straight into your team.`
+                : 'Once your campaign exists, share its invite link with 5–15 colleagues.',
+              done: hasInvitedTesters,
+              action: firstOwnedCampaign
+                ? {
+                    label:
+                      copiedId === firstOwnedCampaign.id
+                        ? 'Link copied!'
+                        : 'Copy invite link',
+                    onClick: () => handleCopyCardLink(firstOwnedCampaign),
+                  }
+                : undefined,
+            },
+            {
+              id: 'drive',
+              title: 'Connect Google Drive & Sheets',
+              description:
+                'Sync payouts and test logs to a spreadsheet and store bug screenshots in Drive.',
+              done: googleConnected,
+              optional: true,
+              action: {
+                label: 'Connect',
+                onClick: () =>
+                  document
+                    .getElementById('google-drive-card')
+                    ?.scrollIntoView({behavior: 'smooth', block: 'center'}),
+              },
+            },
+          ]}
+        />
+      )}
       {/* Minimal Executive Hero */}
-      <section className="grid lg:grid-cols-12 gap-6 items-stretch mb-10 spring-enter">
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch mb-10 spring-enter">
         <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 sm:p-9 flex flex-col justify-between spring-card">
           <div>
             <div className="flex items-center gap-3.5 mb-5">
@@ -330,7 +394,10 @@ export function LandingPage({onNavigate}: LandingPageProps) {
         </div>
 
         {/* Right Column: Google Drive & Sheets Connection */}
-        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between">
+        <div
+          id="google-drive-card"
+          className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between"
+        >
           <div>
             <div className="flex items-center gap-2.5 mb-2">
               <FileSpreadsheet className="w-5 h-5 text-slate-900" />
@@ -409,7 +476,7 @@ export function LandingPage({onNavigate}: LandingPageProps) {
         </div>
 
         {loading ? (
-          <div className="grid md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {[1, 2].map((n) => (
               <div
                 key={n}
@@ -433,7 +500,7 @@ export function LandingPage({onNavigate}: LandingPageProps) {
             </button>
           </div>
         ) : (
-          <div className="grid md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {myOwnedCampaigns.map((camp) => {
               const days = getCampaignTotalDays(camp.startDate, camp.endDate);
               const isCopied = copiedId === camp.id;

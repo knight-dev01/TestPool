@@ -143,7 +143,7 @@ export function CustomFieldsBuilder({
       )}
 
       <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-2.5">
-        <div className="grid sm:grid-cols-12 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
           <div className="sm:col-span-5">
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
               Field Label
