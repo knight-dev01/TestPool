@@ -7,6 +7,7 @@
 import {lookup} from 'node:dns/promises';
 import net from 'node:net';
 import type {LinkPreview} from '../src/types/testpool.ts';
+import {isLocalAppLink, normalizeAppLink} from '../src/lib/url.ts';
 
 const MAX_BYTES = 600 * 1024;
 const TIMEOUT_MS = 6000;
@@ -14,17 +15,7 @@ const MAX_REDIRECTS = 4;
 
 /** Normalise what the admin typed. '' clears; null means invalid. */
 export function normalizeAppUrl(raw: string): string | null {
-  const value = raw.trim();
-  if (!value) return '';
-  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value}`;
-  try {
-    const u = new URL(withScheme);
-    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
-    if (!u.hostname.includes('.') && u.hostname !== 'localhost') return null;
-    return u.toString().slice(0, 500);
-  } catch {
-    return null;
-  }
+  return normalizeAppLink(raw);
 }
 
 function isPrivateIp(ip: string): boolean {
@@ -160,6 +151,9 @@ export async function fetchLinkPreview(url: string): Promise<LinkPreview> {
     }
   })();
   const minimal: LinkPreview = {url, title: '', description: '', image: '', favicon: '', siteName: host, fetchedAt};
+  // Local dev links (localhost, LAN IPs) only work on the tester's machine or
+  // network; the server can't (and must not) fetch them.
+  if (isLocalAppLink(url)) return minimal;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {

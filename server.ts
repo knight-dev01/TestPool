@@ -6,6 +6,7 @@ import type {Express, NextFunction, Request, Response} from 'express';
 import firebaseAppletConfig from './firebase-applet-config.json' with {type: 'json'};
 import {getStorage} from './server/storage.ts';
 import {fetchLinkPreview, normalizeAppUrl} from './server/linkPreview.ts';
+import {cleanPastedUrl} from './src/lib/url.ts';
 import {
   DriveAuthError,
   DriveClient,
@@ -2623,7 +2624,7 @@ export function createApiApp(): Express {
           }
         }
 
-        let screenshotUrl = String(body.screenshotUrl || '').trim();
+        let screenshotUrl = cleanPastedUrl(String(body.screenshotUrl || ''));
         const evidenceFileId = String(body.evidenceFileId || '').trim();
         let companyDrive: Awaited<ReturnType<typeof companyDriveFor>> = null;
         if (evidenceFileId) {

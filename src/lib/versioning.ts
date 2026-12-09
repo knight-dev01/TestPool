@@ -1,3 +1,4 @@
+import {cleanPastedUrl} from './url.ts';
 export const PLATFORM_VERSION = 'v1.4.0';
 
 export interface PlatformReleaseNote {
@@ -56,7 +57,7 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
 ];
 
 export function isValidGoogleDriveUrl(raw: string): boolean {
-  const trimmed = raw.trim();
+  const trimmed = cleanPastedUrl(raw);
   if (!trimmed) return false;
   try {
     const parsed = new URL(trimmed);

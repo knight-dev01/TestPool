@@ -1,10 +1,12 @@
 import {ExternalLink, Globe} from 'lucide-react';
 import {useEffect, useState} from 'react';
+import {isLocalAppLink} from '../lib/url.ts';
 import type {LinkPreview} from '../types/testpool.ts';
 
 function hostOf(url: string): string {
   try {
-    return new URL(url).hostname.replace(/^www\./, '');
+    // keep the port: "localhost:3000" vs "localhost:5173" matters
+    return new URL(url).host.replace(/^www\./, '');
   } catch {
     return url;
   }
@@ -70,6 +72,7 @@ export function AppPreviewCard({
   const [imageOk, setImageOk] = useState(Boolean(preview?.image));
   useEffect(() => setImageOk(Boolean(preview?.image)), [preview?.image]);
   const title = preview?.title || preview?.siteName || host;
+  const local = isLocalAppLink(url);
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden spring-card">
@@ -98,10 +101,20 @@ export function AppPreviewCard({
             <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1 inline-flex items-center gap-1">
               <Globe className="w-3 h-3" />
               Testing · {host}
+              {local && (
+                <span className="ml-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 normal-case tracking-normal">
+                  Local
+                </span>
+              )}
             </div>
             <div className="font-display text-base sm:text-lg font-bold text-slate-900 leading-snug line-clamp-2">
               {title}
             </div>
+            {local && (
+              <p className="text-xs text-slate-600 mt-1">
+                Opens only on the computer or Wi-Fi network running it.
+              </p>
+            )}
             {preview?.description && !compact && (
               <p className="text-xs sm:text-sm text-slate-600 mt-1 line-clamp-2">{preview.description}</p>
             )}

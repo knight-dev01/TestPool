@@ -192,21 +192,51 @@ function getStorage(projectId) {
 // server/linkPreview.ts
 import { lookup } from "node:dns/promises";
 import net from "node:net";
-var MAX_BYTES = 600 * 1024;
-var TIMEOUT_MS = 6e3;
-var MAX_REDIRECTS = 4;
-function normalizeAppUrl(raw) {
-  const value = raw.trim();
+
+// src/lib/url.ts
+function cleanPastedUrl(raw) {
+  return raw.replace(/[\s​-‍⁠﻿]+/g, "").replace(/^[<"'(\[]+|[>"')\],.;]+$/g, "");
+}
+function isLocalHost(hostname) {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h === "::1" || /\.(localhost|local|test|internal)$/.test(h)) return true;
+  const m = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 127 || a === 10 || a === 192 && b === 168 || a === 172 && b >= 16 && b <= 31 || a === 0;
+}
+function normalizeAppLink(raw) {
+  const value = cleanPastedUrl(raw);
   if (!value) return "";
-  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value}`;
+  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(value);
+  let candidate = value;
+  if (!hasScheme) {
+    const host = value.split(/[/:?#]/)[0] || "";
+    candidate = `${isLocalHost(host) ? "http" : "https"}://${value}`;
+  }
   try {
-    const u = new URL(withScheme);
+    const u = new URL(candidate);
     if (u.protocol !== "https:" && u.protocol !== "http:") return null;
-    if (!u.hostname.includes(".") && u.hostname !== "localhost") return null;
+    if (!u.hostname.includes(".") && !isLocalHost(u.hostname)) return null;
     return u.toString().slice(0, 500);
   } catch {
     return null;
   }
+}
+function isLocalAppLink(url) {
+  try {
+    return isLocalHost(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+// server/linkPreview.ts
+var MAX_BYTES = 600 * 1024;
+var TIMEOUT_MS = 6e3;
+var MAX_REDIRECTS = 4;
+function normalizeAppUrl(raw) {
+  return normalizeAppLink(raw);
 }
 function isPrivateIp(ip) {
   if (net.isIPv4(ip)) {
@@ -303,6 +333,7 @@ async function fetchLinkPreview(url) {
     }
   })();
   const minimal = { url, title: "", description: "", image: "", favicon: "", siteName: host, fetchedAt };
+  if (isLocalAppLink(url)) return minimal;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
@@ -1044,7 +1075,7 @@ function generateId(prefix) {
 
 // src/lib/versioning.ts
 function isValidGoogleDriveUrl(raw) {
-  const trimmed = raw.trim();
+  const trimmed = cleanPastedUrl(raw);
   if (!trimmed) return false;
   try {
     const parsed = new URL(trimmed);
@@ -2938,7 +2969,7 @@ function createApiApp() {
             return;
           }
         }
-        let screenshotUrl = String(body.screenshotUrl || "").trim();
+        let screenshotUrl = cleanPastedUrl(String(body.screenshotUrl || ""));
         const evidenceFileId = String(body.evidenceFileId || "").trim();
         let companyDrive = null;
         if (evidenceFileId) {

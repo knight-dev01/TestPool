@@ -24,6 +24,7 @@ import {
   submitLogApi,
   uploadEvidenceApi,
 } from '../lib/api.ts';
+import {cleanPastedUrl} from '../lib/url.ts';
 import {useAuth} from '../lib/auth.ts';
 import {
   calculateLogXp,
@@ -112,7 +113,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
 
   // Check (debounced) whether the evidence link opens without signing in.
   useEffect(() => {
-    const url = screenshotUrl.trim();
+    const url = cleanPastedUrl(screenshotUrl);
     if (!isValidGoogleDriveUrl(url)) {
       setDriveVisibility(null);
       return;
@@ -313,7 +314,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         device: device.trim(),
         ...(useCompanyDrive
           ? {evidenceFileId, screenshotUrl: ''}
-          : {screenshotUrl: screenshotUrl.trim()}),
+          : {screenshotUrl: cleanPastedUrl(screenshotUrl)}),
         comments: comments.trim(),
         ...(Object.keys(customValues).length > 0 ? {customValues} : {}),
       });
@@ -1043,10 +1044,14 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                 )}
 
                 <input
-                  type="url"
+                  type="text"
+                  inputMode="url"
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  spellCheck={false}
                   required
                   value={screenshotUrl}
-                  onChange={(e) => setScreenshotUrl(e.target.value)}
+                  onChange={(e) => setScreenshotUrl(cleanPastedUrl(e.target.value))}
                   placeholder="https://drive.google.com/file/d/..."
                   className={`${inputClass} flex-1 min-w-[220px] font-mono-num`}
                 />
