@@ -4,6 +4,7 @@ import type {
   AuthUser,
   Campaign,
   CampaignJoinPreview,
+  LinkPreview,
   PublicInvitePreview,
   TestLog,
   TestSeverity,
@@ -466,4 +467,25 @@ export async function removeCompanyAdminApi(uid: string): Promise<void> {
     headers: await authHeaders(),
   });
   if (!res.ok) throw new Error(await parseError(res, 'Could not remove admin'));
+}
+
+// ------------------------------------------------------------ app preview ---
+
+export async function fetchLinkPreviewApi(url: string): Promise<LinkPreview> {
+  const res = await fetch('/api/link-preview', {
+    method: 'POST',
+    headers: await authHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify({url}),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Could not preview link'));
+  return ((await res.json()) as {preview: LinkPreview}).preview;
+}
+
+export async function refreshAppPreviewApi(campaignId: string): Promise<Campaign> {
+  const res = await fetch(`/api/campaign/${encodeURIComponent(campaignId)}/app-preview`, {
+    method: 'POST',
+    headers: await authHeaders(),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Could not refresh preview'));
+  return ((await res.json()) as {campaign: Campaign}).campaign;
 }

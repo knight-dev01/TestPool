@@ -13,6 +13,7 @@ import {
 import {useEffect, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
 import {BrandLogo} from '../components/BrandLogo.tsx';
+import {AppPreviewCard} from '../components/AppPreviewCard.tsx';
 import {RulesOverlayModal} from '../components/RulesOverlayModal.tsx';
 import {
   checkDriveLinkApi,
@@ -526,6 +527,11 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
           />
         )}
 
+        {campaign.appUrl && (
+          <div className="mb-4">
+            <AppPreviewCard url={campaign.appUrl} preview={campaign.appPreview} compact />
+          </div>
+        )}
         <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-7 spring-enter spring-card">
           {/* Page Header */}
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5 pb-4 border-b border-slate-200">

@@ -1,6 +1,7 @@
 import {ArrowLeft, Check, GitBranch, Save} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {AdminOnlyGuard} from '../components/AdminOnlyGuard.tsx';
+import {AppLinkField} from '../components/AppLinkField.tsx';
 import {AppShell} from '../components/AppShell.tsx';
 import {CustomFieldsBuilder} from '../components/CustomFieldsBuilder.tsx';
 import {fetchCampaign, saveCampaignApi} from '../lib/api.ts';
@@ -54,6 +55,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
   const [companyName, setCompanyName] = useState('');
   const [ownerName, setOwnerName] = useState('');
   const [projectName, setProjectName] = useState('');
+  const [appUrl, setAppUrl] = useState('');
   const [moduleName, setModuleName] = useState('');
   const [releaseVersion, setReleaseVersion] = useState('');
   const [startDate, setStartDate] = useState('');
@@ -83,6 +85,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
     setCompanyName(c.companyName || user?.companyName || c.ownerName || '');
     setOwnerName(c.ownerName);
     setProjectName(c.projectName || c.name);
+    setAppUrl(c.appUrl || '');
     setModuleName(c.moduleName || '');
     setReleaseVersion(c.releaseVersion || 'v1.0');
     setStartDate(c.startDate);
@@ -149,6 +152,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
         companyName: companyName.trim(),
         ownerName: ownerName.trim(),
         projectName: projectName.trim(),
+        appUrl: appUrl.trim(),
         moduleName: moduleName.trim(),
         releaseVersion: releaseVersion.trim(),
         startDate,
@@ -378,6 +382,18 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
                   className={`${inputClass} font-mono-num`}
                 />
               </div>
+            </div>
+
+            <div className="pt-5 border-t border-slate-200">
+              <h2 className="font-display text-base font-bold text-slate-900 mb-3">
+                App to test
+              </h2>
+              <AppLinkField
+                value={appUrl}
+                onChange={setAppUrl}
+                inputClass={inputClass}
+                initialPreview={campaign?.appPreview}
+              />
             </div>
 
             <div className="pt-5 border-t border-slate-200">

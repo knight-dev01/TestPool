@@ -14,6 +14,8 @@ import {
 import {useEffect, useMemo, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
 import {AdminTodayPanel, LiveCountdowns} from '../components/LiveOps.tsx';
+import {AppPreviewCard} from '../components/AppPreviewCard.tsx';
+import {refreshAppPreviewApi} from '../lib/api.ts';
 import {DuplicatePill, ResultPill, SeverityPill} from '../components/Indicators.tsx';
 import {CampaignActivityBar} from '../components/CampaignActivityBar.tsx';
 import {BadgeIcon, LevelIcon} from '../components/GameIcons.tsx';
@@ -308,6 +310,33 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
       {/* ==================== ADMIN CAMPAIGN VIEW ==================== */}
       {isAdmin ? (
         <div className="space-y-6">
+          {campaign.appUrl ? (
+            <AppPreviewCard
+              url={campaign.appUrl}
+              preview={campaign.appPreview}
+              action={
+                <button
+                  type="button"
+                  onClick={() =>
+                    void refreshAppPreviewApi(campaign.id)
+                      .then(setCampaign)
+                      .catch(() => undefined)
+                  }
+                  className="min-h-[42px] px-3 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold rounded-xl cursor-pointer"
+                >
+                  Refresh preview
+                </button>
+              }
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => onNavigate(`/campaign/${campaign.id}/settings`)}
+              className="w-full min-h-[56px] px-4 py-3 bg-white hover:bg-slate-50 border-2 border-dashed border-slate-300 rounded-2xl text-sm font-semibold text-slate-700 cursor-pointer"
+            >
+              + Add the link to the app testers should test
+            </button>
+          )}
           {summary && (
             <AdminTodayPanel
               campaign={campaign}
@@ -522,26 +551,14 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
       ) : (
         /* ==================== USER (TESTER) CAMPAIGN WORKSPACE ==================== */
         <>
+          {campaign.appUrl && (
+            <div className="mb-4">
+              <AppPreviewCard url={campaign.appUrl} preview={campaign.appPreview} />
+            </div>
+          )}
           <div className="mb-6">
             <LiveCountdowns campaign={campaign} />
           </div>
-          {campaign.googleSheetUrl && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 mb-6 flex items-center justify-between gap-3">
-              <div className="text-xs sm:text-sm text-slate-600">
-                Live Google Sheet
-              </div>
-              <a
-                href={campaign.googleSheetUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[38px] px-3.5 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-              >
-                Open Sheet
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            </div>
-          )}
-
           {/* Personal 4-Metric KPI Strip */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
             <div className="bg-white border border-slate-200 rounded-2xl p-4 spring-card">

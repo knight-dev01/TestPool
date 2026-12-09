@@ -70,7 +70,7 @@ export function CampaignActivityBar({
               Activity
             </div>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Evidence stays in each tester's own Drive.
+              Latest logs and campaign changes.
             </p>
           </div>
         </div>

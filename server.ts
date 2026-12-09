@@ -5,6 +5,7 @@ import express from 'express';
 import type {Express, NextFunction, Request, Response} from 'express';
 import firebaseAppletConfig from './firebase-applet-config.json' with {type: 'json'};
 import {getStorage} from './server/storage.ts';
+import {fetchLinkPreview, normalizeAppUrl} from './server/linkPreview.ts';
 import {
   DriveAuthError,
   DriveClient,
@@ -1883,6 +1884,19 @@ export function createApiApp(): Express {
         const existing = await getCampaignRecord(id);
         const body = (req.body || {}) as Partial<Campaign>;
 
+        // App under test: undefined = unchanged, '' = cleared.
+        const appUrlInput =
+          typeof body.appUrl === 'string' ? normalizeAppUrl(body.appUrl) : undefined;
+        if (appUrlInput === null) {
+          res.status(400).json({error: 'App link must be a web address (https://...)'});
+          return;
+        }
+        const appUrlChanged =
+          appUrlInput !== undefined && appUrlInput !== (existing?.appUrl || '');
+        const appPreview = appUrlChanged && appUrlInput
+          ? await fetchLinkPreview(appUrlInput)
+          : undefined;
+
         if (existing) {
           if (!canManageCampaign(existing, authUser)) {
             res.status(403).json({
@@ -2005,6 +2019,9 @@ export function createApiApp(): Express {
           ) {
             changedParts.push('release version');
           }
+          if (appUrlChanged) {
+            changedParts.push('app link');
+          }
 
           const shouldBumpVersion = changedParts.length > 0;
           const prevVersion = existing.version ?? 1;
@@ -2071,6 +2088,8 @@ export function createApiApp(): Express {
               typeof body.releaseVersion === 'string'
                 ? body.releaseVersion.trim().slice(0, 40)
                 : existing.releaseVersion,
+            appUrl: appUrlChanged ? appUrlInput || undefined : existing.appUrl,
+            appPreview: appUrlChanged ? appPreview : existing.appPreview,
             startDate:
               typeof body.startDate === 'string' && body.startDate
                 ? body.startDate
@@ -2224,6 +2243,7 @@ export function createApiApp(): Express {
             typeof body.releaseVersion === 'string'
               ? body.releaseVersion.trim().slice(0, 40)
               : 'v1.0',
+          ...(appUrlInput ? {appUrl: appUrlInput, appPreview} : {}),
           inviteCode:
             typeof body.inviteCode === 'string' && body.inviteCode.trim()
               ? body.inviteCode.trim().toLowerCase().slice(0, 16)
@@ -3255,6 +3275,44 @@ export function createApiApp(): Express {
         console.error('POST /api/evidence/upload-proxy error:', err);
         res.status(502).json({error: 'Upload failed. Try again.'});
       }
+    },
+  );
+
+  // Admin: preview a link while typing it (campaign form).
+  app.post(
+    '/api/link-preview',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      if (req.authUser!.accountRole !== 'admin') {
+        res.status(403).json({error: 'Admins only'});
+        return;
+      }
+      const url = normalizeAppUrl(String((req.body as {url?: string})?.url || ''));
+      if (!url) {
+        res.status(400).json({error: 'Enter a web address'});
+        return;
+      }
+      res.json({preview: await fetchLinkPreview(url)});
+    },
+  );
+
+  // Admin: re-fetch a campaign's app preview (site changed its image, etc.).
+  app.post(
+    '/api/campaign/:id/app-preview',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const record = await getCampaignRecord(String(req.params.id || ''));
+      if (!record || !canManageCampaign(record, req.authUser!)) {
+        res.status(404).json({error: 'Campaign not found'});
+        return;
+      }
+      if (!record.appUrl) {
+        res.status(400).json({error: 'No app link set'});
+        return;
+      }
+      record.appPreview = await fetchLinkPreview(record.appUrl);
+      await saveCampaignRecord(record);
+      res.json({campaign: sanitizeCampaign(record, req.authUser!)});
     },
   );
 

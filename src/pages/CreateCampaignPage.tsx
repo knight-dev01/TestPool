@@ -4,6 +4,7 @@ import {AppShell} from '../components/AppShell.tsx';
 import {CustomFieldsBuilder} from '../components/CustomFieldsBuilder.tsx';
 import {RulesOverlayModal} from '../components/RulesOverlayModal.tsx';
 import {saveCampaignApi} from '../lib/api.ts';
+import {AppLinkField} from '../components/AppLinkField.tsx';
 import {useAuth} from '../lib/auth.ts';
 import {addDaysToDateStr, getLocalDateString} from '../lib/calculate.ts';
 import {
@@ -36,6 +37,7 @@ export function CreateCampaignPage({onNavigate}: CreateCampaignPageProps) {
     () => user?.companyName || user?.name || '',
   );
   const [ownerName, setOwnerName] = useState(() => user?.name || '');
+  const [appUrl, setAppUrl] = useState('');
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState(addDaysToDateStr(today, 6));
   const [minUsers, setMinUsers] = useState(MIN_CAMPAIGN_USERS);
@@ -127,6 +129,7 @@ export function CreateCampaignPage({onNavigate}: CreateCampaignPageProps) {
       const inviteCode = generateInviteCode(name);
       const res = await saveCampaignApi(id, {
         name: name.trim(),
+        ...(appUrl.trim() ? {appUrl: appUrl.trim()} : {}),
         companyName: companyName.trim() || user?.companyName || ownerName.trim(),
         ownerName: ownerName.trim(),
         minUsers,
@@ -205,6 +208,12 @@ export function CreateCampaignPage({onNavigate}: CreateCampaignPageProps) {
           </p>
 
           <form onSubmit={handleSubmit} className="space-y-6">
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+                App to test
+              </label>
+              <AppLinkField value={appUrl} onChange={setAppUrl} inputClass={inputClass} />
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-sm font-semibold text-slate-700 mb-1.5">

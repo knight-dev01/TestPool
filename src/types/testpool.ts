@@ -173,7 +173,21 @@ export interface TestLog {
 export const MIN_CAMPAIGN_USERS = 5;
 export const MAX_CAMPAIGN_USERS = 15;
 
+/** Preview of a link (Open Graph tags), fetched by the server. */
+export interface LinkPreview {
+  url: string;
+  title: string;
+  description: string;
+  image: string;
+  favicon: string;
+  siteName: string;
+  fetchedAt: string;
+}
+
 export interface Campaign {
+  /** The web app / app store link testers are testing. */
+  appUrl?: string;
+  appPreview?: LinkPreview;
   /** Company (primary admin uid). Older campaigns fall back to ownerId. */
   companyId?: string;
   /** Set by the server: can the current viewer manage this campaign? */
