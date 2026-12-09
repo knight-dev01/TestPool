@@ -786,9 +786,44 @@ async function verifyFirebaseIdToken(token) {
     return null;
   }
 }
+var SESSION_COOKIE = "tp_session";
+var SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 7;
+function setSessionCookie(res, token) {
+  res.cookie(SESSION_COOKIE, token, {
+    httpOnly: true,
+    secure: IS_PRODUCTION,
+    sameSite: "lax",
+    path: "/",
+    maxAge: SESSION_MAX_AGE_SEC * 1e3
+  });
+}
+function clearSessionCookie(res) {
+  res.clearCookie(SESSION_COOKIE, {
+    httpOnly: true,
+    secure: IS_PRODUCTION,
+    sameSite: "lax",
+    path: "/"
+  });
+}
+function readSessionCookie(req) {
+  const header = req.headers.cookie || "";
+  for (const part of header.split(";")) {
+    const [name, ...rest] = part.trim().split("=");
+    if (name === SESSION_COOKIE) {
+      try {
+        return decodeURIComponent(rest.join("="));
+      } catch {
+        return "";
+      }
+    }
+  }
+  return "";
+}
 async function requireAuth(req, res, next) {
   const header = req.headers.authorization || "";
-  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  const bearer = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  const cookieToken = bearer ? "" : readSessionCookie(req);
+  const token = bearer || cookieToken;
   if (!token) {
     res.status(401).json({ error: "Authentication required" });
     return;
@@ -796,6 +831,7 @@ async function requireAuth(req, res, next) {
   if (token.startsWith("tp1.")) {
     const verified = verifyCustomToken(token);
     if (!verified) {
+      if (cookieToken) clearSessionCookie(res);
       res.status(401).json({ error: "Session expired. Please sign in again." });
       return;
     }
@@ -1215,6 +1251,10 @@ function createApiApp() {
       res.json({ user: req.authUser });
     }
   );
+  app.post("/api/auth/logout", (_req, res) => {
+    clearSessionCookie(res);
+    res.json({ success: true });
+  });
   app.post("/api/auth/register", async (req, res) => {
     try {
       const body = req.body || {};
@@ -1274,6 +1314,7 @@ function createApiApp() {
       };
       await saveUserRecord(user);
       const token = signCustomToken(user);
+      setSessionCookie(res, token);
       res.status(201).json({ token, user: sanitizeUser(user) });
     } catch (err) {
       console.error("POST /api/auth/register error:", err);
@@ -1305,6 +1346,7 @@ function createApiApp() {
         }
       }
       const token = signCustomToken(user);
+      setSessionCookie(res, token);
       res.json({ token, user: sanitizeUser(user) });
     } catch (err) {
       console.error("POST /api/auth/login error:", err);
@@ -1417,6 +1459,7 @@ function createApiApp() {
             }
           }
         }
+        clearSessionCookie(res);
         res.json({ success: true });
       } catch (err) {
         console.error("DELETE /api/auth/account error:", err);

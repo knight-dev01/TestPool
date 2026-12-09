@@ -287,6 +287,48 @@ async function verifyFirebaseIdToken(
   }
 }
 
+/*
+ * Email/password sessions live in an HttpOnly cookie so a page refresh keeps
+ * you signed in without exposing the token to scripts. SameSite=Lax means the
+ * cookie is not sent on cross-site POST/PUT/DELETE requests (CSRF protection).
+ */
+const SESSION_COOKIE = 'tp_session';
+const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 7; // matches signCustomToken exp
+
+function setSessionCookie(res: Response, token: string): void {
+  res.cookie(SESSION_COOKIE, token, {
+    httpOnly: true,
+    secure: IS_PRODUCTION,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: SESSION_MAX_AGE_SEC * 1000,
+  });
+}
+
+function clearSessionCookie(res: Response): void {
+  res.clearCookie(SESSION_COOKIE, {
+    httpOnly: true,
+    secure: IS_PRODUCTION,
+    sameSite: 'lax',
+    path: '/',
+  });
+}
+
+function readSessionCookie(req: Request): string {
+  const header = req.headers.cookie || '';
+  for (const part of header.split(';')) {
+    const [name, ...rest] = part.trim().split('=');
+    if (name === SESSION_COOKIE) {
+      try {
+        return decodeURIComponent(rest.join('='));
+      } catch {
+        return '';
+      }
+    }
+  }
+  return '';
+}
+
 interface AuthenticatedRequest extends Request {
   authUser?: AuthUser;
 }
@@ -297,7 +339,9 @@ async function requireAuth(
   next: NextFunction,
 ): Promise<void> {
   const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  const bearer = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  const cookieToken = bearer ? '' : readSessionCookie(req);
+  const token = bearer || cookieToken;
   if (!token) {
     res.status(401).json({error: 'Authentication required'});
     return;
@@ -306,6 +350,7 @@ async function requireAuth(
   if (token.startsWith('tp1.')) {
     const verified = verifyCustomToken(token);
     if (!verified) {
+      if (cookieToken) clearSessionCookie(res);
       res.status(401).json({error: 'Session expired. Please sign in again.'});
       return;
     }
@@ -887,6 +932,11 @@ export function createApiApp(): Express {
     },
   );
 
+  app.post('/api/auth/logout', (_req: Request, res: Response) => {
+    clearSessionCookie(res);
+    res.json({success: true});
+  });
+
   app.post('/api/auth/register', async (req: Request, res: Response) => {
     try {
       const body = (req.body || {}) as {
@@ -964,6 +1014,7 @@ export function createApiApp(): Express {
       };
       await saveUserRecord(user);
       const token = signCustomToken(user);
+      setSessionCookie(res, token);
       res.status(201).json({token, user: sanitizeUser(user)});
     } catch (err) {
       console.error('POST /api/auth/register error:', err);
@@ -1009,6 +1060,7 @@ export function createApiApp(): Express {
       }
 
       const token = signCustomToken(user);
+      setSessionCookie(res, token);
       res.json({token, user: sanitizeUser(user)});
     } catch (err) {
       console.error('POST /api/auth/login error:', err);
@@ -1161,6 +1213,7 @@ export function createApiApp(): Express {
             }
           }
         }
+        clearSessionCookie(res);
         res.json({success: true});
       } catch (err) {
         console.error('DELETE /api/auth/account error:', err);

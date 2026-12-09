@@ -91,10 +91,25 @@ export function initAuth(): void {
     }
 
     if (!fbUser) {
-      currentUser = null;
-      pendingGoogle = null;
-      authReady = true;
-      notify();
+      // No Google session: restore an email/password session from the
+      // HttpOnly cookie, if there is one (survives page refreshes).
+      void (async () => {
+        try {
+          const res = await fetch('/api/auth/me', {credentials: 'same-origin'});
+          if (res.ok) {
+            const data = (await res.json()) as {user: AuthUser};
+            currentUser = data.user;
+          } else {
+            currentUser = null;
+          }
+        } catch {
+          currentUser = null;
+        } finally {
+          pendingGoogle = null;
+          authReady = true;
+          notify();
+        }
+      })();
       return;
     }
 
@@ -289,6 +304,11 @@ export async function signOutAccount(): Promise<void> {
   currentUser = null;
   pendingGoogle = null;
   clearStorageOnSignOut();
+  try {
+    await fetch('/api/auth/logout', {method: 'POST', credentials: 'same-origin'});
+  } catch {
+    // ignore: cookie expires on its own
+  }
   try {
     await primaryAuth.signOut();
   } catch {
