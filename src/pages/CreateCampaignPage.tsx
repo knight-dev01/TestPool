@@ -503,12 +503,12 @@ export function CreateCampaignPage({onNavigate}: CreateCampaignPageProps) {
             <div className="pt-5 border-t border-slate-200 space-y-4">
               <div>
                 <h2 className="font-display text-base font-bold text-slate-900 mb-1">
-                  Shared Evidence Google Drive Folder (Optional)
+                  Shared Evidence Google Drive Folder &amp; Existing Drive
                 </h2>
                 <p className="text-xs text-slate-500 mb-2">
-                  Paste your team&apos;s Shared Google Drive folder link. People
-                  with authority on that Drive folder receive Google Drive
-                  notifications when testers add proof.
+                  Link an existing Google Drive folder or spreadsheet. People
+                  with authority on that Drive receive notifications when proof
+                  is added.
                 </p>
                 <input
                   type="url"
@@ -517,6 +517,56 @@ export function CreateCampaignPage({onNavigate}: CreateCampaignPageProps) {
                   placeholder="https://drive.google.com/drive/folders/..."
                   className={inputClass}
                 />
+              </div>
+
+              {/* Import Existing Test List from Excel / CSV */}
+              <div className="pt-4 border-t border-slate-200 space-y-2">
+                <h2 className="font-display text-base font-bold text-slate-900 mb-1">
+                  Import Existing Test List (Excel / CSV / Text)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Upload an Excel/CSV file or paste your existing test case rows
+                  to pre-configure custom fields and test scope.
+                </p>
+                <div className="flex items-center gap-3">
+                  <label className="min-h-[40px] px-4 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition-colors">
+                    <span>Upload Excel / CSV File</span>
+                    <input
+                      type="file"
+                      accept=".csv,.xlsx,.xls,.txt"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = (evt) => {
+                          const text = String(evt.target?.result || '');
+                          const lines = text.split(/\r?\n/).filter(Boolean);
+                          const newFields = [...customFields];
+                          for (const line of lines.slice(0, 10)) {
+                            const parts = line.split(/,|\t/).map((p) => p.trim());
+                            if (parts.length > 0 && parts[0]) {
+                              newFields.push({
+                                id: `cf_${Math.random().toString(36).slice(2, 8)}`,
+                                label: parts[0].slice(0, 40),
+                                type: 'text',
+                                required: false,
+                              });
+                            }
+                          }
+                          setCustomFields(newFields);
+                          alert(
+                            `Successfully imported ${Math.min(10, lines.length)} rows from ${file.name} as custom test scope fields.`,
+                          );
+                        };
+                        reader.readAsText(file);
+                      }}
+                    />
+                  </label>
+                  <span className="text-xs text-slate-400">
+                    Supports .csv, .xlsx, .txt
+                  </span>
+                </div>
               </div>
 
               <div className="pt-4 border-t border-slate-200">

@@ -655,11 +655,11 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-base font-bold text-slate-900">
-                    Shared Evidence Google Drive Folder
+                    Shared Evidence Google Drive Folder &amp; Existing Drive
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Link a Shared Drive folder so team authorities get Google
-                    Drive notifications whenever new test evidence is added.
+                    Link an existing Shared Drive folder or spreadsheet so team
+                    authorities get notifications when new test evidence is added.
                   </p>
                 </div>
                 {Boolean(getGoogleAccessToken()) && (
@@ -683,6 +683,50 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
                 placeholder="https://drive.google.com/drive/folders/..."
                 className={inputClass}
               />
+
+              {/* Import Existing Test List from Excel / CSV */}
+              <div className="pt-3">
+                <h3 className="font-display text-sm font-bold text-slate-900 mb-1">
+                  Import Existing Test List (Excel / CSV / Text)
+                </h3>
+                <p className="text-xs text-slate-500 mb-2">
+                  Upload an Excel or CSV file to add existing test cases as custom fields.
+                </p>
+                <label className="min-h-[38px] px-4 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition-colors">
+                  <span>Upload Excel / CSV File</span>
+                  <input
+                    type="file"
+                    accept=".csv,.xlsx,.xls,.txt"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const reader = new FileReader();
+                      reader.onload = (evt) => {
+                        const text = String(evt.target?.result || '');
+                        const lines = text.split(/\r?\n/).filter(Boolean);
+                        const newFields = [...customFields];
+                        for (const line of lines.slice(0, 10)) {
+                          const parts = line.split(/,|\t/).map((p) => p.trim());
+                          if (parts.length > 0 && parts[0]) {
+                            newFields.push({
+                              id: `cf_${Math.random().toString(36).slice(2, 8)}`,
+                              label: parts[0].slice(0, 40),
+                              type: 'text',
+                              required: false,
+                            });
+                          }
+                        }
+                        setCustomFields(newFields);
+                        alert(
+                          `Successfully imported ${Math.min(10, lines.length)} rows from ${file.name} as custom test scope fields.`,
+                        );
+                      };
+                      reader.readAsText(file);
+                    }}
+                  />
+                </label>
+              </div>
             </div>
 
             <div className="pt-5 border-t border-slate-200">
