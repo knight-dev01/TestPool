@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.9.0';
+export const PLATFORM_VERSION = 'v1.10.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,16 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.10.0',
+    title: 'Test Side by Side',
+    highlights: [
+      'Pop out log window: the log form floats in a small always-on-top window, like a video call, so you can test and log at the same time. Other browsers get a slim window on the right.',
+      'Open app: opens the app being tested in its own window beside it.',
+      'Capture screen: pick the app window once, then each capture is attached as evidence automatically.',
+      'Light is the default look again; Dark and Auto are in the theme menu.',
+    ],
+  },
   {
     version: 'v1.9.0',
     title: 'Clean Campaign Delete',

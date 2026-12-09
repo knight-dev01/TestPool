@@ -1,3 +1,4 @@
+import {isCompactWindow} from '../lib/sideBySide.ts';
 import {Avatar} from './Avatar.tsx';
 import {CampaignClockStrip} from './LiveOps.tsx';
 import {
@@ -92,6 +93,16 @@ export function AppShell({
           {key: 'user', label: 'My page', path: '/my', icon: <User className={icon} />, active: activeTab !== 'guide'},
           {key: 'guide', label: 'Guide', path: '/guide', icon: <BookOpen className={icon} />, active: activeTab === 'guide'},
         ];
+
+  // Mini log window (side-by-side testing): content only, plus the live clock.
+  if (isCompactWindow()) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC]">
+        {campaignId && <CampaignClockStrip campaignId={campaignId} />}
+        <main className="px-3 py-3">{children}</main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">

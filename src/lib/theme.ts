@@ -96,9 +96,10 @@ const APPEARANCE_EVENT = 'testpool:appearance-change';
 export function getAppearance(): Appearance {
   try {
     const v = localStorage.getItem(APPEARANCE_KEY);
-    return v === 'light' || v === 'dark' ? v : 'system';
+    // Light (white) is the default; Dark and Auto are opt-in.
+    return v === 'dark' || v === 'system' ? v : 'light';
   } catch {
-    return 'system';
+    return 'light';
   }
 }
 

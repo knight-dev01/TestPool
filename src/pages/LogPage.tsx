@@ -1,3 +1,5 @@
+import {SideBySideBar} from '../components/SideBySideBar.tsx';
+import {canCaptureScreen, captureScreenshot, isCompactWindow, isSharingScreen, stopScreenShare} from '../lib/sideBySide.ts';
 import {CuteLoader, Spinner} from '../components/CuteLoader.tsx';
 import {
   AlertTriangle,
@@ -10,6 +12,7 @@ import {
   FolderOpen,
   ShieldAlert,
   UploadCloud,
+  Camera,
 } from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
@@ -168,7 +171,10 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
   } | null>(null);
   const [customValues, setCustomValues] = useState<Record<string, string>>({});
   const [showEnvironmentFields, setShowEnvironmentFields] = useState(false);
-  const [showRulesOverlay, setShowRulesOverlay] = useState(true);
+  const compact = isCompactWindow();
+  const [showRulesOverlay, setShowRulesOverlay] = useState(!compact);
+  const [sharing, setSharing] = useState(isSharingScreen());
+  useEffect(() => () => stopScreenShare(), []);
   const [uploadingDrive, setUploadingDrive] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -217,7 +223,24 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
   async function handleCompanyUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || !campaign) return;
+    if (file) await uploadEvidenceFile(file);
+  }
+
+  async function handleCaptureScreen() {
+    setError('');
+    try {
+      const shot = await captureScreenshot();
+      setSharing(isSharingScreen());
+      await uploadEvidenceFile(shot);
+    } catch (err) {
+      setSharing(isSharingScreen());
+      if (err instanceof DOMException && err.name === 'NotAllowedError') return; // cancelled
+      setError(err instanceof Error ? err.message : 'Could not capture the screen');
+    }
+  }
+
+  async function uploadEvidenceFile(file: File) {
+    if (!campaign) return;
     setError('');
     setEvidenceFileId('');
     setEvidenceName(file.name);
@@ -566,14 +589,16 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
       onNavigate={onNavigate}
     >
       <div className="max-w-4xl mx-auto">
-        <button
-          type="button"
-          onClick={() => onNavigate(`/campaign/${campaign.id}`)}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-900 mb-4 cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Back to Overview
-        </button>
+        {!compact && (
+          <button
+            type="button"
+            onClick={() => onNavigate(`/campaign/${campaign.id}`)}
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-900 mb-4 cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back to Overview
+          </button>
+        )}
 
         {isExpiredOrLocked && (
           <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 mb-5 flex items-start gap-3">
@@ -636,7 +661,12 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
           />
         )}
 
-        {campaign.appUrl && (
+        {!compact && (
+          <div className="mb-4">
+            <SideBySideBar campaignId={campaign.id} appUrl={campaign.appUrl} />
+          </div>
+        )}
+        {campaign.appUrl && !compact && (
           <div className="mb-4">
             <AppPreviewCard url={campaign.appUrl} preview={campaign.appPreview} compact />
           </div>
@@ -673,11 +703,11 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
             <TesterInfoCard info={campaign.testerInfo} />
           </div>
         )}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-7 spring-enter spring-card">
+        <div className={`bg-white border border-slate-200 rounded-2xl spring-enter spring-card ${compact ? 'p-3.5' : 'p-5 sm:p-7'}`}>
           {/* Page Header */}
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5 pb-4 border-b border-slate-200">
             <div className="flex items-center gap-3">
-              <BrandLogo size="md" />
+              {!compact && <BrandLogo size="md" />}
               <div>
                 <h1 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900">
                   Test Case Execution Sheet
@@ -708,6 +738,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
           </div>
 
           <form onSubmit={handleSubmit} noValidate className="space-y-5">
+            <FoldInMiniWindow fold={compact}>
             {/* Template Header Grid: Project / Module / Release + Design & Execution Meta */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
               <div className="space-y-3">
@@ -874,6 +905,8 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                 )}
               </div>
             )}
+
+            </FoldInMiniWindow>
 
             {/* Case Row: Test Case#, Test Title, Status, Severity */}
             <div className="pt-4 border-t border-slate-200 space-y-4">
@@ -1126,6 +1159,34 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                     <CheckCircle2 className="w-4 h-4" />
                     {evidenceName || 'File'} uploaded
                   </p>
+                )}
+                {canCaptureScreen() && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={uploadPct !== null}
+                      onClick={() => void handleCaptureScreen()}
+                      className="min-h-[42px] px-3.5 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-2 cursor-pointer bg-white border border-slate-300 text-slate-800 hover:bg-slate-50 disabled:opacity-60 spring-btn"
+                    >
+                      <Camera className="w-4 h-4" />
+                      {sharing ? 'Capture again' : 'Capture screen'}
+                    </button>
+                    {sharing && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          stopScreenShare();
+                          setSharing(false);
+                        }}
+                        className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 hover:underline cursor-pointer"
+                      >
+                        Stop sharing
+                      </button>
+                    )}
+                    <span className="text-[11px] text-slate-500 basis-full">
+                      Pick the app&apos;s window once; each capture is attached as evidence.
+                    </span>
+                  </div>
                 )}
                 <button
                   type="button"
@@ -1478,5 +1539,19 @@ function RewardHero({
         </div>
       )}
     </div>
+  );
+}
+
+/** In the mini log window, tuck the pre-filled header fields behind a toggle. */
+function FoldInMiniWindow({fold, children}: {fold: boolean; children: React.ReactNode}) {
+  if (!fold) return <>{children}</>;
+  return (
+    <details className="group rounded-xl border border-slate-200 bg-slate-50">
+      <summary className="min-h-[40px] px-3 flex items-center justify-between text-xs font-semibold text-slate-700 cursor-pointer list-none">
+        Details: project, dates, priority (filled in for you)
+        <span className="text-slate-400 group-open:rotate-180 transition-transform">▾</span>
+      </summary>
+      <div className="p-3 pt-0 space-y-5">{children}</div>
+    </details>
   );
 }

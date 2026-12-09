@@ -1,3 +1,4 @@
+import {SideBySideBar} from '../components/SideBySideBar.tsx';
 import {Avatar} from '../components/Avatar.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
 import {
@@ -581,6 +582,9 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
             locked={summary.effectiveLocked}
             onLog={() => onNavigate(`/campaign/${campaign.id}/log`)}
           />
+          <div className="mb-4">
+            <SideBySideBar campaignId={campaign.id} appUrl={campaign.appUrl} />
+          </div>
           {campaign.appUrl && (
             <div className="mb-4">
               <AppPreviewCard url={campaign.appUrl} preview={campaign.appPreview} />
