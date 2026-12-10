@@ -512,6 +512,51 @@ export async function uploadEvidenceApi(
   return {fileId: ((await proxied.json()) as {id: string}).id};
 }
 
+/**
+ * Uploads one file for a tester's assigned tasks into the company Drive.
+ * Same direct-to-Google flow as evidence; accepts any safe file type.
+ */
+export async function uploadAssignmentFileApi(
+  campaignId: string,
+  testerId: string,
+  file: File,
+  onProgress?: (pct: number) => void,
+): Promise<{fileId: string}> {
+  const res = await fetch('/api/assignment/upload-session', {
+    method: 'POST',
+    headers: await authHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify({
+      campaignId,
+      testerId,
+      fileName: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      size: file.size,
+    }),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Could not start upload'));
+  const {uploadUrl, ticket} = (await res.json()) as {uploadUrl: string; ticket: string};
+
+  const direct = await putToGoogle(uploadUrl, file, onProgress);
+  if (direct !== 'network') return {fileId: direct.id};
+
+  if (file.size > PROXY_MAX_BYTES) {
+    throw new Error('Upload was blocked by the network. Check your connection and try again.');
+  }
+  const proxied = await fetch('/api/evidence/upload-proxy', {
+    method: 'POST',
+    headers: await authHeaders({
+      'Content-Type': 'application/octet-stream',
+      'X-Upload-Url': uploadUrl,
+      'X-Upload-Ticket': ticket,
+      'X-File-Type': file.type || 'application/octet-stream',
+    }),
+    body: file,
+  });
+  if (!proxied.ok) throw new Error(await parseError(proxied, 'Upload failed'));
+  onProgress?.(100);
+  return {fileId: ((await proxied.json()) as {id: string}).id};
+}
+
 // -------------------------------------------------------------- co-admins ---
 
 export type CompanyAdmin = AuthUser & {isPrimary: boolean};
@@ -577,7 +622,15 @@ export async function startCampaignApi(campaignId: string): Promise<Campaign> {
 export async function saveAssignmentApi(
   campaignId: string,
   testerId: string,
-  payload: {note: string; tasks: {id?: string; title: string; details?: string}[]},
+  payload: {
+    note: string;
+    tasks: {
+      id?: string;
+      title: string;
+      details?: string;
+      files?: {id: string; name: string; mimeType: string; size?: number}[];
+    }[];
+  },
 ): Promise<Campaign> {
   const res = await fetch(
     `/api/campaign/${encodeURIComponent(campaignId)}/assignments/${encodeURIComponent(testerId)}`,

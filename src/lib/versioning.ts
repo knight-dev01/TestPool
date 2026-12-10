@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.15.0';
+export const PLATFORM_VERSION = 'v1.16.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.16.0',
+    title: 'Files With Assigned Tasks',
+    highlights: [
+      'Admins can now attach files to any assigned test case — test data, instructions, screenshots. Files go to the company Drive and are shared with that tester only.',
+      'Testers see the files right under their task and can open them any time.',
+    ],
+  },
   {
     version: 'v1.15.0',
     title: 'Final Payouts Revealed + Sheets That Stay Fresh',

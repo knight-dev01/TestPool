@@ -328,6 +328,25 @@ async function ensureDayFolder(
   return client.ensureFolder(day.key, day.name, testerId);
 }
 
+/** TestPool / Campaign / Tester / Assignments — for files attached to tasks. */
+async function ensureAssignmentFolder(
+  client: DriveClient,
+  record: ServerCampaignRecord,
+  tester: {uid: string; name: string},
+): Promise<string> {
+  const root = evidenceFolders.root(campaignCompanyId(record));
+  const rootId = await client.ensureFolder(root.key, root.name, null);
+  const camp = evidenceFolders.campaign(record);
+  const campId = await client.ensureFolder(camp.key, camp.name, rootId);
+  const who = evidenceFolders.tester(record.id, tester.uid, tester.name);
+  const testerId = await client.ensureFolder(who.key, who.name, campId);
+  return client.ensureFolder(
+    `assign:${record.id}:${tester.uid}`,
+    'Assignments',
+    testerId,
+  );
+}
+
 export interface CampaignCleanup {
   /** The campaign's evidence folder in the company Drive. */
   driveFolder: 'trashed' | 'none' | 'failed' | 'no_drive';
@@ -373,7 +392,14 @@ async function cleanUpCampaignGoogleFiles(record: ServerCampaignRecord): Promise
     out.driveFolder = 'failed';
   }
   // Evidence that never got filed into the folder (e.g. filing failed).
-  const ids = [...new Set(record.logs.map((l) => l.evidenceFileId).filter((x): x is string => Boolean(x)))];
+  const ids = [
+    ...new Set([
+      ...record.logs.map((l) => l.evidenceFileId).filter((x): x is string => Boolean(x)),
+      ...Object.values(record.assignments || {}).flatMap((a) =>
+        a.tasks.flatMap((t) => (t.files || []).map((f) => f.id)),
+      ),
+    ]),
+  ];
   for (let i = 0; i < ids.length; i += 5) {
     await Promise.all(
       ids.slice(i, i + 5).map(async (fileId) => {
@@ -3899,6 +3925,91 @@ export function createApiApp(): Express {
     },
   );
 
+  // Admin: get a one-time URL to upload one file for a tester's assigned tasks.
+  // The ticket works with the evidence proxy fallback too, so both upload paths
+  // behave the same as evidence uploads.
+  app.post(
+    '/api/assignment/upload-session',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const authUser = req.authUser!;
+        const body = (req.body || {}) as {
+          campaignId?: string;
+          testerId?: string;
+          fileName?: string;
+          mimeType?: string;
+          size?: number;
+        };
+        const record = await getCampaignRecord(String(body.campaignId || ''));
+        if (!record || !canManageCampaign(record, authUser)) {
+          res.status(404).json({error: 'Campaign not found'});
+          return;
+        }
+        const tester = record.testers.find((t) => t.id === String(body.testerId || ''));
+        if (!tester) {
+          res.status(404).json({error: 'Tester not found'});
+          return;
+        }
+        const fileName = String(body.fileName || 'file');
+        const ext = (/\.[A-Za-z0-9]{1,8}$/.exec(fileName)?.[0] || '').toLowerCase();
+        if (/\.(exe|bat|cmd|sh|php|js|jar|dmg|apk|scr|msi|com)$/.test(ext)) {
+          res.status(400).json({error: 'That file type cannot be uploaded'});
+          return;
+        }
+        const mimeType = String(body.mimeType || 'application/octet-stream').toLowerCase();
+        if (mimeType.includes('x-msdownload') || mimeType.includes('x-executable')) {
+          res.status(400).json({error: 'That file type cannot be uploaded'});
+          return;
+        }
+        const size = Number(body.size);
+        if (!Number.isFinite(size) || size <= 0 || size > MAX_EVIDENCE_BYTES) {
+          res.status(400).json({error: 'Files must be under 250 MB'});
+          return;
+        }
+        const drive = await companyDriveFor(campaignCompanyId(record));
+        if (!drive) {
+          res.status(409).json({
+            error: 'Connect the company Google Drive (in Settings) to attach files.',
+          });
+          return;
+        }
+        const parentId = await ensureAssignmentFolder(drive.client, record, {
+          uid: tester.id,
+          name: tester.name || 'Tester',
+        });
+        const uploadUrl = await drive.client.createUploadSession({
+          name: fileName,
+          mimeType,
+          size,
+          parentId,
+          appProperties: {
+            tpCampaign: record.id,
+            tpAssignment: tester.id,
+            tpUploader: authUser.uid,
+          },
+          origin: publicOrigin(req),
+        });
+        const ticket = signPayload(
+          {
+            uid: authUser.uid,
+            h: crypto.createHash('sha256').update(uploadUrl).digest('base64url'),
+            exp: Date.now() + 60 * 60 * 1000,
+          },
+          SESSION_SECRET,
+        );
+        res.json({uploadUrl, ticket});
+      } catch (err) {
+        if (err instanceof DriveAuthError) {
+          res.status(409).json({error: err.message});
+          return;
+        }
+        console.error('POST /api/assignment/upload-session error:', err);
+        res.status(502).json({error: 'Could not start the upload. Try again.'});
+      }
+    },
+  );
+
   // Admin: set one tester's private assignment (note + test cases).
   app.post(
     '/api/campaign/:id/assignments/:testerId',
@@ -3917,10 +4028,44 @@ export function createApiApp(): Express {
       }
       const body = (req.body || {}) as {note?: unknown; tasks?: unknown};
       const previous = record.assignments?.[testerId];
+      const previousFileIds = new Set(
+        (previous?.tasks || []).flatMap((t) => (t.files || []).map((f) => f.id)),
+      );
+      const sanitizeFiles = (rawFiles: unknown) => {
+        if (!Array.isArray(rawFiles)) return undefined;
+        const files = rawFiles
+          .slice(0, 10)
+          .map((raw) => {
+            const f = (raw || {}) as {
+              id?: unknown;
+              name?: unknown;
+              mimeType?: unknown;
+              size?: unknown;
+            };
+            const id = String(f.id || '').trim();
+            if (!/^[A-Za-z0-9_-]{10,200}$/.test(id)) return null;
+            const size = Number(f.size);
+            return {
+              id,
+              name: String(f.name || '').trim().slice(0, 200) || 'file',
+              mimeType: String(f.mimeType || 'application/octet-stream').slice(0, 100),
+              ...(Number.isFinite(size) && size > 0 && size <= MAX_EVIDENCE_BYTES
+                ? {size: Math.round(size)}
+                : {}),
+            };
+          })
+          .filter((f): f is NonNullable<typeof f> => Boolean(f));
+        return files.length ? files : undefined;
+      };
       const tasks = (Array.isArray(body.tasks) ? body.tasks : [])
         .slice(0, 50)
         .map((raw) => {
-          const t = (raw || {}) as {id?: unknown; title?: unknown; details?: unknown};
+          const t = (raw || {}) as {
+            id?: unknown;
+            title?: unknown;
+            details?: unknown;
+            files?: unknown;
+          };
           const title = String(t.title || '').trim().slice(0, 120);
           if (!title) return null;
           const id = /^[a-zA-Z0-9_-]{3,40}$/.test(String(t.id || ''))
@@ -3928,10 +4073,12 @@ export function createApiApp(): Express {
             : generateId('task');
           const done = previous?.tasks.find((p) => p.id === id);
           const details = String(t.details || '').trim().slice(0, 600);
+          const files = sanitizeFiles(t.files);
           return {
             id,
             title,
             ...(details ? {details} : {}),
+            ...(files ? {files} : {}),
             ...(done?.logId ? {logId: done.logId, testCaseId: done.testCaseId} : {}),
           };
         })
@@ -3945,6 +4092,24 @@ export function createApiApp(): Express {
       }
       record.assignments = next;
       await saveCampaignRecord(record);
+      // Share newly attached files with their tester (read-only) so they can
+      // open them. Best effort: a sharing failure never blocks the save.
+      const assignedTester = record.testers.find((t) => t.id === testerId);
+      const newFiles = tasks.flatMap((t) => t.files || []).filter((f) => !previousFileIds.has(f.id));
+      if (assignedTester?.email && newFiles.length > 0) {
+        try {
+          const drive = await companyDriveFor(campaignCompanyId(record));
+          if (drive) {
+            for (const f of newFiles) {
+              await drive.client.shareReader(f.id, assignedTester.email).catch((err) =>
+                console.error('Sharing assignment file failed:', err),
+              );
+            }
+          }
+        } catch (err) {
+          console.error('Sharing assignment files failed:', err);
+        }
+      }
       res.json({campaign: sanitizeCampaign(record, authUser)});
     },
   );

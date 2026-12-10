@@ -345,6 +345,14 @@ export class DriveClient {
     );
   }
 
+  /** Give someone read access to one file TestPool created (e.g. an assigned tester). */
+  async shareReader(fileId: string, email: string): Promise<void> {
+    await this.call(
+      `${DRIVE_API}/files/${encodeURIComponent(fileId)}/permissions?sendNotificationEmail=false&fields=id`,
+      {method: 'POST', body: JSON.stringify({role: 'reader', type: 'user', emailAddress: email})},
+    );
+  }
+
   /** Move a file or folder (and everything in it) to the Drive trash. */
   async trashFile(fileId: string): Promise<void> {
     await this.call(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=id`, {

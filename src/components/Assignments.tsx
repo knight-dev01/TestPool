@@ -1,8 +1,20 @@
 import {Avatar} from './Avatar.tsx';
-import {Check, ChevronDown, ChevronUp, ClipboardList, Copy, Plus, Trash2} from 'lucide-react';
+import {Check, ChevronDown, ChevronUp, ClipboardList, Copy, Paperclip, Plus, Trash2, X} from 'lucide-react';
 import {useState} from 'react';
-import {removeTesterApi, saveAssignmentApi} from '../lib/api.ts';
-import type {AssignedTask, Assignment, Campaign} from '../types/testpool.ts';
+import {removeTesterApi, saveAssignmentApi, uploadAssignmentFileApi} from '../lib/api.ts';
+import type {AssignedTask, Assignment, AssignmentFile, Campaign} from '../types/testpool.ts';
+
+/** Public Drive link for a file stored in the company Drive. */
+function driveFileUrl(id: string): string {
+  return `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`;
+}
+
+function formatFileSize(size?: number): string {
+  if (!size) return '';
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 const LOG_TASK_KEY = 'testpool:log-task';
 
@@ -92,6 +104,26 @@ export function MyAssignmentCard({
                   {t.title}
                 </div>
                 {t.details && <div className="text-xs text-slate-600 mt-0.5 whitespace-pre-wrap">{t.details}</div>}
+                {t.files && t.files.length > 0 && (
+                  <ul className="mt-1.5 space-y-1">
+                    {t.files.map((f) => (
+                      <li key={f.id}>
+                        <a
+                          href={driveFileUrl(f.id)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-700 hover:underline break-all"
+                        >
+                          <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                          {f.name}
+                          {formatFileSize(f.size) && (
+                            <span className="text-slate-400 font-normal">({formatFileSize(f.size)})</span>
+                          )}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
               {t.logId ? (
                 <span className="shrink-0 px-2 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 inline-flex items-center gap-1">
@@ -132,6 +164,7 @@ export function AssignmentsAdminPanel({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [uploadingTaskId, setUploadingTaskId] = useState<string | null>(null);
   const testers = campaign.testers.filter((t) => t.userId);
 
   function open(testerId: string) {
@@ -142,7 +175,7 @@ export function AssignmentsAdminPanel({
     const a = campaign.assignments?.[testerId];
     setDraft({
       note: a?.note ?? '',
-      tasks: a?.tasks.map((t) => ({...t})) ?? [],
+      tasks: a?.tasks.map((t) => ({...t, files: t.files?.map((f) => ({...f}))})) ?? [],
       updatedAt: a?.updatedAt ?? '',
     });
     setMsg('');
@@ -157,7 +190,17 @@ export function AssignmentsAdminPanel({
         note: draft.note,
         tasks: draft.tasks
           .filter((t) => t.title.trim())
-          .map((t) => ({id: t.id, title: t.title, details: t.details})),
+          .map((t) => ({
+            id: t.id,
+            title: t.title,
+            details: t.details,
+            files: t.files?.map((f) => ({
+              id: f.id,
+              name: f.name,
+              mimeType: f.mimeType,
+              size: f.size,
+            })),
+          })),
       });
       onUpdated(updated);
       setMsg('Saved. Only this tester can see it.');
@@ -190,6 +233,29 @@ export function AssignmentsAdminPanel({
   const setTask = (i: number, patch: Partial<AssignedTask>) =>
     setDraft((d) => ({...d, tasks: d.tasks.map((t, j) => (j === i ? {...t, ...patch} : t))}));
 
+  /** Upload files for one task (into the company Drive); they stick when Save is clicked. */
+  async function attachFiles(testerId: string, taskIndex: number, list: FileList | null) {
+    const picked = Array.from(list ?? []);
+    if (picked.length === 0) return;
+    setMsg('');
+    setUploadingTaskId(draft.tasks[taskIndex]?.id ?? null);
+    try {
+      const uploaded: AssignmentFile[] = [];
+      for (const file of picked) {
+        const {fileId} = await uploadAssignmentFileApi(campaign.id, testerId, file);
+        uploaded.push({id: fileId, name: file.name, mimeType: file.type || 'application/octet-stream', size: file.size});
+      }
+      setTask(taskIndex, {
+        files: [...(draft.tasks[taskIndex].files ?? []), ...uploaded].slice(0, 10),
+      });
+      setMsg('File attached. Click Save to send it with this task.');
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Could not upload file');
+    } finally {
+      setUploadingTaskId(null);
+    }
+  }
+
   return (
     <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3">
       <div className="flex items-center gap-2">
@@ -197,7 +263,9 @@ export function AssignmentsAdminPanel({
         <h2 className="font-display text-base font-bold text-slate-900">Testers &amp; assignments</h2>
       </div>
       <p className="text-xs text-slate-600">
-        Give each tester their own logins and test cases. Only they can see theirs.
+        Give each tester their own logins and test cases, and attach files (test data,
+        instructions) to any task. Only they can see theirs. Files need the company
+        Google Drive connected in Settings.
       </p>
       {testers.length === 0 ? (
         <p className="text-xs text-slate-500">No testers yet. Share the invite link first.</p>
@@ -246,36 +314,81 @@ export function AssignmentsAdminPanel({
                       className={`${inputClass} py-2 font-mono-num`}
                     />
                     {draft.tasks.map((task, i) => (
-                      <div key={task.id} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-start">
-                        <input
-                          value={task.title}
-                          onChange={(e) => setTask(i, {title: e.target.value})}
-                          placeholder="Test case, e.g. Checkout with saved card"
-                          className={inputClass}
-                        />
-                        <input
-                          value={task.details ?? ''}
-                          onChange={(e) => setTask(i, {details: e.target.value})}
-                          placeholder="Details (optional)"
-                          className={inputClass}
-                        />
-                        <div className="flex items-center gap-1">
-                          {task.logId && (
-                            <span className="px-2 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
-                              {task.testCaseId || 'Done'}
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            aria-label="Remove test case"
-                            onClick={() =>
-                              setDraft((d) => ({...d, tasks: d.tasks.filter((_, j) => j !== i)}))
-                            }
-                            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center text-rose-600 hover:bg-rose-50 rounded-xl cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                      <div key={task.id} className="space-y-1.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-start">
+                          <input
+                            value={task.title}
+                            onChange={(e) => setTask(i, {title: e.target.value})}
+                            placeholder="Test case, e.g. Checkout with saved card"
+                            className={inputClass}
+                          />
+                          <input
+                            value={task.details ?? ''}
+                            onChange={(e) => setTask(i, {details: e.target.value})}
+                            placeholder="Details (optional)"
+                            className={inputClass}
+                          />
+                          <div className="flex items-center gap-1">
+                            {task.logId && (
+                              <span className="px-2 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
+                                {task.testCaseId || 'Done'}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              aria-label="Remove test case"
+                              onClick={() =>
+                                setDraft((d) => ({...d, tasks: d.tasks.filter((_, j) => j !== i)}))
+                              }
+                              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center text-rose-600 hover:bg-rose-50 rounded-xl cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         </div>
+                        {task.files && task.files.length > 0 && (
+                          <ul className="flex flex-wrap gap-1.5">
+                            {task.files.map((f) => (
+                              <li
+                                key={f.id}
+                                className="inline-flex items-center gap-1.5 pl-2.5 pr-1 py-1 rounded-full bg-sky-50 border border-sky-200 text-xs font-medium text-sky-900 max-w-full"
+                              >
+                                <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate max-w-[220px]">{f.name}</span>
+                                <button
+                                  type="button"
+                                  aria-label={`Remove ${f.name}`}
+                                  onClick={() =>
+                                    setTask(i, {
+                                      files: (task.files ?? []).filter((x) => x.id !== f.id),
+                                    })
+                                  }
+                                  className="min-h-[24px] min-w-[24px] inline-flex items-center justify-center rounded-full text-sky-700 hover:bg-sky-100 cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        <label
+                          className={`inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-lg border border-dashed border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-50 ${
+                            uploadingTaskId === task.id || busy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+                          }`}
+                        >
+                          <Paperclip className="w-3.5 h-3.5" />
+                          {uploadingTaskId === task.id ? 'Uploading…' : 'Attach file'}
+                          <input
+                            type="file"
+                            multiple
+                            className="sr-only"
+                            disabled={uploadingTaskId === task.id || busy}
+                            onChange={(e) => {
+                              void attachFiles(t.id, i, e.target.files);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
                       </div>
                     ))}
                     <div className="flex flex-wrap items-center gap-2">

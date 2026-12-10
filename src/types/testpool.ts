@@ -204,11 +204,22 @@ export interface TesterInfo {
   links: {label: string; url: string}[];
 }
 
+/** A file the admin attached to an assigned task (stored in the company Drive). */
+export interface AssignmentFile {
+  /** Google Drive file id. */
+  id: string;
+  name: string;
+  mimeType: string;
+  size?: number;
+}
+
 /** A test case the admin assigned to one tester. */
 export interface AssignedTask {
   id: string;
   title: string;
   details?: string;
+  /** Files for this task (test data, instructions, screenshots). */
+  files?: AssignmentFile[];
   /** Set when the tester logs it. */
   logId?: string;
   testCaseId?: string;
