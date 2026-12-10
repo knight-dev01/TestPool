@@ -1,6 +1,7 @@
 import {BarChart3, CalendarDays, List, PieChart} from 'lucide-react';
 import {useMemo, useState} from 'react';
-import {formatCurrency, getCampaignTotalDays} from '../lib/calculate.ts';
+import {formatCurrency, formatCurrencyFinal, getCampaignTotalDays} from '../lib/calculate.ts';
+import {useMoneyHidden} from '../lib/money.ts';
 import type {Campaign, CampaignSummary, TesterStanding} from '../types/testpool.ts';
 import {Avatar} from './Avatar.tsx';
 
@@ -84,7 +85,10 @@ function Card({title, sub, children}: {title: string; sub: string; children: Rea
 /* ---------- Pie: share of the pool ---------- */
 
 export function PayoutPie({campaign, summary, myId}: {campaign: Campaign; summary: CampaignSummary; myId?: string}) {
-  const fmt = (n: number) => formatCurrency(n, campaign.currency);
+  const moneyHidden = useMoneyHidden();
+  const reveal = !moneyHidden || summary.effectiveLocked;
+  const fmt = (n: number) =>
+    reveal ? formatCurrencyFinal(n, campaign.currency) : formatCurrency(n, campaign.currency);
   const [hover, setHover] = useState<string | null>(null);
   const slices = useMemo(() => {
     const paid = [...summary.standings].filter((s) => s.roundedPayout > 0).sort((a, b) => b.roundedPayout - a.roundedPayout);
@@ -132,6 +136,16 @@ export function PayoutPie({campaign, summary, myId}: {campaign: Campaign; summar
     return `M${x0} ${y0} A${R} ${R} 0 ${large} 1 ${x1} ${y1} L${x2} ${y2} A${r} ${r} 0 ${large} 0 ${x3} ${y3} Z`;
   };
   const focus = arcs.find((a) => a.id === hover);
+
+  if (!reveal) {
+    return (
+      <Card title="Share of the pool" sub="Hidden while money is hidden.">
+        <p className="text-sm text-slate-500">
+          Payout charts are revealed when the campaign ends.
+        </p>
+      </Card>
+    );
+  }
 
   return (
     <Card title="Share of the pool" sub={`How the ${fmt(campaign.totalPool)} splits right now. Top 5 shown; the rest are grouped.`}>
@@ -193,9 +207,21 @@ export function PayoutPie({campaign, summary, myId}: {campaign: Campaign; summar
 /* ---------- Bars: ranked payouts, allowance + bonus ---------- */
 
 export function PayoutBars({campaign, summary, myId}: {campaign: Campaign; summary: CampaignSummary; myId?: string}) {
-  const fmt = (n: number) => formatCurrency(n, campaign.currency);
+  const moneyHidden = useMoneyHidden();
+  const reveal = !moneyHidden || summary.effectiveLocked;
+  const fmt = (n: number) =>
+    reveal ? formatCurrencyFinal(n, campaign.currency) : formatCurrency(n, campaign.currency);
   const rows = [...summary.standings].sort((a, b) => b.roundedPayout - a.roundedPayout);
   const max = Math.max(1, ...rows.map((s) => s.participationMoney + s.performanceShare));
+  if (!reveal) {
+    return (
+      <Card title="Payouts compared" sub="Hidden while money is hidden.">
+        <p className="text-sm text-slate-500">
+          Payout charts are revealed when the campaign ends.
+        </p>
+      </Card>
+    );
+  }
   return (
     <Card title="Payouts compared" sub="Largest first. Each bar is daily pot money plus the bonus share.">
       <div className="flex items-center gap-4 mb-3 text-xs font-semibold text-slate-600">

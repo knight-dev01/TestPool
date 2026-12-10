@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.14.1';
+export const PLATFORM_VERSION = 'v1.15.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.15.0',
+    title: 'Final Payouts Revealed + Sheets That Stay Fresh',
+    highlights: [
+      'When money is hidden, each day\'s settled share is revealed as the day closes, and the full final payout is revealed when the campaign ends.',
+      'Google Sheets now sync in the background from the company Drive, so backups stay up to date without keeping a browser tab open. The sheet card shows the last sync and has an auto-sync pause.',
+    ],
+  },
   {
     version: 'v1.14.1',
     title: 'One Money Switch Per Company',

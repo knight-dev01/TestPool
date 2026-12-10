@@ -1,11 +1,10 @@
 import {ExternalLink, FileSpreadsheet, RefreshCw} from 'lucide-react';
-import {useState} from 'react';
-import {saveCampaignApi} from '../lib/api.ts';
+import {useEffect, useRef, useState} from 'react';
+import {saveCampaignApi, syncCampaignSheetApi} from '../lib/api.ts';
 import {useAuth} from '../lib/auth.ts';
 import {
   createCampaignSpreadsheet,
   getGoogleAccessToken,
-  writeCampaignToSpreadsheet,
 } from '../lib/googleWorkspace.ts';
 import type {Campaign, CampaignSummary} from '../types/testpool.ts';
 import {ConfirmSyncModal} from './ConfirmSyncModal.tsx';
@@ -15,6 +14,16 @@ interface GoogleSheetSyncBarProps {
   campaign: Campaign;
   summary: CampaignSummary;
   onCampaignUpdated: (updated: Campaign) => void;
+}
+
+/** "just now", "12 min ago", or a full timestamp for old syncs. */
+function formatSyncedAt(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (!Number.isFinite(then)) return '';
+  const diff = Date.now() - then;
+  if (diff < 45_000) return 'just now';
+  if (diff < 60 * 60_000) return `${Math.max(1, Math.round(diff / 60_000))} min ago`;
+  return new Date(iso).toLocaleString();
 }
 
 export function GoogleSheetSyncBar({
@@ -29,38 +38,107 @@ export function GoogleSheetSyncBar({
   const [connected, setConnected] = useState(() =>
     Boolean(getGoogleAccessToken()),
   );
-  const [confirmMode, setConfirmMode] = useState<'create' | 'sync' | null>(
-    null,
-  );
+  const [confirmCreate, setConfirmCreate] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
+  const pollBusy = useRef(false);
+  const onUpdated = useRef(onCampaignUpdated);
+  onUpdated.current = onCampaignUpdated;
 
-  async function handleConfirm() {
+  const autoSync = campaign.sheetAutoSync !== false;
+
+  // Poll the server while auto-sync is on. The server only writes when there
+  // are new changes, so most polls are a cheap no-op.
+  useEffect(() => {
+    if (!isCompanyAdmin || !campaign.googleSheetId || !autoSync) return;
+    let active = true;
+    async function poll() {
+      if (pollBusy.current) return;
+      pollBusy.current = true;
+      try {
+        const res = await syncCampaignSheetApi(campaign.id);
+        if (!active) return;
+        onUpdated.current(res.campaign);
+        setError(res.campaign.sheetSyncError || '');
+      } catch {
+        // Keep the last good state; the next poll retries.
+      } finally {
+        pollBusy.current = false;
+      }
+    }
+    void poll();
+    const timer = window.setInterval(() => void poll(), 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [isCompanyAdmin, campaign.id, campaign.googleSheetId, autoSync]);
+
+  async function handleCreate() {
     setBusy(true);
     setError('');
     setStatus('');
     try {
-      if (confirmMode === 'create') {
-        const created = await createCampaignSpreadsheet(campaign, summary);
-        const saved = await saveCampaignApi(campaign.id, {
-          googleSheetId: created.spreadsheetId,
-          googleSheetUrl: created.spreadsheetUrl,
-        });
-        onCampaignUpdated(saved.campaign);
-        setStatus('Google Sheet created and synced.');
-      } else if (confirmMode === 'sync' && campaign.googleSheetId) {
-        await writeCampaignToSpreadsheet(
-          campaign.googleSheetId,
-          campaign,
-          summary,
-        );
-        setStatus('Scores and payouts synced to Google Sheet.');
-      }
-      setConfirmMode(null);
+      const created = await createCampaignSpreadsheet(campaign, summary);
+      const saved = await saveCampaignApi(campaign.id, {
+        googleSheetId: created.spreadsheetId,
+        googleSheetUrl: created.spreadsheetUrl,
+        sheetAutoSync: true,
+      });
+      onCampaignUpdated(saved.campaign);
+      setStatus('Google Sheet created. Auto-sync is on.');
+      setConfirmCreate(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Google sync failed');
-      setConfirmMode(null);
+      setConfirmCreate(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSyncNow() {
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      const res = await syncCampaignSheetApi(campaign.id, {force: true});
+      onCampaignUpdated(res.campaign);
+      if (res.synced) {
+        setStatus('Scores and payouts synced to Google Sheet.');
+      } else {
+        setError(res.campaign.sheetSyncError || 'Could not sync the sheet.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Google sync failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleAutoSync(next: boolean) {
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      const saved = await saveCampaignApi(campaign.id, {sheetAutoSync: next});
+      onCampaignUpdated(saved.campaign);
+      if (next) {
+        const res = await syncCampaignSheetApi(campaign.id, {force: true});
+        onCampaignUpdated(res.campaign);
+        setStatus(
+          res.synced
+            ? 'Auto-sync on. Changes now sync automatically.'
+            : 'Auto-sync on. Waiting for the company Drive to connect.',
+        );
+        if (!res.synced && res.campaign.sheetSyncError) {
+          setError(res.campaign.sheetSyncError);
+        }
+      } else {
+        setStatus('Auto-sync paused. Use Sync now to update the sheet.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update auto-sync');
     } finally {
       setBusy(false);
     }
@@ -68,6 +146,8 @@ export function GoogleSheetSyncBar({
 
   // Company spreadsheet sync is for the campaign's admin only.
   if (!isCompanyAdmin) return null;
+
+  const linked = Boolean(campaign.googleSheetId && campaign.googleSheetUrl);
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5">
@@ -78,10 +158,10 @@ export function GoogleSheetSyncBar({
           </div>
           <div className="min-w-0">
             <div className="text-sm font-semibold text-slate-900">
-              Google Drive & Sheets Sync
+              Google Drive &amp; Sheets Sync
             </div>
             <p className="text-xs text-slate-500">
-              {campaign.googleSheetUrl
+              {linked
                 ? 'Linked to a Google Sheet in your Drive for live score & payout backups.'
                 : 'Export and sync Payouts, Logs, and Rules directly to a Google Sheet.'}
             </p>
@@ -89,12 +169,7 @@ export function GoogleSheetSyncBar({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {!connected ? (
-            <GoogleConnectControl
-              compact
-              onAuthChange={(isConn) => setConnected(isConn)}
-            />
-          ) : campaign.googleSheetId && campaign.googleSheetUrl ? (
+          {linked ? (
             <>
               <a
                 href={campaign.googleSheetUrl}
@@ -107,17 +182,23 @@ export function GoogleSheetSyncBar({
               </a>
               <button
                 type="button"
-                onClick={() => setConfirmMode('sync')}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                disabled={busy}
+                onClick={() => void handleSyncNow()}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                Sync Payouts
+                <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
+                Sync now
               </button>
             </>
+          ) : !connected ? (
+            <GoogleConnectControl
+              compact
+              onAuthChange={(isConn) => setConnected(isConn)}
+            />
           ) : (
             <button
               type="button"
-              onClick={() => setConfirmMode('create')}
+              onClick={() => setConfirmCreate(true)}
               className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -127,6 +208,30 @@ export function GoogleSheetSyncBar({
         </div>
       </div>
 
+      {linked && (
+        <div className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-t border-slate-100 pt-3">
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={autoSync}
+              disabled={busy}
+              onChange={(e) => void toggleAutoSync(e.target.checked)}
+              className="w-4 h-4 rounded border-slate-300 text-slate-900 focus:ring-slate-400"
+            />
+            Auto-sync changes to this sheet
+          </label>
+          <span className="text-[11px] text-slate-500">
+            {campaign.sheetSyncError
+              ? campaign.sheetSyncError
+              : campaign.sheetSyncedAt
+                ? `Last synced ${formatSyncedAt(campaign.sheetSyncedAt)}`
+                : autoSync
+                  ? 'Waiting for the first sync…'
+                  : 'Auto-sync is paused'}
+          </span>
+        </div>
+      )}
+
       {status && (
         <p className="text-xs font-medium text-emerald-700 mt-3">{status}</p>
       )}
@@ -134,24 +239,14 @@ export function GoogleSheetSyncBar({
         <p className="text-xs font-medium text-rose-600 mt-3">{error}</p>
       )}
 
-      {confirmMode && (
+      {confirmCreate && (
         <ConfirmSyncModal
-          title={
-            confirmMode === 'create'
-              ? 'Create Google Sheet in Drive?'
-              : 'Update Linked Google Sheet?'
-          }
-          description={
-            confirmMode === 'create'
-              ? `This will create a new spreadsheet titled "TestPool - ${campaign.name}" in your Google Drive and populate Payouts, Logs, and Rules.`
-              : `This will refresh the Payouts, Logs, and Rules tabs in "TestPool - ${campaign.name}" with the latest calculated scores and payouts.`
-          }
-          confirmLabel={
-            confirmMode === 'create' ? 'Create & Sync' : 'Confirm Sync'
-          }
+          title="Create Google Sheet in Drive?"
+          description={`This will create a new spreadsheet titled "TestPool - ${campaign.name}" in your Google Drive and populate Payouts, Logs, and Rules.`}
+          confirmLabel="Create & Sync"
           busy={busy}
-          onConfirm={() => void handleConfirm()}
-          onCancel={() => setConfirmMode(null)}
+          onConfirm={() => void handleCreate()}
+          onCancel={() => setConfirmCreate(false)}
         />
       )}
     </div>

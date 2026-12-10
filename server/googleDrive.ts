@@ -237,6 +237,11 @@ export class DriveClient {
     this.getToken = getToken;
   }
 
+  /** The current bearer token, for API calls outside the Drive endpoints. */
+  async getAccessToken(): Promise<string> {
+    return this.getToken();
+  }
+
   private async call<T>(url: string, init: RequestInit = {}): Promise<T> {
     const token = await this.getToken();
     const res = await fetch(url, {

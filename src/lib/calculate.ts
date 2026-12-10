@@ -686,6 +686,18 @@ export function formatCurrency(
   return formatCurrencyExact(amount, currency);
 }
 
+/**
+ * A settled amount. Unlike the live estimate, this one is already final for a
+ * closed day (or the whole campaign), so it stays visible even while money is
+ * hidden.
+ */
+export function formatCurrencyFinal(
+  amount: number,
+  currency: CurrencySymbol,
+): string {
+  return formatCurrencyExact(amount, currency);
+}
+
 export function usesSharedAllowance(c: {allowanceMode?: string; dailyPot?: number}): boolean {
   return c.allowanceMode === 'shared' && (c.dailyPot ?? 0) > 0;
 }

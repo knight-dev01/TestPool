@@ -15,8 +15,10 @@ import {
   LEAGUE_META,
   calculateCampaignSummary,
   formatCurrency,
+  formatCurrencyFinal,
   getInitials,
 } from '../lib/calculate.ts';
+import {useMoneyHidden} from '../lib/money.ts';
 import {getCachedCampaign} from '../lib/storage.ts';
 import type {Campaign} from '../types/testpool.ts';
 
@@ -79,6 +81,11 @@ export function LeaderboardPage({
   }, [summary, myStanding]);
 
   const isAdmin = Boolean(campaign && user && (campaign.canManage ?? campaign.ownerId === user.uid));
+  const moneyHidden = useMoneyHidden();
+  const moneyLocked = summary?.effectiveLocked ?? false;
+  const fmtMoney = (n: number) => formatCurrency(n, campaign?.currency ?? '₦');
+  const fmtReveal = (n: number) => formatCurrencyFinal(n, campaign?.currency ?? '₦');
+
   const sharingModeLabel = payoutMethodLabel(campaign?.sharingMode);
 
   if (loading) {
@@ -172,13 +179,17 @@ export function LeaderboardPage({
           <div>
             <div className="text-slate-500">Paid from daily pot</div>
             <div className="font-mono-num font-bold text-slate-900 text-base sm:text-lg">
-              {formatCurrency(summary.totalParticipation, campaign.currency)}
+              {moneyLocked
+                ? fmtReveal(summary.totalParticipation)
+                : fmtMoney(summary.totalParticipation)}
             </div>
           </div>
           <div>
             <div className="text-slate-500">Bonus pot</div>
             <div className="font-mono-num font-bold text-slate-900 text-base sm:text-lg">
-              {formatCurrency(summary.performancePot, campaign.currency)}
+              {moneyLocked
+                ? fmtReveal(summary.performancePot)
+                : fmtMoney(summary.performancePot)}
             </div>
           </div>
           <div>
@@ -246,7 +257,11 @@ export function LeaderboardPage({
             </span>
           </p>
           <span className="font-mono-num text-sm font-bold text-white shrink-0">
-            Est. {formatCurrency(myStanding.roundedPayout, campaign.currency)}
+            {moneyHidden
+              ? moneyLocked
+                ? `Final ${fmtReveal(myStanding.roundedPayout)}`
+                : `Settled ${fmtReveal(myStanding.lockedParticipation)}`
+              : `Est. ${fmtMoney(myStanding.roundedPayout)}`}
           </span>
         </div>
       )}
@@ -354,18 +369,15 @@ export function LeaderboardPage({
                         Daily
                       </div>
                       <div className="font-mono-num text-sm font-bold text-slate-900">
-                        {formatCurrency(
-                          entry.participationMoney,
-                          campaign.currency,
-                        )}
+                        {moneyHidden
+                          ? moneyLocked
+                            ? fmtReveal(entry.participationMoney)
+                            : fmtReveal(entry.lockedParticipation)
+                          : fmtMoney(entry.participationMoney)}
                       </div>
-                      {entry.todayParticipation > 0 && (
+                      {!moneyHidden && entry.todayParticipation > 0 && (
                         <div className="font-mono-num text-[10px] text-amber-700">
-                          {formatCurrency(
-                            entry.todayParticipation,
-                            campaign.currency,
-                          )}{' '}
-                          today
+                          {fmtMoney(entry.todayParticipation)} today
                         </div>
                       )}
                     </div>
@@ -375,10 +387,11 @@ export function LeaderboardPage({
                         Perf
                       </div>
                       <div className="font-mono-num text-sm font-bold text-slate-900">
-                        {formatCurrency(
-                          entry.performanceShare,
-                          campaign.currency,
-                        )}
+                        {moneyHidden && !moneyLocked
+                          ? fmtMoney(entry.performanceShare)
+                          : moneyHidden
+                            ? fmtReveal(entry.performanceShare)
+                            : fmtMoney(entry.performanceShare)}
                       </div>
                     </div>
 
@@ -387,10 +400,16 @@ export function LeaderboardPage({
                         Payout
                       </div>
                       <div className="font-mono-num text-base sm:text-lg font-extrabold text-slate-900">
-                        {formatCurrency(entry.roundedPayout, campaign.currency)}
+                        {moneyHidden
+                          ? moneyLocked
+                            ? fmtReveal(entry.roundedPayout)
+                            : fmtReveal(entry.lockedParticipation)
+                          : fmtMoney(entry.roundedPayout)}
                       </div>
                       <div className="font-mono-num text-[10px] text-slate-500">
-                        Exact {formatCurrency(entry.totalEarnings, campaign.currency)}
+                        {moneyHidden && !moneyLocked
+                          ? 'Final at campaign end'
+                          : `Exact ${moneyHidden ? fmtReveal(entry.totalEarnings) : fmtMoney(entry.totalEarnings)}`}
                       </div>
                     </div>
                   </div>

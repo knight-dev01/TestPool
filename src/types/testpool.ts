@@ -289,6 +289,12 @@ export interface Campaign {
   manualOverrides?: Record<string, ManualPayoutOverride>;
   googleSheetId?: string;
   googleSheetUrl?: string;
+  /** When on, the server keeps the linked Google Sheet up to date. */
+  sheetAutoSync?: boolean;
+  /** ISO time of the last successful server-side sheet write. */
+  sheetSyncedAt?: string;
+  /** Last auto-sync failure, cleared on the next success. */
+  sheetSyncError?: string;
   googleDriveFolderId?: string;
   googleDriveFolderUrl?: string;
   version?: number;
@@ -371,6 +377,8 @@ export interface ServerCampaignRecord extends Campaign {
   removedUserIds?: string[];
   adminPinHash?: string;
   adminPinSalt?: string;
+  /** Set when data changes; the auto-sync worker writes the sheet and clears it. */
+  sheetDirtyAt?: string;
 }
 
 export interface LocalIdentity {

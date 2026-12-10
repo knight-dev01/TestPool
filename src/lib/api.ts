@@ -332,6 +332,31 @@ export async function setCompanyHideMoneyApi(hidden: boolean): Promise<void> {
   }
 }
 
+/** Ask the server to write the linked sheet now (or on the next poll if dirty). */
+export async function syncCampaignSheetApi(
+  campaignId: string,
+  opts: {force?: boolean} = {},
+): Promise<{campaign: Campaign; synced: boolean; reason?: string}> {
+  const res = await fetch(
+    `/api/campaign/${encodeURIComponent(campaignId)}/sync-sheet`,
+    {
+      method: 'POST',
+      headers: await authHeaders({'Content-Type': 'application/json'}),
+      body: JSON.stringify({force: opts.force === true}),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(await parseError(res, 'Failed to sync Google Sheet'));
+  }
+  const data = (await res.json()) as {
+    campaign: Campaign;
+    synced: boolean;
+    reason?: string;
+  };
+  saveCachedCampaign(data.campaign);
+  return data;
+}
+
 export async function deleteAccountApi(): Promise<void> {
   const res = await fetch('/api/auth/account', {
     method: 'DELETE',

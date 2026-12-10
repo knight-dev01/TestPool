@@ -44,10 +44,12 @@ import {
   BADGE_DEFINITIONS,
   calculateCampaignSummary,
   formatCurrency,
+  formatCurrencyFinal,
   getInitials,
   dailyAllowanceText,
   isAwaitingStart,
 } from '../lib/calculate.ts';
+import {useMoneyHidden} from '../lib/money.ts';
 import {getQuickLinkPath, getQuickLinkUrl} from '../lib/quickLink.ts';
 import {getCachedCampaign} from '../lib/storage.ts';
 import {
@@ -113,6 +115,12 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
     () => (campaign ? calculateCampaignSummary(campaign) : null),
     [campaign],
   );
+  const moneyHidden = useMoneyHidden();
+  const moneyLocked = summary?.effectiveLocked ?? false;
+  const fmtMoney = (n: number) =>
+    formatCurrency(n, campaign?.currency ?? '₦');
+  const fmtReveal = (n: number) =>
+    formatCurrencyFinal(n, campaign?.currency ?? '₦');
 
   // Keep the admin's live view fresh without a manual reload.
   const ownsCampaign = Boolean(campaign && user && (campaign.canManage ?? campaign.ownerId === user.uid));
@@ -641,37 +649,41 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                 From the daily pot
               </div>
               <div className="font-mono-num text-xl sm:text-2xl font-bold text-slate-900">
-                {formatCurrency(
-                  myStanding?.participationMoney ?? 0,
-                  campaign.currency,
-                )}
+                {moneyHidden
+                  ? moneyLocked
+                    ? fmtReveal(myStanding?.participationMoney ?? 0)
+                    : fmtReveal(myStanding?.lockedParticipation ?? 0)
+                  : fmtMoney(myStanding?.participationMoney ?? 0)}
               </div>
-              {(myStanding?.todayParticipation ?? 0) > 0 && (
+              {!moneyHidden && (myStanding?.todayParticipation ?? 0) > 0 && (
                 <div className="text-[11px] text-slate-500 mt-0.5">
-                  {formatCurrency(
-                    myStanding?.lockedParticipation ?? 0,
-                    campaign.currency,
-                  )}{' '}
-                  settled ·{' '}
-                  {formatCurrency(
-                    myStanding?.todayParticipation ?? 0,
-                    campaign.currency,
-                  )}{' '}
-                  today
+                  {fmtMoney(myStanding?.lockedParticipation ?? 0)} settled ·{' '}
+                  {fmtMoney(myStanding?.todayParticipation ?? 0)} today
+                </div>
+              )}
+              {moneyHidden && !moneyLocked && (
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  Settled days only · today is revealed when it closes
                 </div>
               )}
             </div>
 
             <div className="bg-white border border-slate-200 rounded-2xl p-4 spring-card">
               <div className="text-xs font-medium text-slate-700 mb-1">
-                Payout so far
+                {moneyHidden && moneyLocked ? 'Final payout' : 'Payout so far'}
               </div>
               <div className="font-mono-num text-xl sm:text-2xl font-bold text-slate-900">
-                {formatCurrency(
-                  myStanding?.roundedPayout ?? 0,
-                  campaign.currency,
-                )}
+                {moneyHidden
+                  ? moneyLocked
+                    ? fmtReveal(myStanding?.roundedPayout ?? 0)
+                    : fmtReveal(myStanding?.lockedParticipation ?? 0)
+                  : fmtMoney(myStanding?.roundedPayout ?? 0)}
               </div>
+              {moneyHidden && !moneyLocked && (
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  Final payout revealed when the campaign ends
+                </div>
+              )}
             </div>
           </div>
 
@@ -740,22 +752,25 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                           {typeof myStanding.manualSharePercent === 'number'
                             ? ` · ${myStanding.manualSharePercent}% of pool`
                             : ''}
+                          {moneyHidden && !moneyLocked
+                            ? ' · revealed when the campaign ends'
+                            : ''}
                         </>
+                      ) : moneyHidden && !moneyLocked ? (
+                        <>Final payout is revealed when the campaign ends</>
                       ) : (
                         <>
                           Daily pot{' '}
                           <strong className="font-mono-num text-slate-900">
-                            {formatCurrency(
-                              myStanding.participationMoney,
-                              campaign.currency,
-                            )}
+                            {moneyHidden
+                              ? fmtReveal(myStanding.participationMoney)
+                              : fmtMoney(myStanding.participationMoney)}
                           </strong>{' '}
                           + Bonus{' '}
                           <strong className="font-mono-num text-slate-900">
-                            {formatCurrency(
-                              myStanding.performanceShare,
-                              campaign.currency,
-                            )}
+                            {moneyHidden
+                              ? fmtReveal(myStanding.performanceShare)
+                              : fmtMoney(myStanding.performanceShare)}
                           </strong>{' '}
                           ({myStanding.qualifiesForPerformance
                             ? 'bonus targets reached'

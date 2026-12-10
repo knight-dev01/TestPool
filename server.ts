@@ -26,6 +26,7 @@ import {
   signPayload,
   verifyPayload,
 } from './server/googleDrive.ts';
+import {writeCampaignToSpreadsheet} from './server/googleSheets.ts';
 import {
   addDaysToDateStr,
   calculateCampaignSummary,
@@ -768,7 +769,20 @@ async function getCampaignRecord(
   return (await storage()).getCampaign(id);
 }
 
-async function saveCampaignRecord(record: ServerCampaignRecord): Promise<void> {
+async function saveCampaignRecord(
+  record: ServerCampaignRecord,
+  opts: {skipSheetDirty?: boolean} = {},
+): Promise<void> {
+  // Any data change makes a linked, auto-syncing sheet stale. The client polls
+  // the sync endpoint, which writes the sheet and clears this marker. Sheet
+  // metadata writes pass skipSheetDirty so syncing never marks itself dirty.
+  if (
+    !opts.skipSheetDirty &&
+    record.googleSheetId &&
+    record.sheetAutoSync !== false
+  ) {
+    record.sheetDirtyAt = new Date().toISOString();
+  }
   await (await storage()).saveCampaign(record);
 }
 
@@ -832,7 +846,7 @@ function sanitizeCampaign(
   record: ServerCampaignRecord,
   viewer?: AuthUser,
 ): Campaign {
-  const {adminPinHash: _h, adminPinSalt: _s, removedUserIds: _r, ...publicFields} = record;
+  const {adminPinHash: _h, adminPinSalt: _s, removedUserIds: _r, sheetDirtyAt: _d, ...publicFields} = record;
   const viewerUid = viewer?.uid;
   const isOwner = canManageCampaign(record, viewer);
   const limits = clampUserLimits(record.minUsers, record.maxUsers);
@@ -2267,6 +2281,94 @@ export function createApiApp(): Express {
     },
   );
 
+  /*
+   * Keeps a linked Google Sheet up to date with the company Drive's own token,
+   * so no admin browser session is needed. The client polls this while
+   * auto-sync is on; a manual "Sync now" passes force to write immediately.
+   */
+  app.post(
+    '/api/campaign/:id/sync-sheet',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const authUser = req.authUser!;
+        const id = String(req.params.id || '').trim();
+        const record = await getCampaignRecord(id);
+        if (!record) {
+          res.status(404).json({error: 'Campaign not found'});
+          return;
+        }
+        if (!canManageCampaign(record, authUser)) {
+          res.status(403).json({error: 'Only the campaign admin can sync its sheet'});
+          return;
+        }
+        const sheetId = record.googleSheetId;
+        if (!sheetId) {
+          res.status(400).json({error: 'No Google Sheet is linked yet'});
+          return;
+        }
+        const force = Boolean((req.body || {}).force);
+        if (!force) {
+          if (record.sheetAutoSync === false) {
+            res.json({
+              campaign: sanitizeCampaign(record, authUser),
+              synced: false,
+              reason: 'paused',
+            });
+            return;
+          }
+          if (!record.sheetDirtyAt) {
+            res.json({
+              campaign: sanitizeCampaign(record, authUser),
+              synced: false,
+              reason: 'clean',
+            });
+            return;
+          }
+        }
+
+        const drive = await companyDriveFor(campaignCompanyId(record));
+        if (!drive) {
+          record.sheetSyncError =
+            'Connect the company Google Drive to sync this sheet automatically.';
+          await saveCampaignRecord(record, {skipSheetDirty: true});
+          res.json({
+            campaign: sanitizeCampaign(record, authUser),
+            synced: false,
+            reason: 'no-drive',
+          });
+          return;
+        }
+
+        try {
+          const summary = calculateCampaignSummary(record);
+          const token = await drive.client.getAccessToken();
+          await writeCampaignToSpreadsheet(sheetId, token, record, summary);
+          record.sheetSyncedAt = new Date().toISOString();
+          record.sheetSyncError = undefined;
+          record.sheetDirtyAt = undefined;
+          await saveCampaignRecord(record, {skipSheetDirty: true});
+          res.json({
+            campaign: sanitizeCampaign(record, authUser),
+            synced: true,
+          });
+        } catch (err) {
+          record.sheetSyncError =
+            err instanceof Error ? err.message : 'Sheet sync failed';
+          await saveCampaignRecord(record, {skipSheetDirty: true});
+          res.json({
+            campaign: sanitizeCampaign(record, authUser),
+            synced: false,
+            reason: 'error',
+          });
+        }
+      } catch (err) {
+        console.error('POST /api/campaign/:id/sync-sheet error:', err);
+        res.status(500).json({error: 'Failed to sync Google Sheet'});
+      }
+    },
+  );
+
   // Create or update campaign (Admin owner only, enforcing 5..15 user limits)
   app.post(
     '/api/campaign/:id',
@@ -2575,6 +2677,11 @@ export function createApiApp(): Express {
               typeof body.googleSheetUrl === 'string'
                 ? body.googleSheetUrl.trim().slice(0, 300)
                 : existing.googleSheetUrl,
+            // Auto-sync defaults on for linked sheets; admins can pause it.
+            sheetAutoSync:
+              typeof body.sheetAutoSync === 'boolean'
+                ? body.sheetAutoSync
+                : existing.sheetAutoSync,
             googleDriveFolderId: nextDriveFolderId,
             googleDriveFolderUrl: nextDriveFolderUrl,
             version: nextVersion,

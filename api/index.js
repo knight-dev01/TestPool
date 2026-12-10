@@ -575,6 +575,10 @@ var DriveClient = class {
   constructor(getToken) {
     this.getToken = getToken;
   }
+  /** The current bearer token, for API calls outside the Drive endpoints. */
+  async getAccessToken() {
+    return this.getToken();
+  }
   async call(url, init = {}) {
     const token = await this.getToken();
     const res = await fetch(url, {
@@ -1189,6 +1193,10 @@ function calculateCampaignSummary(campaign, now = /* @__PURE__ */ new Date()) {
     effectiveLocked
   };
 }
+function formatCurrencyExact(amount, currency) {
+  const rounded = Math.round(amount);
+  return `${currency}${rounded.toLocaleString("en-US")}`;
+}
 function usesSharedAllowance(c) {
   return c.allowanceMode === "shared" && (c.dailyPot ?? 0) > 0;
 }
@@ -1213,6 +1221,243 @@ function findMissingLogField(rules, values) {
     }
   }
   return null;
+}
+
+// src/lib/sheetValues.ts
+function buildSheetValues(campaign, summary) {
+  const sharingMode = campaign.sharingMode || "auto";
+  const sharingLabel = sharingMode === "manual_percent" ? "Manual % Split" : sharingMode === "manual_amount" ? "Manual Amounts" : "Automatic Formula";
+  const payoutsRows = [
+    [
+      "Rank",
+      "Tester",
+      "Role",
+      "Days Logged",
+      "Cases Logged",
+      "Total Points",
+      `Daily Allowance (${campaign.currency})`,
+      "Share %",
+      `Performance Share (${campaign.currency})`,
+      `Exact Total (${campaign.currency})`,
+      `Rounded Payout (${campaign.currency})`,
+      "Calculation Mode"
+    ],
+    ...summary.standings.map((s) => [
+      s.rank,
+      s.tester.name,
+      s.tester.role,
+      s.daysLogged,
+      s.casesCount,
+      s.totalXp,
+      Math.round(s.participationMoney),
+      typeof s.manualSharePercent === "number" ? `${s.manualSharePercent}%` : "Auto",
+      Math.round(s.performanceShare),
+      Math.round(s.totalEarnings),
+      s.roundedPayout,
+      sharingLabel
+    ])
+  ];
+  const sortedLogs = [...campaign.logs].sort(
+    (a, b) => a.createdAt.localeCompare(b.createdAt)
+  );
+  const latestLog = sortedLogs[sortedLogs.length - 1];
+  const customFields = campaign.customFields ?? [];
+  const logRows = [
+    [
+      "TestPool",
+      "Project Name:",
+      campaign.projectName || campaign.name,
+      "",
+      "Test Designed by:",
+      latestLog?.testDesignedBy || campaign.ownerName,
+      "",
+      "Pre-condition",
+      latestLog?.prerequisite || "See row"
+    ],
+    [
+      "",
+      "Module Name:",
+      campaign.moduleName || latestLog?.moduleName || "\u2014",
+      "",
+      "Test Designed date:",
+      latestLog?.testDesignedDate || campaign.startDate,
+      "",
+      "Dependencies:",
+      latestLog?.dependencies || "See row"
+    ],
+    [
+      "",
+      "Release Version:",
+      campaign.releaseVersion || latestLog?.releaseVersion || "v1.0",
+      "",
+      "Campaign Config:",
+      `v${campaign.version ?? 1}`,
+      "",
+      "Test Priority:",
+      "See row"
+    ],
+    [
+      "",
+      "Shared Evidence Drive:",
+      campaign.googleDriveFolderUrl || "Individual Drive links",
+      "",
+      "Test Execution date:",
+      `${campaign.startDate} to ${campaign.endDate}`
+    ],
+    [],
+    [
+      "Test Case#",
+      "Test Title",
+      "Test Summary",
+      "Test Steps",
+      "Test Data",
+      "Expected Result",
+      "Post-condition",
+      "Actual Result",
+      "Status",
+      "Module Name",
+      "Release Version",
+      "Test Designed by",
+      "Test Designed date",
+      "Test Executed by",
+      "Test Execution date",
+      "Pre-condition",
+      "Dependencies",
+      "Test Priority",
+      "Severity",
+      "Duplicate",
+      "Points",
+      "Google Drive Evidence",
+      "Evidence Shows",
+      "Log Version",
+      ...customFields.map((cf) => cf.label),
+      "Submitted At"
+    ],
+    ...sortedLogs.map((l) => [
+      l.testCaseId,
+      l.testTitle || "",
+      l.description,
+      l.steps,
+      l.inputs,
+      l.expectedOutput,
+      l.postCondition || "",
+      l.actualOutput,
+      l.testResult,
+      l.moduleName || campaign.moduleName || "",
+      l.releaseVersion || campaign.releaseVersion || "",
+      l.testDesignedBy || l.testerName,
+      l.testDesignedDate || l.date,
+      l.testerName,
+      l.date,
+      l.prerequisite,
+      l.dependencies || "",
+      l.priority,
+      l.severity,
+      l.isDuplicate ? "YES" : "NO",
+      l.xp,
+      l.screenshotUrl || "",
+      l.evidenceNote || "",
+      `v${l.version ?? 1}`,
+      ...customFields.map((cf) => l.customValues?.[cf.id] ?? ""),
+      l.createdAt
+    ])
+  ];
+  const p = campaign.pointsConfig;
+  const rulesRows = [
+    ["Setting", "Value"],
+    ["Campaign Name", campaign.name],
+    ["Campaign Version", `v${campaign.version ?? 1}`],
+    ["Project Name", campaign.projectName || campaign.name],
+    ["Module Name", campaign.moduleName || "\u2014"],
+    ["Release Version", campaign.releaseVersion || "v1.0"],
+    ["Shared Evidence Drive", campaign.googleDriveFolderUrl || "Not linked"],
+    ["Custom Fields Count", customFields.length],
+    ["Sharing Mode", sharingLabel],
+    ["Invite Code", campaign.inviteCode],
+    ["Dates", `${campaign.startDate} to ${campaign.endDate}`],
+    ["Team Pool (Offline)", formatCurrencyExact(campaign.totalPool, campaign.currency)],
+    [
+      "Daily Allowance",
+      campaign.allowanceMode === "shared" && (campaign.dailyPot ?? 0) > 0 ? `${formatCurrencyExact(campaign.dailyPot ?? 0, campaign.currency)} daily pot, shared by that day's loggers` : formatCurrencyExact(campaign.dailyRate, campaign.currency)
+    ],
+    [
+      "Max Participation",
+      formatCurrencyExact(campaign.maxParticipation, campaign.currency)
+    ],
+    ["Full-Sprint Bonus Pts", campaign.streakBonus],
+    ["Min Days to Qualify", campaign.minDaysToQualify],
+    ["Rounding Step", campaign.roundingStep],
+    ["Critical (Full / Dup)", `${p.criticalFull} / ${p.criticalDup}`],
+    ["Major (Full / Dup)", `${p.majorFull} / ${p.majorDup}`],
+    ["Improvement (Full / Dup)", `${p.improvementFull} / ${p.improvementDup}`],
+    ["Minor (Full / Dup)", `${p.minorFull} / ${p.minorDup}`],
+    ["Pass Pts", p.pass]
+  ];
+  return { payoutsRows, logRows, rulesRows };
+}
+
+// server/googleSheets.ts
+var SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets";
+var TABS = ["Payouts", "Logs", "Rules"];
+async function writeCampaignToSpreadsheet(spreadsheetId, token, campaign, summary) {
+  const auth = { Authorization: `Bearer ${token}` };
+  const metaRes = await fetch(
+    `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties.title`,
+    { headers: auth }
+  );
+  if (!metaRes.ok) {
+    throw new Error(`Could not open the linked Google Sheet (${metaRes.status}).`);
+  }
+  const meta = await metaRes.json();
+  const existingTitles = new Set(
+    (meta.sheets ?? []).map((s) => s.properties?.title).filter((t) => Boolean(t))
+  );
+  const needed = TABS.filter((title) => !existingTitles.has(title));
+  if (needed.length > 0) {
+    const addRes = await fetch(
+      `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+      {
+        method: "POST",
+        headers: { ...auth, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          requests: needed.map((title) => ({ addSheet: { properties: { title } } }))
+        })
+      }
+    );
+    if (!addRes.ok) {
+      throw new Error(`Could not add sheet tabs (${addRes.status}).`);
+    }
+  }
+  const clearRes = await fetch(
+    `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}/values:batchClear`,
+    {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ ranges: TABS.map((t) => `${t}!A:Z`) })
+    }
+  );
+  if (!clearRes.ok) {
+    throw new Error(`Could not clear the sheet before syncing (${clearRes.status}).`);
+  }
+  const { payoutsRows, logRows, rulesRows } = buildSheetValues(campaign, summary);
+  const updateRes = await fetch(
+    `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}/values:batchUpdate`,
+    {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        valueInputOption: "USER_ENTERED",
+        data: [
+          { range: "Payouts!A1", values: payoutsRows },
+          { range: "Logs!A1", values: logRows },
+          { range: "Rules!A1", values: rulesRows }
+        ]
+      })
+    }
+  );
+  if (!updateRes.ok) {
+    throw new Error(`Failed to write rows to the Google Sheet (${updateRes.status}).`);
+  }
 }
 
 // src/lib/seed.ts
@@ -1773,7 +2018,10 @@ async function requireAuth(req, res, next) {
 async function getCampaignRecord(id) {
   return (await storage()).getCampaign(id);
 }
-async function saveCampaignRecord(record) {
+async function saveCampaignRecord(record, opts = {}) {
+  if (!opts.skipSheetDirty && record.googleSheetId && record.sheetAutoSync !== false) {
+    record.sheetDirtyAt = (/* @__PURE__ */ new Date()).toISOString();
+  }
   await (await storage()).saveCampaign(record);
 }
 async function deleteCampaignRecord(id) {
@@ -1811,7 +2059,7 @@ async function findCampaignByCodeOrId(rawCodeOrId) {
   return await store.findCampaignByInviteCode(raw) ?? await store.getCampaign(raw);
 }
 function sanitizeCampaign(record, viewer) {
-  const { adminPinHash: _h, adminPinSalt: _s, removedUserIds: _r, ...publicFields } = record;
+  const { adminPinHash: _h, adminPinSalt: _s, removedUserIds: _r, sheetDirtyAt: _d, ...publicFields } = record;
   const viewerUid = viewer?.uid;
   const isOwner = canManageCampaign(record, viewer);
   const limits = clampUserLimits(record.minUsers, record.maxUsers);
@@ -1834,7 +2082,7 @@ function sanitizeCampaign(record, viewer) {
     })),
     logs: isOwner ? publicFields.logs : redactOthersLogs(publicFields.logs, publicFields.testers, viewerUid),
     notifications: isOwner ? publicFields.notifications ?? [] : (publicFields.notifications ?? []).map(
-      ({ driveUrl: _d, ...n }) => n
+      ({ driveUrl: _d2, ...n }) => n
     ),
     hasAdminPin: false
   };
@@ -2939,6 +3187,84 @@ function createApiApp() {
     }
   );
   app.post(
+    "/api/campaign/:id/sync-sheet",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        const id = String(req.params.id || "").trim();
+        const record = await getCampaignRecord(id);
+        if (!record) {
+          res.status(404).json({ error: "Campaign not found" });
+          return;
+        }
+        if (!canManageCampaign(record, authUser)) {
+          res.status(403).json({ error: "Only the campaign admin can sync its sheet" });
+          return;
+        }
+        const sheetId = record.googleSheetId;
+        if (!sheetId) {
+          res.status(400).json({ error: "No Google Sheet is linked yet" });
+          return;
+        }
+        const force = Boolean((req.body || {}).force);
+        if (!force) {
+          if (record.sheetAutoSync === false) {
+            res.json({
+              campaign: sanitizeCampaign(record, authUser),
+              synced: false,
+              reason: "paused"
+            });
+            return;
+          }
+          if (!record.sheetDirtyAt) {
+            res.json({
+              campaign: sanitizeCampaign(record, authUser),
+              synced: false,
+              reason: "clean"
+            });
+            return;
+          }
+        }
+        const drive = await companyDriveFor(campaignCompanyId(record));
+        if (!drive) {
+          record.sheetSyncError = "Connect the company Google Drive to sync this sheet automatically.";
+          await saveCampaignRecord(record, { skipSheetDirty: true });
+          res.json({
+            campaign: sanitizeCampaign(record, authUser),
+            synced: false,
+            reason: "no-drive"
+          });
+          return;
+        }
+        try {
+          const summary = calculateCampaignSummary(record);
+          const token = await drive.client.getAccessToken();
+          await writeCampaignToSpreadsheet(sheetId, token, record, summary);
+          record.sheetSyncedAt = (/* @__PURE__ */ new Date()).toISOString();
+          record.sheetSyncError = void 0;
+          record.sheetDirtyAt = void 0;
+          await saveCampaignRecord(record, { skipSheetDirty: true });
+          res.json({
+            campaign: sanitizeCampaign(record, authUser),
+            synced: true
+          });
+        } catch (err) {
+          record.sheetSyncError = err instanceof Error ? err.message : "Sheet sync failed";
+          await saveCampaignRecord(record, { skipSheetDirty: true });
+          res.json({
+            campaign: sanitizeCampaign(record, authUser),
+            synced: false,
+            reason: "error"
+          });
+        }
+      } catch (err) {
+        console.error("POST /api/campaign/:id/sync-sheet error:", err);
+        res.status(500).json({ error: "Failed to sync Google Sheet" });
+      }
+    }
+  );
+  app.post(
     "/api/campaign/:id",
     requireAuth,
     async (req, res) => {
@@ -3120,6 +3446,8 @@ function createApiApp() {
             manualOverrides: nextManualOverrides,
             googleSheetId: typeof body.googleSheetId === "string" ? body.googleSheetId.trim().slice(0, 120) : existing.googleSheetId,
             googleSheetUrl: typeof body.googleSheetUrl === "string" ? body.googleSheetUrl.trim().slice(0, 300) : existing.googleSheetUrl,
+            // Auto-sync defaults on for linked sheets; admins can pause it.
+            sheetAutoSync: typeof body.sheetAutoSync === "boolean" ? body.sheetAutoSync : existing.sheetAutoSync,
             googleDriveFolderId: nextDriveFolderId,
             googleDriveFolderUrl: nextDriveFolderUrl,
             version: nextVersion,
