@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.13.1';
+export const PLATFORM_VERSION = 'v1.14.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.14.0',
+    title: 'Settled vs Today',
+    highlights: [
+      'Your payout card now splits the daily pot into Settled (days that are over, so they no longer change) and Today (shared between everyone who logs today, and fixed at midnight).',
+      'Payouts shows how many testers logged today, and each row marks the part of its daily pot that can still move.',
+    ],
+  },
   {
     version: 'v1.13.1',
     title: 'Hide Amounts Anywhere',

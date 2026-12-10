@@ -168,7 +168,7 @@ export function LeaderboardPage({
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-3 mt-5 pt-5 border-t border-slate-200 text-xs sm:text-sm">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-5 border-t border-slate-200 text-xs sm:text-sm">
           <div>
             <div className="text-slate-500">Paid from daily pot</div>
             <div className="font-mono-num font-bold text-slate-900 text-base sm:text-lg">
@@ -185,6 +185,12 @@ export function LeaderboardPage({
             <div className="text-slate-500">Reached bonus targets</div>
             <div className="font-mono-num font-bold text-slate-900 text-base sm:text-lg">
               {summary.qualifiersCount} / {summary.standings.length}
+            </div>
+          </div>
+          <div>
+            <div className="text-slate-500">Logged today</div>
+            <div className="font-mono-num font-bold text-slate-900 text-base sm:text-lg">
+              {summary.todayLogged} / {summary.standings.length}
             </div>
           </div>
         </div>
@@ -353,6 +359,15 @@ export function LeaderboardPage({
                           campaign.currency,
                         )}
                       </div>
+                      {entry.todayParticipation > 0 && (
+                        <div className="font-mono-num text-[10px] text-amber-700">
+                          {formatCurrency(
+                            entry.todayParticipation,
+                            campaign.currency,
+                          )}{' '}
+                          today
+                        </div>
+                      )}
                     </div>
 
                     <div>

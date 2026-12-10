@@ -412,6 +412,22 @@ export function calculateCampaignSummary(
         ? campaign.maxParticipation
         : daysLogged * campaign.dailyRate;
 
+    // Split the daily pot into settled days and today. Past days are final;
+    // today's slice moves as more teammates log, until the day ends.
+    let lockedAuto = 0;
+    let todayAuto = 0;
+    if (sharedAllowance) {
+      for (const d of uniqueDates) {
+        const slice =
+          (campaign.dailyPot ?? 0) /
+          Math.max(1, loggersByDate.get(d)?.size ?? 1);
+        if (!effectiveLocked && d >= todayStr) todayAuto += slice;
+        else lockedAuto += slice;
+      }
+    } else {
+      lockedAuto = autoParticipation;
+    }
+
     const participationMoney =
       sharingMode === 'manual_percent'
         ? 0
@@ -420,6 +436,15 @@ export function calculateCampaignSummary(
             Number.isFinite(override.participationAmount)
           ? Math.max(0, override.participationAmount)
           : autoParticipation;
+
+    const lockedParticipation =
+      sharingMode === 'manual_percent'
+        ? 0
+        : sharingMode === 'manual_amount'
+          ? participationMoney
+          : lockedAuto;
+    const todayParticipation =
+      sharingMode === 'auto' ? todayAuto : 0;
 
     const streakState = calculateStreakState(
       uniqueDates,
@@ -488,6 +513,8 @@ export function calculateCampaignSummary(
       streakBonusApplied,
       totalXp,
       participationMoney,
+      lockedParticipation,
+      todayParticipation,
       qualifiesForPerformance,
       levelInfo,
       badges,
@@ -602,6 +629,8 @@ export function calculateCampaignSummary(
       streakBonusApplied: item.streakBonusApplied,
       totalXp: item.totalXp,
       participationMoney: item.participationMoney,
+      lockedParticipation: item.lockedParticipation,
+      todayParticipation: item.todayParticipation,
       qualifiesForPerformance: item.qualifiesForPerformance,
       bugsCount: item.bugsCount,
       acceptedImprovements: item.acceptedImprovements,
@@ -629,6 +658,8 @@ export function calculateCampaignSummary(
     performancePot,
     totalQualifierXp,
     qualifiersCount: qualifiers.length,
+    todayLogged: loggersByDate.get(todayStr)?.size ?? 0,
+    todayOpen: !effectiveLocked,
     standings,
     effectiveLocked,
   };

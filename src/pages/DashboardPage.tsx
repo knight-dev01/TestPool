@@ -577,6 +577,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
             campaign={campaign}
             standing={myStanding}
             locked={summary.effectiveLocked}
+            todayLogged={summary.todayLogged}
             onLog={() => onNavigate(`/campaign/${campaign.id}/log`)}
           />
           <div className="mb-4">
@@ -645,6 +646,20 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                   campaign.currency,
                 )}
               </div>
+              {(myStanding?.todayParticipation ?? 0) > 0 && (
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  {formatCurrency(
+                    myStanding?.lockedParticipation ?? 0,
+                    campaign.currency,
+                  )}{' '}
+                  settled ·{' '}
+                  {formatCurrency(
+                    myStanding?.todayParticipation ?? 0,
+                    campaign.currency,
+                  )}{' '}
+                  today
+                </div>
+              )}
             </div>
 
             <div className="bg-white border border-slate-200 rounded-2xl p-4 spring-card">

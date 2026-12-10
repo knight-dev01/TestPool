@@ -417,6 +417,10 @@ export interface TesterStanding {
   /** Each bonus-pot rule and how far along the tester is. */
   ruleChecks: QualifyCheck[];
   participationMoney: number;
+  /** Daily-pot money from days already settled (before today). */
+  lockedParticipation: number;
+  /** Shared daily-pot slice for today; still moves until the day ends. */
+  todayParticipation: number;
   performanceShare: number;
   totalEarnings: number;
   roundedPayout: number;
@@ -437,5 +441,9 @@ export interface CampaignSummary {
   performancePot: number;
   totalQualifierXp: number;
   qualifiersCount: number;
+  /** Testers who logged today (0 before the first log). */
+  todayLogged: number;
+  /** True while today's pot can still change as more testers log. */
+  todayOpen: boolean;
   standings: TesterStanding[];
 }

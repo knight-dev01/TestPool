@@ -1,6 +1,6 @@
 import {WaveEdge} from './PoolArt.tsx';
 import {Plus} from 'lucide-react';
-import {formatCurrency, isAwaitingStart} from '../lib/calculate.ts';
+import {formatCurrency, isAwaitingStart, usesSharedAllowance} from '../lib/calculate.ts';
 import type {Campaign, TesterStanding} from '../types/testpool.ts';
 
 /** Tester Overview headline: what they've earned, and the next step. */
@@ -8,16 +8,23 @@ export function EarningsHero({
   campaign,
   standing,
   locked,
+  todayLogged = 0,
   onLog,
 }: {
   campaign: Campaign;
   standing?: TesterStanding;
   locked: boolean;
+  /** How many testers have logged today, for the provisional pot line. */
+  todayLogged?: number;
   onLog: () => void;
 }) {
+  const fmt = (n: number) => formatCurrency(n, campaign.currency);
   const earned = standing?.roundedPayout ?? 0;
   const cases = standing?.casesCount ?? 0;
   const waiting = isAwaitingStart(campaign);
+  const shared = usesSharedAllowance(campaign) && !standing?.isManualPayout;
+  const settled = standing?.lockedParticipation ?? 0;
+  const today = standing?.todayParticipation ?? 0;
   const nextStep = waiting
     ? 'Waiting for the admin to start'
     : locked
@@ -31,15 +38,34 @@ export function EarningsHero({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <div className="text-xs font-semibold uppercase tracking-wider text-emerald-100">
-            Earned so far
+            Payout so far
           </div>
           <div className="font-mono-num text-4xl sm:text-5xl font-extrabold leading-none mt-1.5">
-            {formatCurrency(earned, campaign.currency)}
+            {fmt(earned)}
           </div>
           <div className="text-sm font-semibold text-emerald-50 mt-2">
             {cases} test{cases === 1 ? '' : 's'} · {standing?.totalXp ?? 0} pts
             {standing && cases > 0 ? ` · #${standing.rank}` : ''}
           </div>
+          {shared && (settled > 0 || today > 0 || (standing?.performanceShare ?? 0) > 0) && (
+            <div className="flex flex-wrap gap-1.5 mt-2.5 text-[11px] sm:text-xs font-semibold">
+              {settled > 0 && (
+                <span className="px-2.5 py-1 rounded-full bg-white/15" title="From days that are already over. These no longer change.">
+                  Settled {fmt(settled)}
+                </span>
+              )}
+              {!locked && (
+                <span className="px-2.5 py-1 rounded-full bg-white/15" title="Splits between everyone who logs today; it grows as they log.">
+                  Today {fmt(today)} · {todayLogged} logged so far
+                </span>
+              )}
+              {(standing?.performanceShare ?? 0) > 0 && (
+                <span className="px-2.5 py-1 rounded-full bg-white/15" title="Shared by points; it moves until the campaign ends.">
+                  Bonus {fmt(standing?.performanceShare ?? 0)}
+                </span>
+              )}
+            </div>
+          )}
           {standing && <RuleChecklist standing={standing} />}
         </div>
         <div className="flex flex-col items-stretch sm:items-end gap-1.5">
