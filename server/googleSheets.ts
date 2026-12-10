@@ -4,6 +4,32 @@ import type {Campaign, CampaignSummary} from '../src/types/testpool.ts';
 const SHEETS_API = 'https://sheets.googleapis.com/v4/spreadsheets';
 const TABS = ['Payouts', 'Logs', 'Rules'];
 
+/** Tab name for A1 ranges: always single-quote it (names may contain ' · '). */
+function tabRange(tab: string, start = 'A1'): string {
+  return `'${tab.replace(/'/g, "''")}'!${start}`;
+}
+
+/** Safe sheet-tab prefix for a campaign (tab names can't contain []:*?/\). */
+export function campaignTabPrefix(name: string): string {
+  return name.replace(/[\[\]:*?/\\]+/g, '-').trim().slice(0, 60) || 'Campaign';
+}
+
+function tabsFor(prefix?: string): string[] {
+  return prefix ? TABS.map((t) => `${prefix} · ${t}`) : TABS;
+}
+
+/** True when this token can open the spreadsheet (meta read succeeds). */
+export async function canOpenSpreadsheet(token: string, spreadsheetId: string): Promise<boolean> {
+  try {
+    const res = await fetch(
+      `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}?fields=spreadsheetId`,
+      {headers: {Authorization: `Bearer ${token}`}},
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
 /**
  * Creates a fresh spreadsheet owned by whoever the token belongs to (the
  * company Drive). Used when a sheet was created by a browser sign-in the
@@ -47,8 +73,10 @@ export async function writeCampaignToSpreadsheet(
   token: string,
   campaign: Campaign,
   summary: CampaignSummary,
+  tabPrefix?: string,
 ): Promise<void> {
   const auth = {Authorization: `Bearer ${token}`};
+  const tabs = tabsFor(tabPrefix);
 
   // Inspect existing tabs before writing (never assume fixed names blindly).
   const metaRes = await fetch(
@@ -67,7 +95,7 @@ export async function writeCampaignToSpreadsheet(
       .filter((t): t is string => Boolean(t)),
   );
 
-  const needed = TABS.filter((title) => !existingTitles.has(title));
+  const needed = tabs.filter((title) => !existingTitles.has(title));
   if (needed.length > 0) {
     const addRes = await fetch(
       `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
@@ -89,7 +117,7 @@ export async function writeCampaignToSpreadsheet(
     {
       method: 'POST',
       headers: {...auth, 'Content-Type': 'application/json'},
-      body: JSON.stringify({ranges: TABS.map((t) => `${t}!A:Z`)}),
+      body: JSON.stringify({ranges: tabs.map((t) => tabRange(t, 'A:Z'))}),
     },
   );
   if (!clearRes.ok) {
@@ -105,9 +133,9 @@ export async function writeCampaignToSpreadsheet(
       body: JSON.stringify({
         valueInputOption: 'USER_ENTERED',
         data: [
-          {range: 'Payouts!A1', values: payoutsRows},
-          {range: 'Logs!A1', values: logRows},
-          {range: 'Rules!A1', values: rulesRows},
+          {range: tabRange(tabs[0]), values: payoutsRows},
+          {range: tabRange(tabs[1]), values: logRows},
+          {range: tabRange(tabs[2]), values: rulesRows},
         ],
       }),
     },

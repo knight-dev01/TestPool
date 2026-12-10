@@ -373,6 +373,9 @@ export interface PublicInvitePreview {
 export interface ServerUserRecord extends AuthUser {
   passwordHash?: string;
   passwordSalt?: string;
+  /** The company's single shared Google Sheet (server-only), if created. */
+  companySheetId?: string;
+  companySheetUrl?: string;
   /** Admin's connected company Drive (server-only; refresh token encrypted). */
   companyDrive?: {
     refreshTokenEnc: string;

@@ -170,8 +170,8 @@ export function GoogleSheetSyncBar({
             </div>
             <p className="text-xs text-slate-500">
               {linked
-                ? 'Linked to a Google Sheet in your Drive for live score & payout backups.'
-                : 'Export and sync Payouts, Logs, and Rules directly to a Google Sheet.'}
+                ? 'One shared sheet for all campaigns in your company Drive. This campaign has its own Payouts, Logs, and Rules tabs.'
+                : 'One shared sheet for all campaigns: each campaign gets its own Payouts, Logs, and Rules tabs.'}
             </p>
           </div>
         </div>
@@ -250,7 +250,7 @@ export function GoogleSheetSyncBar({
       {confirmCreate && (
         <ConfirmSyncModal
           title="Create Google Sheet in Drive?"
-          description={`This will create a new spreadsheet titled "TestPool - ${campaign.name}" in your Google Drive and populate Payouts, Logs, and Rules.`}
+          description="This will create (or reuse) your company's one shared TestPool sheet in the company Drive and add this campaign's Payouts, Logs, and Rules tabs to it."
           confirmLabel="Create & Sync"
           busy={busy}
           onConfirm={() => void handleCreate()}

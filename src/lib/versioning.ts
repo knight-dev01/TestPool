@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.17.2';
+export const PLATFORM_VERSION = 'v1.18.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.18.0',
+    title: 'One Sheet For The Whole Company',
+    highlights: [
+      'Google Sheets sync is now one sheet and one sync across the whole app: a single "TestPool - All Campaigns" spreadsheet in the company Drive, with a Payouts, Logs, and Rules tab per campaign.',
+      'Every campaign resolves to that same sheet when it syncs, so no duplicate sheets are created; existing per-campaign sheets migrate on their next sync.',
+    ],
+  },
   {
     version: 'v1.17.2',
     title: 'Sheets Auto-Sync Relinks Itself',

@@ -1406,6 +1406,26 @@ function buildSheetValues(campaign, summary) {
 // server/googleSheets.ts
 var SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets";
 var TABS = ["Payouts", "Logs", "Rules"];
+function tabRange(tab, start = "A1") {
+  return `'${tab.replace(/'/g, "''")}'!${start}`;
+}
+function campaignTabPrefix(name) {
+  return name.replace(/[\[\]:*?/\\]+/g, "-").trim().slice(0, 60) || "Campaign";
+}
+function tabsFor(prefix) {
+  return prefix ? TABS.map((t) => `${prefix} \xB7 ${t}`) : TABS;
+}
+async function canOpenSpreadsheet(token, spreadsheetId) {
+  try {
+    const res = await fetch(
+      `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}?fields=spreadsheetId`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
 async function createCampaignSpreadsheetServer(token, title) {
   const res = await fetch(SHEETS_API, {
     method: "POST",
@@ -1430,8 +1450,9 @@ async function createCampaignSpreadsheetServer(token, title) {
     url: data.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${data.spreadsheetId}`
   };
 }
-async function writeCampaignToSpreadsheet(spreadsheetId, token, campaign, summary) {
+async function writeCampaignToSpreadsheet(spreadsheetId, token, campaign, summary, tabPrefix) {
   const auth = { Authorization: `Bearer ${token}` };
+  const tabs = tabsFor(tabPrefix);
   const metaRes = await fetch(
     `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties.title`,
     { headers: auth }
@@ -1443,7 +1464,7 @@ async function writeCampaignToSpreadsheet(spreadsheetId, token, campaign, summar
   const existingTitles = new Set(
     (meta.sheets ?? []).map((s) => s.properties?.title).filter((t) => Boolean(t))
   );
-  const needed = TABS.filter((title) => !existingTitles.has(title));
+  const needed = tabs.filter((title) => !existingTitles.has(title));
   if (needed.length > 0) {
     const addRes = await fetch(
       `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
@@ -1464,7 +1485,7 @@ async function writeCampaignToSpreadsheet(spreadsheetId, token, campaign, summar
     {
       method: "POST",
       headers: { ...auth, "Content-Type": "application/json" },
-      body: JSON.stringify({ ranges: TABS.map((t) => `${t}!A:Z`) })
+      body: JSON.stringify({ ranges: tabs.map((t) => tabRange(t, "A:Z")) })
     }
   );
   if (!clearRes.ok) {
@@ -1479,9 +1500,9 @@ async function writeCampaignToSpreadsheet(spreadsheetId, token, campaign, summar
       body: JSON.stringify({
         valueInputOption: "USER_ENTERED",
         data: [
-          { range: "Payouts!A1", values: payoutsRows },
-          { range: "Logs!A1", values: logRows },
-          { range: "Rules!A1", values: rulesRows }
+          { range: tabRange(tabs[0]), values: payoutsRows },
+          { range: tabRange(tabs[1]), values: logRows },
+          { range: tabRange(tabs[2]), values: rulesRows }
         ]
       })
     }
@@ -1645,6 +1666,8 @@ function sanitizeUser(user) {
     passwordSalt: _ps,
     updatedAt: _u,
     companyDrive: _cd,
+    companySheetId: _csid,
+    companySheetUrl: _csurl,
     ...pub
   } = user;
   return { ...pub, isSuperAdmin: isSuperAdminEmail(user.email) };
@@ -1760,6 +1783,34 @@ async function companyDriveFor(ownerUid) {
     return fresh.accessToken;
   };
   return { client: new DriveClient(getToken), owner };
+}
+async function ensureCompanySheet(record, drive) {
+  const token = await drive.client.getAccessToken();
+  const companyId = campaignCompanyId(record);
+  const company = companyId ? await getUserByUid(companyId) : null;
+  const adopt = async (id, url) => {
+    if (company && company.companySheetId !== id) {
+      company.companySheetId = id;
+      company.companySheetUrl = url;
+      company.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      await saveUserRecord(company);
+    }
+    return { id, url };
+  };
+  if (company?.companySheetId && await canOpenSpreadsheet(token, company.companySheetId)) {
+    return {
+      id: company.companySheetId,
+      url: company.companySheetUrl || `https://docs.google.com/spreadsheets/d/${company.companySheetId}`
+    };
+  }
+  if (record.googleSheetId && await canOpenSpreadsheet(token, record.googleSheetId)) {
+    return adopt(
+      record.googleSheetId,
+      record.googleSheetUrl || `https://docs.google.com/spreadsheets/d/${record.googleSheetId}`
+    );
+  }
+  const created = await createCampaignSpreadsheetServer(token, "TestPool - All Campaigns");
+  return adopt(created.id, created.url);
 }
 async function ensureDayFolder(client, record, tester, date) {
   const root = evidenceFolders.root(campaignCompanyId(record));
@@ -3289,14 +3340,17 @@ function createApiApp() {
           return;
         }
         const summary = calculateCampaignSummary(record);
+        const sheet = await ensureCompanySheet(record, drive);
         const token = await drive.client.getAccessToken();
-        const created = await createCampaignSpreadsheetServer(
+        await writeCampaignToSpreadsheet(
+          sheet.id,
           token,
-          `TestPool - ${record.name}`
+          record,
+          summary,
+          campaignTabPrefix(record.name)
         );
-        await writeCampaignToSpreadsheet(created.id, token, record, summary);
-        record.googleSheetId = created.id;
-        record.googleSheetUrl = created.url;
+        record.googleSheetId = sheet.id;
+        record.googleSheetUrl = sheet.url;
         record.sheetAutoSync = true;
         record.sheetSyncedAt = (/* @__PURE__ */ new Date()).toISOString();
         record.sheetSyncError = void 0;
@@ -3366,8 +3420,17 @@ function createApiApp() {
         }
         try {
           const summary = calculateCampaignSummary(record);
+          const sheet = await ensureCompanySheet(record, drive);
           const token = await drive.client.getAccessToken();
-          await writeCampaignToSpreadsheet(sheetId, token, record, summary);
+          await writeCampaignToSpreadsheet(
+            sheet.id,
+            token,
+            record,
+            summary,
+            campaignTabPrefix(record.name)
+          );
+          record.googleSheetId = sheet.id;
+          record.googleSheetUrl = sheet.url;
           record.sheetSyncedAt = (/* @__PURE__ */ new Date()).toISOString();
           record.sheetSyncError = void 0;
           record.sheetDirtyAt = void 0;
@@ -3377,33 +3440,7 @@ function createApiApp() {
             synced: true
           });
         } catch (err) {
-          const message = err instanceof Error ? err.message : "Sheet sync failed";
-          if (/\(403\)|\(404\)/.test(message)) {
-            try {
-              const summary = calculateCampaignSummary(record);
-              const token = await drive.client.getAccessToken();
-              const created = await createCampaignSpreadsheetServer(
-                token,
-                `TestPool - ${record.name}`
-              );
-              await writeCampaignToSpreadsheet(created.id, token, record, summary);
-              record.googleSheetId = created.id;
-              record.googleSheetUrl = created.url;
-              record.sheetSyncedAt = (/* @__PURE__ */ new Date()).toISOString();
-              record.sheetSyncError = void 0;
-              record.sheetDirtyAt = void 0;
-              await saveCampaignRecord(record, { skipSheetDirty: true });
-              res.json({
-                campaign: sanitizeCampaign(record, authUser),
-                synced: true,
-                reason: "relinked"
-              });
-              return;
-            } catch (relinkErr) {
-              console.error("Sheet relink failed:", relinkErr);
-            }
-          }
-          record.sheetSyncError = message;
+          record.sheetSyncError = err instanceof Error ? err.message : "Sheet sync failed";
           await saveCampaignRecord(record, { skipSheetDirty: true });
           res.json({
             campaign: sanitizeCampaign(record, authUser),
