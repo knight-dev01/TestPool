@@ -5,6 +5,39 @@ const SHEETS_API = 'https://sheets.googleapis.com/v4/spreadsheets';
 const TABS = ['Payouts', 'Logs', 'Rules'];
 
 /**
+ * Creates a fresh spreadsheet owned by whoever the token belongs to (the
+ * company Drive). Used when a sheet was created by a browser sign-in the
+ * company token cannot open (403), and for server-side sheet creation.
+ */
+export async function createCampaignSpreadsheetServer(
+  token: string,
+  title: string,
+): Promise<{id: string; url: string}> {
+  const res = await fetch(SHEETS_API, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      properties: {title},
+      sheets: TABS.map((t) => ({properties: {title: t}})),
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Could not create a Google Sheet in the company Drive (${res.status}).`);
+  }
+  const data = (await res.json()) as {spreadsheetId?: string; spreadsheetUrl?: string};
+  if (!data.spreadsheetId) {
+    throw new Error('Google did not return a spreadsheet id.');
+  }
+  return {
+    id: data.spreadsheetId,
+    url: data.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${data.spreadsheetId}`,
+  };
+}
+
+/**
  * Writes the Payouts, Logs and Rules tabs with the company Drive's own token,
  * so syncing no longer depends on an admin's browser being open. Mirrors the
  * browser writer so both produce the same sheet.

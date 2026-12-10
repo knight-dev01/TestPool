@@ -348,6 +348,21 @@ export async function setCompanyHideMoneyApi(hidden: boolean): Promise<void> {
   }
 }
 
+/** Creates the campaign sheet in the company Drive (server-side) and links it. */
+export async function createCampaignSheetApi(campaignId: string): Promise<Campaign> {
+  const res = await fetch(`/api/campaign/${encodeURIComponent(campaignId)}/sheet`, {
+    method: 'POST',
+    headers: await authHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify({}),
+  });
+  if (!res.ok) {
+    throw new Error(await parseError(res, 'Could not create the Google Sheet'));
+  }
+  const data = (await res.json()) as {campaign: Campaign};
+  saveCachedCampaign(data.campaign);
+  return data.campaign;
+}
+
 /** Ask the server to write the linked sheet now (or on the next poll if dirty). */
 export async function syncCampaignSheetApi(
   campaignId: string,

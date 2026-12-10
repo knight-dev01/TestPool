@@ -1,6 +1,6 @@
 import {ExternalLink, FileSpreadsheet, RefreshCw} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
-import {saveCampaignApi, syncCampaignSheetApi} from '../lib/api.ts';
+import {createCampaignSheetApi, saveCampaignApi, syncCampaignSheetApi} from '../lib/api.ts';
 import {useAuth} from '../lib/auth.ts';
 import {
   createCampaignSpreadsheet,
@@ -80,14 +80,22 @@ export function GoogleSheetSyncBar({
     setError('');
     setStatus('');
     try {
-      const created = await createCampaignSpreadsheet(campaign, summary);
-      const saved = await saveCampaignApi(campaign.id, {
-        googleSheetId: created.spreadsheetId,
-        googleSheetUrl: created.spreadsheetUrl,
-        sheetAutoSync: true,
-      });
-      onCampaignUpdated(saved.campaign);
-      setStatus('Google Sheet created. Auto-sync is on.');
+      // Prefer creating the sheet in the company Drive (server-side) so the
+      // auto-sync token owns it; fall back to the browser sign-in flow.
+      try {
+        const saved = await createCampaignSheetApi(campaign.id);
+        onCampaignUpdated(saved);
+        setStatus('Google Sheet created in the company Drive. Auto-sync is on.');
+      } catch {
+        const created = await createCampaignSpreadsheet(campaign, summary);
+        const saved = await saveCampaignApi(campaign.id, {
+          googleSheetId: created.spreadsheetId,
+          googleSheetUrl: created.spreadsheetUrl,
+          sheetAutoSync: true,
+        });
+        onCampaignUpdated(saved.campaign);
+        setStatus('Google Sheet created. Auto-sync is on.');
+      }
       setConfirmCreate(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Google sync failed');
@@ -129,7 +137,7 @@ export function GoogleSheetSyncBar({
         setStatus(
           res.synced
             ? 'Auto-sync on. Changes now sync automatically.'
-            : 'Auto-sync on. Waiting for the company Drive to connect.',
+            : 'Auto-sync on. See the message below if it could not sync.',
         );
         if (!res.synced && res.campaign.sheetSyncError) {
           setError(res.campaign.sheetSyncError);

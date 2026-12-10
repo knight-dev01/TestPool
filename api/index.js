@@ -1406,6 +1406,30 @@ function buildSheetValues(campaign, summary) {
 // server/googleSheets.ts
 var SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets";
 var TABS = ["Payouts", "Logs", "Rules"];
+async function createCampaignSpreadsheetServer(token, title) {
+  const res = await fetch(SHEETS_API, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      properties: { title },
+      sheets: TABS.map((t) => ({ properties: { title: t } }))
+    })
+  });
+  if (!res.ok) {
+    throw new Error(`Could not create a Google Sheet in the company Drive (${res.status}).`);
+  }
+  const data = await res.json();
+  if (!data.spreadsheetId) {
+    throw new Error("Google did not return a spreadsheet id.");
+  }
+  return {
+    id: data.spreadsheetId,
+    url: data.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${data.spreadsheetId}`
+  };
+}
 async function writeCampaignToSpreadsheet(spreadsheetId, token, campaign, summary) {
   const auth = { Authorization: `Bearer ${token}` };
   const metaRes = await fetch(
@@ -3246,6 +3270,50 @@ function createApiApp() {
     }
   );
   app.post(
+    "/api/campaign/:id/sheet",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        const id = String(req.params.id || "").trim();
+        const record = await getCampaignRecord(id);
+        if (!record || !canManageCampaign(record, authUser)) {
+          res.status(404).json({ error: "Campaign not found" });
+          return;
+        }
+        const drive = await companyDriveFor(campaignCompanyId(record));
+        if (!drive) {
+          res.status(409).json({
+            error: "Connect the company Google Drive to create the sheet there."
+          });
+          return;
+        }
+        const summary = calculateCampaignSummary(record);
+        const token = await drive.client.getAccessToken();
+        const created = await createCampaignSpreadsheetServer(
+          token,
+          `TestPool - ${record.name}`
+        );
+        await writeCampaignToSpreadsheet(created.id, token, record, summary);
+        record.googleSheetId = created.id;
+        record.googleSheetUrl = created.url;
+        record.sheetAutoSync = true;
+        record.sheetSyncedAt = (/* @__PURE__ */ new Date()).toISOString();
+        record.sheetSyncError = void 0;
+        record.sheetDirtyAt = void 0;
+        await saveCampaignRecord(record, { skipSheetDirty: true });
+        res.json({ campaign: sanitizeCampaign(record, authUser) });
+      } catch (err) {
+        if (err instanceof DriveAuthError) {
+          res.status(409).json({ error: err.message });
+          return;
+        }
+        console.error("POST /api/campaign/:id/sheet error:", err);
+        res.status(502).json({ error: "Could not create the Google Sheet. Try again." });
+      }
+    }
+  );
+  app.post(
     "/api/campaign/:id/sync-sheet",
     requireAuth,
     async (req, res) => {
@@ -3309,7 +3377,33 @@ function createApiApp() {
             synced: true
           });
         } catch (err) {
-          record.sheetSyncError = err instanceof Error ? err.message : "Sheet sync failed";
+          const message = err instanceof Error ? err.message : "Sheet sync failed";
+          if (/\(403\)|\(404\)/.test(message)) {
+            try {
+              const summary = calculateCampaignSummary(record);
+              const token = await drive.client.getAccessToken();
+              const created = await createCampaignSpreadsheetServer(
+                token,
+                `TestPool - ${record.name}`
+              );
+              await writeCampaignToSpreadsheet(created.id, token, record, summary);
+              record.googleSheetId = created.id;
+              record.googleSheetUrl = created.url;
+              record.sheetSyncedAt = (/* @__PURE__ */ new Date()).toISOString();
+              record.sheetSyncError = void 0;
+              record.sheetDirtyAt = void 0;
+              await saveCampaignRecord(record, { skipSheetDirty: true });
+              res.json({
+                campaign: sanitizeCampaign(record, authUser),
+                synced: true,
+                reason: "relinked"
+              });
+              return;
+            } catch (relinkErr) {
+              console.error("Sheet relink failed:", relinkErr);
+            }
+          }
+          record.sheetSyncError = message;
           await saveCampaignRecord(record, { skipSheetDirty: true });
           res.json({
             campaign: sanitizeCampaign(record, authUser),

@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.17.1';
+export const PLATFORM_VERSION = 'v1.17.2';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.17.2',
+    title: 'Sheets Auto-Sync Relinks Itself',
+    highlights: [
+      'Fixed "Could not open the linked Google Sheet (403)": when the sheet was created under a different Google sign-in than the company Drive, sync now creates a fresh sheet in the company Drive, links it, and carries on — no manual relink needed.',
+      'New sheets are also created in the company Drive first, so the auto-sync token always owns the sheet it writes.',
+    ],
+  },
   {
     version: 'v1.17.1',
     title: 'Assignments Up Front For Testers',

@@ -26,7 +26,7 @@ import {
   signPayload,
   verifyPayload,
 } from './server/googleDrive.ts';
-import {writeCampaignToSpreadsheet} from './server/googleSheets.ts';
+import {createCampaignSpreadsheetServer, writeCampaignToSpreadsheet} from './server/googleSheets.ts';
 import {
   addDaysToDateStr,
   calculateCampaignSummary,
@@ -2351,6 +2351,55 @@ export function createApiApp(): Express {
   );
 
   /*
+   * Creates the campaign's sheet in the company Drive itself, so the server
+   * token that auto-syncs it also owns it (browser-created sheets can 403).
+   */
+  app.post(
+    '/api/campaign/:id/sheet',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const authUser = req.authUser!;
+        const id = String(req.params.id || '').trim();
+        const record = await getCampaignRecord(id);
+        if (!record || !canManageCampaign(record, authUser)) {
+          res.status(404).json({error: 'Campaign not found'});
+          return;
+        }
+        const drive = await companyDriveFor(campaignCompanyId(record));
+        if (!drive) {
+          res.status(409).json({
+            error: 'Connect the company Google Drive to create the sheet there.',
+          });
+          return;
+        }
+        const summary = calculateCampaignSummary(record);
+        const token = await drive.client.getAccessToken();
+        const created = await createCampaignSpreadsheetServer(
+          token,
+          `TestPool - ${record.name}`,
+        );
+        await writeCampaignToSpreadsheet(created.id, token, record, summary);
+        record.googleSheetId = created.id;
+        record.googleSheetUrl = created.url;
+        record.sheetAutoSync = true;
+        record.sheetSyncedAt = new Date().toISOString();
+        record.sheetSyncError = undefined;
+        record.sheetDirtyAt = undefined;
+        await saveCampaignRecord(record, {skipSheetDirty: true});
+        res.json({campaign: sanitizeCampaign(record, authUser)});
+      } catch (err) {
+        if (err instanceof DriveAuthError) {
+          res.status(409).json({error: err.message});
+          return;
+        }
+        console.error('POST /api/campaign/:id/sheet error:', err);
+        res.status(502).json({error: 'Could not create the Google Sheet. Try again.'});
+      }
+    },
+  );
+
+  /*
    * Keeps a linked Google Sheet up to date with the company Drive's own token,
    * so no admin browser session is needed. The client polls this while
    * auto-sync is on; a manual "Sync now" passes force to write immediately.
@@ -2422,8 +2471,37 @@ export function createApiApp(): Express {
             synced: true,
           });
         } catch (err) {
-          record.sheetSyncError =
+          const message =
             err instanceof Error ? err.message : 'Sheet sync failed';
+          // The linked sheet was likely created by a browser Google sign-in
+          // (different account/client) that the company Drive token cannot
+          // open. Create a fresh sheet in the company Drive and relink.
+          if (/\(403\)|\(404\)/.test(message)) {
+            try {
+              const summary = calculateCampaignSummary(record);
+              const token = await drive.client.getAccessToken();
+              const created = await createCampaignSpreadsheetServer(
+                token,
+                `TestPool - ${record.name}`,
+              );
+              await writeCampaignToSpreadsheet(created.id, token, record, summary);
+              record.googleSheetId = created.id;
+              record.googleSheetUrl = created.url;
+              record.sheetSyncedAt = new Date().toISOString();
+              record.sheetSyncError = undefined;
+              record.sheetDirtyAt = undefined;
+              await saveCampaignRecord(record, {skipSheetDirty: true});
+              res.json({
+                campaign: sanitizeCampaign(record, authUser),
+                synced: true,
+                reason: 'relinked',
+              });
+              return;
+            } catch (relinkErr) {
+              console.error('Sheet relink failed:', relinkErr);
+            }
+          }
+          record.sheetSyncError = message;
           await saveCampaignRecord(record, {skipSheetDirty: true});
           res.json({
             campaign: sanitizeCampaign(record, authUser),
