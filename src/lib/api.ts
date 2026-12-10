@@ -1,4 +1,4 @@
-import {getAuthToken} from './auth.ts';
+import {getAuthToken, refreshCurrentUser} from './auth.ts';
 import {removeCampaignFromStorage, saveCachedCampaign} from './storage.ts';
 import {trashSpreadsheet} from './googleWorkspace.ts';
 import type {
@@ -97,6 +97,9 @@ export async function joinCampaignApi(payload: {
     isOwner?: boolean;
   };
   saveCachedCampaign(data.campaign);
+  // Joining tags this tester with the campaign's company server-side; refresh
+  // the signed-in user so company settings (e.g. hidden money) apply now.
+  void refreshCurrentUser();
   return data;
 }
 
@@ -315,6 +318,19 @@ export async function updateProfileApi(payload: {
   });
   if (!res.ok) {
     throw new Error(await parseError(res, 'Failed to update profile'));
+  }
+  const data = (await res.json()) as {user: AuthUser};
+  return data.user;
+}
+
+/** Fresh signed-in user, including the company's hide-money setting. */
+export async function fetchMeApi(): Promise<AuthUser> {
+  const res = await fetch('/api/auth/me', {
+    credentials: 'same-origin',
+    headers: await authHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(await parseError(res, 'Failed to load profile'));
   }
   const data = (await res.json()) as {user: AuthUser};
   return data.user;

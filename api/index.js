@@ -1632,7 +1632,39 @@ function campaignCompanyId(r) {
   return r.companyId || r.ownerId || "";
 }
 async function companyHideMoney(user) {
-  const companyId = companyIdOfUser(user);
+  let companyId = companyIdOfUser(user);
+  if (!companyId && user.accountRole === "user") {
+    if (user.createdByAdminId) {
+      const creator = await getUserByUid(user.createdByAdminId);
+      if (creator) companyId = companyIdOfUser(creator);
+    }
+    if (!companyId) {
+      const companies = [
+        ...new Set(
+          (await listCampaignRecords()).filter((r) => r.testers.some((t) => t.userId === user.uid)).map(campaignCompanyId).filter(Boolean)
+        )
+      ];
+      if (companies.length === 0) return false;
+      if (companies.length === 1) {
+        companyId = companies[0];
+        try {
+          const full = await getUserByUid(user.uid);
+          if (full && !full.companyOwnerId) {
+            full.companyOwnerId = companyId;
+            full.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+            await saveUserRecord(full);
+          }
+        } catch {
+        }
+      } else {
+        for (const cid of companies) {
+          const c = await getUserByUid(cid);
+          if (c?.hideMoney) return true;
+        }
+        return false;
+      }
+    }
+  }
   if (!companyId) return false;
   if (companyId === user.uid) return Boolean(user.hideMoney);
   const company = await getUserByUid(companyId);

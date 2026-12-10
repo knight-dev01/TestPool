@@ -213,9 +213,52 @@ async function companyHideMoney(user: {
   uid: string;
   accountRole: AccountRole;
   companyOwnerId?: string;
+  createdByAdminId?: string;
   hideMoney?: boolean;
 }): Promise<boolean> {
-  const companyId = companyIdOfUser(user);
+  let companyId = companyIdOfUser(user);
+
+  if (!companyId && user.accountRole === 'user') {
+    // Fallback for accounts created before company tagging: the creator admin,
+    // else the company that owns a campaign this tester belongs to. Hiding
+    // wins if any linked company hides money (privacy first).
+    if (user.createdByAdminId) {
+      const creator = await getUserByUid(user.createdByAdminId);
+      if (creator) companyId = companyIdOfUser(creator);
+    }
+    if (!companyId) {
+      const companies = [
+        ...new Set(
+          (await listCampaignRecords())
+            .filter((r) => r.testers.some((t) => t.userId === user.uid))
+            .map(campaignCompanyId)
+            .filter(Boolean),
+        ),
+      ];
+      if (companies.length === 0) return false;
+      if (companies.length === 1) {
+        companyId = companies[0];
+        // Self-heal the tag so later lookups are direct.
+        try {
+          const full = await getUserByUid(user.uid);
+          if (full && !full.companyOwnerId) {
+            full.companyOwnerId = companyId;
+            full.updatedAt = new Date().toISOString();
+            await saveUserRecord(full);
+          }
+        } catch {
+          // best effort
+        }
+      } else {
+        for (const cid of companies) {
+          const c = await getUserByUid(cid);
+          if (c?.hideMoney) return true;
+        }
+        return false;
+      }
+    }
+  }
+
   if (!companyId) return false;
   if (companyId === user.uid) return Boolean(user.hideMoney);
   const company = await getUserByUid(companyId);

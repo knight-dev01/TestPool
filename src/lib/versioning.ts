@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.16.0';
+export const PLATFORM_VERSION = 'v1.16.1';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,13 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.16.1',
+    title: 'Hidden Money Now Reaches Every Tester',
+    highlights: [
+      'Fixed testers still seeing amounts after an admin hid money for the company: a tester\'s company is now resolved from the campaigns they belong to (not just their signup tag), and signed-in testers pick up the setting automatically within 30 seconds — no re-login needed.',
+    ],
+  },
   {
     version: 'v1.16.0',
     title: 'Files With Assigned Tasks',

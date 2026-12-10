@@ -10,7 +10,7 @@ import firebaseConfig from '../../firebase-applet-config.json';
 import type {AccountRole, AuthUser} from '../types/testpool.ts';
 import {signOutGoogleWorkspace} from './googleWorkspace.ts';
 import {clearStorageOnSignOut} from './storage.ts';
-import {deleteAccountApi, updateProfileApi} from './api.ts';
+import {deleteAccountApi, fetchMeApi, updateProfileApi} from './api.ts';
 import {setMoneyHidden, syncMoneyHidden} from './money.ts';
 
 const primaryApp = getApps().some((a) => a.name === '[DEFAULT]')
@@ -82,6 +82,12 @@ export async function getAuthToken(): Promise<string | null> {
 export function initAuth(): void {
   if (initialized) return;
   initialized = true;
+
+  // Pick up company-setting changes (e.g. money hidden by an admin) while
+  // this tester stays signed in.
+  window.setInterval(() => {
+    void refreshCurrentUser();
+  }, 30_000);
 
   onAuthStateChanged(primaryAuth, (fbUser) => {
     if (memoryToken && currentUser) {
@@ -346,6 +352,31 @@ export function setCurrentUserHideMoney(hidden: boolean): void {
   }
   currentUser = {...currentUser, hideMoney: hidden};
   notify();
+}
+
+let refreshingMe = false;
+
+/**
+ * Re-fetch the signed-in user (with company settings) so a company change —
+ * e.g. an admin hiding money, or joining a campaign that tags this tester
+ * with a company — reaches testers already signed in, without a re-login.
+ */
+export async function refreshCurrentUser(): Promise<void> {
+  if (!currentUser || refreshingMe) return;
+  refreshingMe = true;
+  try {
+    const fresh = await fetchMeApi();
+    if (currentUser && fresh.uid === currentUser.uid) {
+      if (JSON.stringify(fresh) !== JSON.stringify(currentUser)) {
+        currentUser = fresh;
+        notify();
+      }
+    }
+  } catch {
+    // keep the last good profile; the next refresh retries
+  } finally {
+    refreshingMe = false;
+  }
 }
 
 export async function deleteAccount(): Promise<void> {
