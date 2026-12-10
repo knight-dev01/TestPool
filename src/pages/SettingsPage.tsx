@@ -274,7 +274,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
               Campaign Settings
             </h1>
             <span className="font-mono-num text-xs font-bold text-slate-700 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-lg">
-              Config v{campaign.version ?? 1}
+              Rules v{campaign.version ?? 1}
             </span>
           </div>
           <p className="text-sm text-slate-600 mb-6">
@@ -345,7 +345,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Minimum Users (5–15)
+                  Fewest testers (5–15)
                 </label>
                 <input
                   type="number"
@@ -368,7 +368,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Maximum Users (5–15)
+                  Most testers (5–15)
                 </label>
                 <input
                   type="number"
@@ -405,7 +405,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
 
             <div className="pt-5 border-t border-slate-200">
               <h2 className="font-display text-base font-bold text-slate-900 mb-3">
-                Default Test Template Header
+                Log form defaults <span className="ml-1 text-[11px] font-semibold text-slate-500">Optional</span>
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
@@ -452,7 +452,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
                 Prize pool &amp; payouts
               </h2>
               <p className="text-xs text-slate-500 mb-3">
-                Change the pool and tap Use recommended, or set any figure yourself; the maths is checked as you go.
+                Change the total and tap Use recommended, or set any figure yourself. The maths is checked as you go so payouts never exceed the pool.
               </p>
               <PayoutPlanner
                 value={pay}
@@ -468,7 +468,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
 
             <div className="pt-5 border-t border-slate-200">
               <h2 className="font-display text-base font-bold text-slate-900 mb-1">
-                Optional Log Form Fields
+                Extra log fields <span className="ml-1 text-[11px] font-semibold text-slate-500">Optional</span>
               </h2>
               <p className="text-xs text-slate-500 mb-3">
                 Choose which detailed QA fields appear in the expandable section
@@ -506,7 +506,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
               {/* Import Existing Test List from Excel / CSV */}
               <div>
                 <h3 className="font-display text-sm font-bold text-slate-900 mb-1">
-                  Import Existing Test List (Excel / CSV / Text)
+                  Import a test list <span className="ml-1 text-[11px] font-semibold text-slate-500">Optional</span>
                 </h3>
                 <p className="text-xs text-slate-500 mb-2">
                   Upload a CSV to add custom fields.
@@ -550,7 +550,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
 
             <div className="pt-5 border-t border-slate-200">
               <h2 className="font-display text-base font-bold text-slate-900 mb-1">
-                Info for testers
+                Info for testers <span className="ml-1 text-[11px] font-semibold text-slate-500">Optional</span>
               </h2>
               <p className="text-xs text-slate-500 mb-3">
                 Logins, links and instructions. Shown on testers' Overview and log form.
@@ -572,11 +572,11 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
                     : 'bg-white border-slate-300 text-slate-700 hover:border-slate-400'
                 }`}
               >
-                <span>Log details</span>
-                <span className="text-xs">{strictLogs ? 'All required' : 'Summary + evidence only'}</span>
+                <span>Detail required in each log</span>
+                <span className="text-xs">{strictLogs ? 'Full detail' : 'Summary and evidence'}</span>
               </button>
               <p className="text-[11px] text-slate-500 mt-1.5">
-                Required: title, steps, expected and actual result, device, and what the evidence shows.
+                Full detail asks for a title, steps, expected and actual result, device and what the evidence shows, so developers can reproduce each bug. Summary and evidence is quicker for testers.
               </p>
             </div>
 
@@ -614,11 +614,14 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
                     : 'bg-white border-slate-300 text-slate-700 hover:border-slate-400'
                 }`}
               >
-                <span>Pre-Sprint Dry-Run Logs</span>
+                <span>Logging before the start date</span>
                 <span className="text-xs font-mono-num">
-                  {allowEarlyTesting ? 'Allowed' : 'Strict Dates'}
+                  {allowEarlyTesting ? 'Allowed' : 'Not allowed'}
                 </span>
               </button>
+              <p className="text-[11px] text-slate-500 mt-1.5">
+                Lets testers try logging before day 1. Usually left off.
+              </p>
             </div>
 
             {error && (

@@ -1027,7 +1027,7 @@ function calculateCampaignSummary(campaign, now = /* @__PURE__ */ new Date()) {
     if ((campaign.minImprovementsToQualify ?? 0) > 0) {
       ruleChecks.push({
         key: "improvements",
-        label: "Accepted improvements",
+        label: "Accepted ideas",
         have: acceptedImprovements,
         need: campaign.minImprovementsToQualify,
         ok: acceptedImprovements >= campaign.minImprovementsToQualify

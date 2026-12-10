@@ -389,7 +389,7 @@ export function UserPage({onNavigate}: UserPageProps) {
           </div>
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
             <div className="text-xs text-slate-500 mb-0.5">
-              Est. Offline Splits
+              Payouts so far
             </div>
             <div className="font-mono-num text-xl sm:text-2xl font-bold text-slate-900">
               {totals.payoutSummary}

@@ -96,7 +96,7 @@ export function GuidePage({onNavigate}: GuidePageProps) {
               <strong className="text-slate-900">
                 5. At the end, TestPool shows who gets what
               </strong>{' '}
-              — participation + performance = payout. No argument.
+              — daily pot money + bonus share = payout. No argument.
             </li>
           </ol>
 

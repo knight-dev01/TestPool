@@ -565,7 +565,7 @@ export function LandingPage({onNavigate}: LandingPageProps) {
                           {camp.name}
                         </h3>
                         <div className="text-xs text-slate-500">
-                          {camp.companyName || user?.companyName || camp.ownerName} · Config v{camp.version ?? 1}
+                          {camp.companyName || user?.companyName || camp.ownerName} · Rules v{camp.version ?? 1}
                         </div>
                       </div>
                       <span className="font-mono-num text-base font-bold text-slate-900 shrink-0">

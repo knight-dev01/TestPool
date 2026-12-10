@@ -1,3 +1,4 @@
+import {payoutMethodLabel} from '../lib/terms.ts';
 import {Avatar} from '../components/Avatar.tsx';
 import {DailyActivity, PayoutBars, PayoutPie, PayoutViewSwitch, usePayoutView} from '../components/PayoutViews.tsx';
 import {TeamPoolArt} from '../components/Illustrations.tsx';
@@ -78,12 +79,7 @@ export function LeaderboardPage({
   }, [summary, myStanding]);
 
   const isAdmin = Boolean(campaign && user && (campaign.canManage ?? campaign.ownerId === user.uid));
-  const sharingModeLabel =
-    campaign?.sharingMode === 'manual_percent'
-      ? 'Manual % Split'
-      : campaign?.sharingMode === 'manual_amount'
-        ? 'Manual Amounts'
-        : 'Automatic Formula';
+  const sharingModeLabel = payoutMethodLabel(campaign?.sharingMode);
 
   if (loading) {
     return (
@@ -135,14 +131,14 @@ export function LeaderboardPage({
           <div>
             <div className="text-xs font-medium text-slate-500 mb-1">
               {campaign.companyName || `${campaign.ownerName}'s Team`} · Score
-              &amp; Payout Standings · {sharingModeLabel} · Config v
+              &amp; Payout Standings · {sharingModeLabel} · Rules v
               {campaign.version ?? 1}
             </div>
             <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
               {campaign.name}
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 mt-1">
-              Offline Pool{' '}
+              Prize pool{' '}
               <span className="font-mono-num font-bold text-slate-900">
                 {formatCurrency(campaign.totalPool, campaign.currency)}
               </span>{' '}
@@ -174,19 +170,19 @@ export function LeaderboardPage({
 
         <div className="grid grid-cols-3 gap-3 mt-5 pt-5 border-t border-slate-200 text-xs sm:text-sm">
           <div>
-            <div className="text-slate-500">Participation Total</div>
+            <div className="text-slate-500">Paid from daily pot</div>
             <div className="font-mono-num font-bold text-slate-900 text-base sm:text-lg">
               {formatCurrency(summary.totalParticipation, campaign.currency)}
             </div>
           </div>
           <div>
-            <div className="text-slate-500">Performance Pot</div>
+            <div className="text-slate-500">Bonus pot</div>
             <div className="font-mono-num font-bold text-slate-900 text-base sm:text-lg">
               {formatCurrency(summary.performancePot, campaign.currency)}
             </div>
           </div>
           <div>
-            <div className="text-slate-500">Qualifiers</div>
+            <div className="text-slate-500">Reached bonus targets</div>
             <div className="font-mono-num font-bold text-slate-900 text-base sm:text-lg">
               {summary.qualifiersCount} / {summary.standings.length}
             </div>

@@ -197,11 +197,11 @@ export function PayoutBars({campaign, summary, myId}: {campaign: Campaign; summa
   const rows = [...summary.standings].sort((a, b) => b.roundedPayout - a.roundedPayout);
   const max = Math.max(1, ...rows.map((s) => s.participationMoney + s.performanceShare));
   return (
-    <Card title="Payouts compared" sub="Largest first. Each bar is the daily allowance plus the bonus share.">
+    <Card title="Payouts compared" sub="Largest first. Each bar is daily pot money plus the bonus share.">
       <div className="flex items-center gap-4 mb-3 text-xs font-semibold text-slate-600">
         <span className="inline-flex items-center gap-1.5">
           <span className="w-3 h-3 rounded-[4px]" style={{background: ALLOWANCE}} />
-          Allowance
+          Daily pot
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="w-3 h-3 rounded-[4px]" style={{background: BONUS}} />
@@ -226,7 +226,7 @@ export function PayoutBars({campaign, summary, myId}: {campaign: Campaign; summa
                 </span>
                 <span
                   className="flex h-3.5 gap-[2px] group"
-                  title={`${s.tester.name}: allowance ${fmt(s.participationMoney)} + bonus ${fmt(s.performanceShare)} = ${fmt(s.roundedPayout)}`}
+                  title={`${s.tester.name}: daily pot ${fmt(s.participationMoney)} + bonus ${fmt(s.performanceShare)} = ${fmt(s.roundedPayout)}`}
                 >
                   {a > 0 && <span className="h-full rounded-l-[4px] last:rounded-r-[4px]" style={{width: `${a}%`, background: ALLOWANCE}} />}
                   {b > 0 && <span className="h-full rounded-r-[4px] first:rounded-l-[4px]" style={{width: `${b}%`, background: BONUS}} />}

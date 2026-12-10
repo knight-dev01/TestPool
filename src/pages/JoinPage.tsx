@@ -154,7 +154,7 @@ export function JoinPage({code, onNavigate}: JoinPageProps) {
                     </span>
                     <span className="text-slate-300">·</span>
                     <span className="font-mono-num text-slate-500">
-                      Config v{preview.version ?? 1}
+                      Rules v{preview.version ?? 1}
                     </span>
                   </div>
                   <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 mb-1">

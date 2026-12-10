@@ -696,7 +696,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                   Test Case Execution Sheet
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-500">
-                  {campaign.name} · Config v{campaign.version ?? 1}
+                  {campaign.name} · Rules v{campaign.version ?? 1}
                 </p>
               </div>
             </div>

@@ -90,20 +90,20 @@ export function checkPayout(
   const problems: string[] = [];
   const warnings: string[] = [];
   if (s.totalPool <= 0) problems.push('Set a pool above zero.');
-  if (s.dailyRate < 0) problems.push('The daily allowance can\'t be negative.');
+  if (s.dailyRate < 0) problems.push('Daily pay can\'t be negative.');
   if (shared && bonusPotMin < 0) {
     problems.push(
       `A ${fmt(s.dailyPot ?? 0)} daily pot for ${days} days is ${fmt(allowanceBudget)}, more than the ${fmt(s.totalPool)} pool. Lower it to ${fmt(floorTo(s.totalPool / days, 10))} or less.`,
     );
   } else if (bonusPotMin < 0) {
     problems.push(
-      `If all ${testers} testers log every day, the allowance costs ${fmt(allowanceBudget)}, more than the ${fmt(s.totalPool)} pool. Lower the daily allowance to ${fmt(floorTo(s.totalPool / testers / days, 10))} or less.`,
+      `If all ${testers} testers log every day, daily pay costs ${fmt(allowanceBudget)}, more than the ${fmt(s.totalPool)} pool. Lower daily pay to ${fmt(floorTo(s.totalPool / testers / days, 10))} or less.`,
     );
   } else if (s.totalPool > 0 && bonusPotMin < s.totalPool * 0.2) {
     warnings.push('Less than 20% of the pool is left for the bonus pot, so doing more barely pays more.');
   }
   if (!shared && s.maxParticipation > 0 && s.maxParticipation < s.dailyRate * days) {
-    warnings.push(`The allowance cap (${fmt(s.maxParticipation)}) stops it before the last day.`);
+    warnings.push(`The daily pay limit (${fmt(s.maxParticipation)}) is reached before the last day.`);
   }
   if (s.minDaysToQualify > days) {
     problems.push(`Nobody can log on ${s.minDaysToQualify} days in a ${days}-day campaign.`);

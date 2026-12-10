@@ -459,7 +459,7 @@ export function calculateCampaignSummary(
     if ((campaign.minImprovementsToQualify ?? 0) > 0) {
       ruleChecks.push({
         key: 'improvements',
-        label: 'Accepted improvements',
+        label: 'Accepted ideas',
         have: acceptedImprovements,
         need: campaign.minImprovementsToQualify!,
         ok: acceptedImprovements >= campaign.minImprovementsToQualify!,
@@ -678,7 +678,7 @@ export function getPooMascotMessage(
   }
   if (todayStr < campaign.startDate && !campaign.allowEarlyTesting) {
     return {
-      text: `Testing opens ${campaign.startDate}. Review the rules and Shared Drive before starting.`,
+      text: `Testing opens ${campaign.startDate}. Read the rules before you start.`,
       tone: 'encourage',
     };
   }
@@ -690,7 +690,7 @@ export function getPooMascotMessage(
       };
     }
     return {
-      text: `Log 1 test with Google Drive proof today to earn ${dailyAllowanceText(campaign)}.`,
+      text: `Log 1 test with evidence today to earn ${dailyAllowanceText(campaign)}.`,
       tone: 'alert',
     };
   }
@@ -701,7 +701,7 @@ export function getPooMascotMessage(
     };
   }
   return {
-    text: `Today's participation is recorded toward the ${formatCurrency(campaign.totalPool, campaign.currency)} offline team split.`,
+    text: `Today counts: your daily pot share is in, toward the ${formatCurrency(campaign.totalPool, campaign.currency)} prize pool.`,
     tone: 'success',
   };
 }

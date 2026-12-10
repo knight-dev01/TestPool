@@ -1,20 +1,44 @@
 import {ChevronDown, ChevronUp, RotateCcw, Sparkles} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 import {formatCurrency} from '../lib/calculate.ts';
+import {TERMS} from '../lib/terms.ts';
 import {ALLOWANCE_SHARE, checkPayout, recommendPayout, type PayoutSettings} from '../lib/payoutPlan.ts';
 import type {CurrencySymbol, PointsConfig} from '../types/testpool.ts';
 
 const POINT_ROWS: [keyof PointsConfig, string][] = [
-  ['minorFull', 'Minor bug'],
-  ['majorFull', 'Major bug'],
   ['criticalFull', 'Critical bug'],
-  ['improvementFull', 'Improvement'],
-  ['minorDup', 'Minor (duplicate)'],
-  ['majorDup', 'Major (duplicate)'],
-  ['criticalDup', 'Critical (duplicate)'],
-  ['improvementDup', 'Improvement (duplicate)'],
-  ['pass', 'Pass'],
+  ['majorFull', 'Major bug'],
+  ['minorFull', 'Minor bug'],
+  ['improvementFull', 'Improvement idea'],
+  ['pass', 'Test passed'],
+  ['criticalDup', 'Critical, already reported'],
+  ['majorDup', 'Major, already reported'],
+  ['minorDup', 'Minor, already reported'],
+  ['improvementDup', 'Idea, already suggested'],
 ];
+
+/** A small "Optional" tag for settings that can be left alone. */
+function OptionalTag() {
+  return (
+    <span className="ml-1.5 px-1.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-500 align-middle">
+      Optional
+    </span>
+  );
+}
+
+function StepTitle({n, title, why}: {n: number; title: React.ReactNode; why: string}) {
+  return (
+    <div>
+      <div className="text-sm font-bold text-slate-900 flex items-center gap-2">
+        <span className="w-5 h-5 rounded-full bg-slate-900 text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0">
+          {n}
+        </span>
+        {title}
+      </div>
+      <p className="text-[11px] text-slate-500 mt-0.5 ml-7">{why}</p>
+    </div>
+  );
+}
 
 /**
  * Pool in, everything else worked out. "Recommended" follows the pool,
@@ -63,7 +87,7 @@ export function PayoutPlanner({
   };
   const num = (v: string, min = 0) => Math.max(min, Math.round(Number(v) || 0));
 
-  const field = (label: string, key: keyof PayoutSettings, min = 0, hint?: string) => (
+  const field = (label: React.ReactNode, key: keyof PayoutSettings, min = 0, hint?: string) => (
     <label className="block">
       <span className="block text-xs font-semibold text-slate-600 mb-1">{label}</span>
       <input
@@ -80,6 +104,7 @@ export function PayoutPlanner({
 
   return (
     <div className="space-y-4">
+      <StepTitle n={1} title="Prize pool" why="Type the total. Everything else is worked out from it." />
       <div className="flex flex-col sm:flex-row sm:items-end gap-3">
         {onCurrencyChange && (
           <label className="block sm:w-32">
@@ -97,7 +122,7 @@ export function PayoutPlanner({
           </label>
         )}
         <label className="block flex-1">
-          <span className="block text-xs font-semibold text-slate-600 mb-1">Prize pool</span>
+          <span className="block text-xs font-semibold text-slate-600 mb-1">Total to pay out</span>
           <input
             type="number"
             inputMode="numeric"
@@ -127,54 +152,83 @@ export function PayoutPlanner({
         )}
       </div>
 
-      {/* What the numbers mean */}
+      {/* Step 2: how the pool is split */}
+      <StepTitle
+        n={2}
+        title="How the pool is split"
+        why="Worked out from the pool, the number of testers and the days. You can change it under Fine-tune."
+      />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
         {value.allowanceMode === 'shared' ? (
           <>
-            <Stat label="Daily pot" value={fmt(value.dailyPot)} sub="split equally by whoever logs that day" />
+            <Stat label="Daily pot" value={fmt(value.dailyPot)} sub="each day, split by whoever logs" />
             <Stat
-              label="Each day, per tester"
+              label="One tester, one day"
               value={`${fmt(value.dailyPot / Math.max(1, maxTesters))}–${fmt(value.dailyPot)}`}
-              sub={`${maxTesters} log, or just 1 logs`}
+              sub={`if all ${maxTesters} log, or only 1 does`}
             />
           </>
         ) : (
           <>
-            <Stat label="Daily allowance" value={fmt(value.dailyRate)} sub="per tester, per day logged" />
-            <Stat label="Allowance, full run" value={fmt(check.allowancePerTester)} sub={`for logging all ${days} days`} />
+            <Stat label="Daily pay" value={fmt(value.dailyRate)} sub="per tester, per day logged" />
+            <Stat label="Daily pay, all days" value={fmt(check.allowancePerTester)} sub={`for logging all ${days} days`} />
           </>
         )}
         <Stat
           label="Bonus pot"
           value={check.bonusPotMin >= 0 ? `${fmt(check.bonusPotMin)}+` : fmt(0)}
-          sub="shared by points among those who meet the rules"
+          sub="for the best work, shared by points"
         />
-        <Stat label="Average share" value={fmt(check.equalShare)} sub={`if all ${maxTesters} testers qualify`} />
+        <Stat label="Typical payout" value={fmt(check.equalShare)} sub={`if all ${maxTesters} reach the targets`} />
       </div>
       <p className="text-[11px] text-slate-500">
-        Recommended: {Math.round(ALLOWANCE_SHARE * 100)}% of the pool pays for showing up, as a daily pot
-        shared by whoever logs that day, so fewer people logging means a bigger slice each. A day nobody
-        logs goes to the bonus pot. The rest rewards the best work.
+        About {Math.round(ALLOWANCE_SHARE * 100)}% of the pool goes to the daily pot, so testers are paid for
+        turning up; a day nobody logs moves to the bonus pot. The rest is the bonus pot, so the people who find
+        the most and the biggest bugs earn the most.
       </p>
 
-      {/* Rules for the bonus pot */}
+      {/* Step 3: bonus targets */}
       <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-        <div className="text-xs font-bold text-slate-800">To share the bonus pot, a tester needs</div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {field('Bugs in total', 'minBugsToQualify', 0, 'Failed tests, no duplicates')}
-          {field('Logs per day', 'minLogsPerDay', 1)}
-          {field('Days', 'minDaysToQualify', 1, `of ${days}`)}
-          {field('Accepted improvements', 'minImprovementsToQualify', 0, 'You accept them')}
+        <StepTitle n={3} title={TERMS.targets.label} why={TERMS.targets.why} />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {field('Days logged', 'minDaysToQualify', 1, `Out of ${days}. Stops anyone turning up once and taking the bonus.`)}
+          {field(
+            <>
+              Tests to count a day
+              <OptionalTag />
+            </>,
+            'minLogsPerDay',
+            1,
+            '1 is fine for most teams. Raise it to ask for more than one test a day.',
+          )}
+          {field(
+            <>
+              Bugs found
+              <OptionalTag />
+            </>,
+            'minBugsToQualify',
+            0,
+            '0 means no target. Counts failed tests; duplicates don’t count.',
+          )}
+          {field(
+            <>
+              Accepted ideas
+              <OptionalTag />
+            </>,
+            'minImprovementsToQualify',
+            0,
+            'Improvement ideas you accept. 0 means no target.',
+          )}
         </div>
         <label className="block">
-          <span className="block text-xs font-semibold text-slate-600 mb-1">If nobody meets the rules</span>
+          <span className="block text-xs font-semibold text-slate-600 mb-1">If nobody reaches the targets</span>
           <select
             value={value.unclaimedPot}
             onChange={(e) => set({unclaimedPot: e.target.value as 'share' | 'keep'})}
             className={inputClass}
           >
             <option value="share">Share the bonus pot by points among everyone who logged</option>
-            <option value="keep">Keep the bonus pot (only allowances are paid)</option>
+            <option value="keep">Keep the bonus pot; pay only the daily pot</option>
           </select>
         </label>
       </div>
@@ -199,13 +253,17 @@ export function PayoutPlanner({
         onClick={() => setShowAdvanced(!showAdvanced)}
         className="w-full min-h-[40px] flex items-center justify-between text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
       >
-        <span>Fine-tune: allowance, rounding, points</span>
+        <span>
+          Fine-tune: daily pot, rounding, points
+          <OptionalTag />
+          <span className="block font-normal text-[11px] text-slate-500 text-left">Most teams never change these.</span>
+        </span>
         {showAdvanced ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
       </button>
       {showAdvanced && (
         <div className="space-y-4">
           <label className="block">
-            <span className="block text-xs font-semibold text-slate-600 mb-1">Daily allowance</span>
+            <span className="block text-xs font-semibold text-slate-600 mb-1">Pay for showing up as</span>
             <select
               value={value.allowanceMode}
               onChange={(e) => {
@@ -218,26 +276,32 @@ export function PayoutPlanner({
               }}
               className={inputClass}
             >
-              <option value="shared">Daily pot, shared by whoever logs that day</option>
-              <option value="fixed">Fixed amount per tester per day</option>
+              <option value="shared">A daily pot, split by whoever logs that day (recommended)</option>
+              <option value="fixed">Daily pay: a set amount per tester per day</option>
             </select>
           </label>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {value.allowanceMode === 'shared' ? (
-              field('Daily pot', 'dailyPot', 0, 'Split by that day\'s loggers')
+              field('Daily pot', 'dailyPot', 0, 'Per day, split by that day’s testers')
             ) : (
               <>
-                {field('Daily allowance', 'dailyRate')}
-                {field('Allowance cap', 'maxParticipation', 0, 'Most one tester can get')}
+                {field('Daily pay', 'dailyRate', 0, 'Per tester, per day logged')}
+                {field('Daily pay limit', 'maxParticipation', 0, 'The most one tester can earn from daily pay')}
               </>
             )}
-            {field('Round payouts to', 'roundingStep', 1)}
-            {field('Full-run bonus (pts)', 'streakBonus', 0, `For logging all ${days} days`)}
+            {field('Round payouts to', 'roundingStep', 1, 'Keeps amounts tidy, e.g. to the nearest 10')}
+            {field('Every-day bonus (points)', 'streakBonus', 0, `Extra points for logging all ${days} days`)}
+          </div>
+          <div>
+            <div className="text-xs font-bold text-slate-800">Points for each test</div>
+            <p className="text-[11px] text-slate-500">
+              Bigger bugs score more; repeats of a bug someone already reported score less.
+            </p>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {POINT_ROWS.map(([key, label]) => (
               <label key={key} className="block">
-                <span className="block text-xs font-semibold text-slate-600 mb-1">{label} (pts)</span>
+                <span className="block text-xs font-semibold text-slate-600 mb-1">{label}</span>
                 <input
                   type="number"
                   inputMode="numeric"

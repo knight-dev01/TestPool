@@ -1,3 +1,4 @@
+import {payoutMethodLabel} from '../lib/terms.ts';
 import {SideBySideBar} from '../components/SideBySideBar.tsx';
 import {Avatar} from '../components/Avatar.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
@@ -226,12 +227,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
   const minUsers = campaign.minUsers ?? MIN_CAMPAIGN_USERS;
   const maxUsers = campaign.maxUsers ?? MAX_CAMPAIGN_USERS;
   const needsMoreUsers = testerCount < minUsers;
-  const sharingModeLabel =
-    campaign.sharingMode === 'manual_percent'
-      ? 'Manual % Split'
-      : campaign.sharingMode === 'manual_amount'
-        ? 'Manual Amounts'
-        : 'Automatic Split';
+  const sharingModeLabel = payoutMethodLabel(campaign.sharingMode);
   const levelName = myStanding?.levelInfo.current.name ?? 'Newbie';
 
   return (
@@ -249,13 +245,12 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
               {campaign.name}
             </h1>
             <span className="font-mono-num text-xs font-semibold text-slate-500">
-              Config v{campaign.version ?? 1}
+              Rules v{campaign.version ?? 1}
             </span>
           </div>
           <p className="text-xs sm:text-sm text-slate-500">
-            {campaign.companyName || `${campaign.ownerName}'s Team`} · Team Pool{' '}
-            {formatCurrency(campaign.totalPool, campaign.currency)} (tracked
-            offline) · {campaign.startDate} to {campaign.endDate} ·{' '}
+            {campaign.companyName || `${campaign.ownerName}'s Team`} · Prize pool{' '}
+            {formatCurrency(campaign.totalPool, campaign.currency)} · {campaign.startDate} to {campaign.endDate} ·{' '}
             {isAwaitingStart(campaign)
               ? 'Not started'
               : summary.effectiveLocked
@@ -422,7 +417,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                 </div>
               </div>
               <div>
-                <div className="text-xs text-slate-500">Performance Pot</div>
+                <div className="text-xs text-slate-500">Bonus pot</div>
                 <div className="font-mono-num text-lg font-bold text-slate-900">
                   {formatCurrency(summary.performancePot, campaign.currency)}
                 </div>
@@ -642,7 +637,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
 
             <div className="bg-white border border-slate-200 rounded-2xl p-4 spring-card">
               <div className="text-xs font-medium text-slate-500 mb-1">
-                Daily Allowance
+                From the daily pot
               </div>
               <div className="font-mono-num text-xl sm:text-2xl font-bold text-slate-900">
                 {formatCurrency(
@@ -654,7 +649,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
 
             <div className="bg-white border border-slate-200 rounded-2xl p-4 spring-card">
               <div className="text-xs font-medium text-slate-700 mb-1">
-                Est. Offline Split
+                Payout so far
               </div>
               <div className="font-mono-num text-xl sm:text-2xl font-bold text-slate-900">
                 {formatCurrency(
@@ -733,14 +728,14 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                         </>
                       ) : (
                         <>
-                          Daily{' '}
+                          Daily pot{' '}
                           <strong className="font-mono-num text-slate-900">
                             {formatCurrency(
                               myStanding.participationMoney,
                               campaign.currency,
                             )}
                           </strong>{' '}
-                          + Performance{' '}
+                          + Bonus{' '}
                           <strong className="font-mono-num text-slate-900">
                             {formatCurrency(
                               myStanding.performanceShare,
@@ -748,8 +743,8 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                             )}
                           </strong>{' '}
                           ({myStanding.qualifiesForPerformance
-                            ? 'Qualified'
-                            : `Needs ${myStanding.ruleChecks
+                            ? 'bonus targets reached'
+                            : `bonus needs ${myStanding.ruleChecks
                                 .filter((r) => !r.ok)
                                 .map((r) => `${r.label.toLowerCase()} ${r.have}/${r.need}`)
                                 .join(', ')}`})
@@ -778,7 +773,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                 <Plus className="w-5 h-5" />
                 {summary.effectiveLocked
                   ? 'Campaign Locked'
-                  : 'Log Test Case & Drive Proof'}
+                  : 'Log a test'}
               </button>
             </div>
 
@@ -802,11 +797,11 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                 <GoalRing
                   value={myStanding?.daysLogged ?? 0}
                   max={summary.totalDays}
-                  label="Sprint Qualification"
+                  label="Days logged"
                   sublabel={
                     (myStanding?.daysLogged ?? 0) >= summary.totalDays
-                      ? `Full sprint complete (+${campaign.streakBonus} Pts bonus).`
-                      : `${campaign.minDaysToQualify} days (plus the other rules) to share the ${formatCurrency(summary.performancePot, campaign.currency)} bonus pot.`
+                      ? `Every day logged: +${campaign.streakBonus} bonus points.`
+                      : `Log ${campaign.minDaysToQualify} days and reach the other bonus targets to share the ${formatCurrency(summary.performancePot, campaign.currency)} bonus pot.`
                   }
                   color="#334155"
                 />

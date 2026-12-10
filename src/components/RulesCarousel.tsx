@@ -64,7 +64,7 @@ export function RulesCarousel({
           </p>
           {c && (
             <div className="grid grid-cols-2 gap-2 mt-3">
-              <Tile label="Daily allowances" value={`up to ${fmt(allowanceTotal)}`} />
+              <Tile label="Daily pot, all days" value={`up to ${fmt(allowanceTotal)}`} />
               <Tile label="Bonus pot" value={`${fmt(bonusMin)}+`} />
             </div>
           )}
@@ -84,7 +84,7 @@ export function RulesCarousel({
         <>
           {!c ? (
             <p>
-              Log at least one test with evidence before midnight to earn that day&apos;s allowance. Your admin
+              Log at least one test with evidence before midnight to earn your share of that day&apos;s pot. Your admin
               sets the amounts; you&apos;ll see them in your campaign&apos;s rules.
             </p>
           ) : shared ? (
@@ -135,7 +135,7 @@ export function RulesCarousel({
             )}
           </ul>
           <p className="text-[11px] text-slate-500 mt-3">
-            Everyone who qualifies splits the pot by points.
+            Everyone who reaches these targets shares the bonus pot by points.
           </p>
         </>
       ),

@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.12.1';
+export const PLATFORM_VERSION = 'v1.13.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,16 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.13.0',
+    title: 'Clearer Names, Simpler Setup',
+    highlights: [
+      'One set of words everywhere: prize pool, daily pot, bonus pot, bonus targets, points and payout.',
+      'Payout setup is three steps (prize pool, how it is split, bonus targets), and each setting says why it is there.',
+      'Settings you can skip are marked Optional; rarely changed ones sit under Fine-tune.',
+      'Testers see the same names on their Overview, Payouts and the rules.',
+    ],
+  },
   {
     version: 'v1.12.1',
     title: 'Remove Any Tester',

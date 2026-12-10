@@ -1,3 +1,4 @@
+import {PAYOUT_METHODS} from '../lib/terms.ts';
 import {CampaignTimerCard} from '../components/LiveOps.tsx';
 import {Avatar} from '../components/Avatar.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
@@ -251,9 +252,9 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       'Name',
       'Days',
       'Points',
-      'Participation',
-      'Performance',
-      'Rounded Split',
+      'Daily pot',
+      'Bonus',
+      'Payout',
     ];
     const rows = summary.standings.map((s) => [
       `"${s.tester.name.replace(/"/g, '""')}"`,
@@ -469,7 +470,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
               Admin Console
             </h1>
             <span className="font-mono-num text-xs font-semibold text-slate-500">
-              Config v{campaign.version ?? 1}
+              Rules v{campaign.version ?? 1}
             </span>
           </div>
           <p className="text-sm text-slate-500">
@@ -775,7 +776,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                                 type="button"
                                 disabled={busyId === log.id}
                                 onClick={() => void handleAction('toggle_accept', log.id)}
-                                title="Accepted improvements count toward the bonus pot rules"
+                                title="Accepted ideas count toward the bonus targets"
                                 className={`mt-1.5 min-h-[34px] px-3 py-1 rounded-lg border text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-40 block ${
                                   log.accepted
                                     ? 'bg-emerald-100 border-emerald-300 text-emerald-800'
@@ -931,21 +932,9 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {(
               [
-                {
-                  id: 'auto',
-                  title: 'Automatic (Formula)',
-                  desc: 'Daily allowance + points-weighted split of the remaining performance pot.',
-                },
-                {
-                  id: 'manual_percent',
-                  title: 'Manual % Split',
-                  desc: 'Enter each tester’s percentage share of the offline team pool.',
-                },
-                {
-                  id: 'manual_amount',
-                  title: 'Manual Amounts',
-                  desc: 'Directly input points, daily allowance, performance, or final split amounts.',
-                },
+                {id: 'auto', title: PAYOUT_METHODS.auto.label, desc: PAYOUT_METHODS.auto.desc},
+                {id: 'manual_percent', title: PAYOUT_METHODS.manual_percent.label, desc: PAYOUT_METHODS.manual_percent.desc},
+                {id: 'manual_amount', title: PAYOUT_METHODS.manual_amount.label, desc: PAYOUT_METHODS.manual_amount.desc},
               ] as const
             ).map((opt) => {
               const active = sharingMode === opt.id;
@@ -1020,27 +1009,27 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                   <th className="py-3 px-4">Tester</th>
                   <th className="py-3 px-4 text-right">Days / Logs</th>
                   <th className="py-3 px-4 text-right">
-                    {sharingMode === 'auto' ? 'Auto Points' : 'Points (Override)'}
+                    {sharingMode === 'auto' ? 'Points' : 'Points (yours)'}
                   </th>
                   {sharingMode === 'manual_percent' ? (
-                    <th className="py-3 px-4 text-right">Pool Share (%)</th>
+                    <th className="py-3 px-4 text-right">Share of pool (%)</th>
                   ) : sharingMode === 'manual_amount' ? (
                     <>
                       <th className="py-3 px-4 text-right">
-                        Daily ({campaign.currency})
+                        Daily pot ({campaign.currency})
                       </th>
                       <th className="py-3 px-4 text-right">
-                        Perf ({campaign.currency})
+                        Bonus ({campaign.currency})
                       </th>
                       <th className="py-3 px-4 text-right">
-                        Final Payout ({campaign.currency})
+                        Payout ({campaign.currency})
                       </th>
                     </>
                   ) : (
                     <>
-                      <th className="py-3 px-4 text-right">Daily</th>
-                      <th className="py-3 px-4 text-right">Perf</th>
-                      <th className="py-3 px-4 text-right">Rounded Payout</th>
+                      <th className="py-3 px-4 text-right">Daily pot</th>
+                      <th className="py-3 px-4 text-right">Bonus</th>
+                      <th className="py-3 px-4 text-right">Payout</th>
                     </>
                   )}
                   {sharingMode === 'manual_percent' && (

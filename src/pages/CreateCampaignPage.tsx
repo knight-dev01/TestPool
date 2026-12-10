@@ -290,7 +290,7 @@ export function CreateCampaignPage({onNavigate}: CreateCampaignPageProps) {
               </button>
                 {manualStart && (
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Dates set the length. Day 1 becomes the day you click Start.
+                    The dates set how many days it runs. Day 1 is the day you click Start, so a late start doesn't cost testers days.
                   </p>
                 )}
               </div>
@@ -299,16 +299,15 @@ export function CreateCampaignPage({onNavigate}: CreateCampaignPageProps) {
             {/* Team Capacity Limits (Min 5, Max 15) */}
             <div className="pt-5 border-t border-slate-200">
               <h2 className="font-display text-base font-bold text-slate-900 mb-1">
-                Team Size Limits (Minimum 5, Maximum 15 Users)
+                Team size
               </h2>
               <p className="text-xs text-slate-500 mb-3">
-                Set how many testers can join this campaign (strictly between 5
-                and 15).
+                Between 5 and 15 testers. The payout plan assumes the maximum, so nobody is promised more than the pool.
               </p>
               <div className="grid grid-cols-2 gap-4 max-w-md">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Minimum Users (5–15)
+                    Fewest testers
                   </label>
                   <input
                     type="number"
@@ -331,7 +330,7 @@ export function CreateCampaignPage({onNavigate}: CreateCampaignPageProps) {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Maximum Users (5–15)
+                    Most testers
                   </label>
                   <input
                     type="number"
@@ -360,7 +359,7 @@ export function CreateCampaignPage({onNavigate}: CreateCampaignPageProps) {
                 Prize pool &amp; payouts
               </h2>
               <p className="text-xs text-slate-500 mb-3">
-                Enter the pool; we work out the rest. Tracked here, paid by you outside the app.
+                Type the total; the split is worked out for you. TestPool tracks it; you pay testers yourself.
               </p>
               <PayoutPlanner
                 value={pay}
@@ -379,7 +378,7 @@ export function CreateCampaignPage({onNavigate}: CreateCampaignPageProps) {
               {/* Import Existing Test List from Excel / CSV */}
               <div className="space-y-2">
                 <h2 className="font-display text-base font-bold text-slate-900 mb-1">
-                  Import Existing Test List (Excel / CSV / Text)
+                  Import a test list <span className="ml-1 text-[11px] font-semibold text-slate-500">Optional</span>
                 </h2>
                 <p className="text-xs text-slate-500">
                   Upload a CSV to pre-fill custom fields.
