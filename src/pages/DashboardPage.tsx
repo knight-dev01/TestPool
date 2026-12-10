@@ -589,6 +589,17 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
             todayLogged={summary.todayLogged}
             onLog={() => onNavigate(`/campaign/${campaign.id}/log`)}
           />
+          {/* Assignments + attached files first, so testers never miss them. */}
+          <div className="mb-4 empty:hidden">
+            <MyAssignmentCard
+              campaign={campaign}
+              testerId={campaign.testers.find((t) => t.userId === user?.uid)?.id}
+              onLogTask={(task) => {
+                rememberTaskForLog(campaign.id, task);
+                onNavigate(`/campaign/${campaign.id}/log`);
+              }}
+            />
+          </div>
           <div className="mb-4">
             <SideBySideBar
               campaignId={campaign.id}
@@ -603,16 +614,6 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
           )}
           <div className="mb-6">
             <LiveCountdowns campaign={campaign} />
-          </div>
-          <div className="mb-6 empty:hidden">
-            <MyAssignmentCard
-              campaign={campaign}
-              testerId={campaign.testers.find((t) => t.userId === user?.uid)?.id}
-              onLogTask={(task) => {
-                rememberTaskForLog(campaign.id, task);
-                onNavigate(`/campaign/${campaign.id}/log`);
-              }}
-            />
           </div>
           {campaign.testerInfo && (
             <div className="mb-6">
