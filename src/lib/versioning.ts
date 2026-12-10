@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.13.0';
+export const PLATFORM_VERSION = 'v1.13.1';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.13.1',
+    title: 'Hide Amounts Anywhere',
+    highlights: [
+      'New eye button in the header hides every money amount on screen — prize pool, allocated, daily pot, payouts — for admins and testers alike. Handy when sharing your screen.',
+      'Tap the eye again to bring the figures back; the choice is remembered in this browser.',
+    ],
+  },
   {
     version: 'v1.13.0',
     title: 'Clearer Names, Simpler Setup',

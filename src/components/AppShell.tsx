@@ -3,6 +3,8 @@ import {Avatar} from './Avatar.tsx';
 import {CampaignClockStrip} from './LiveOps.tsx';
 import {
   BookOpen,
+  Eye,
+  EyeOff,
   Home,
   LayoutDashboard,
   LogOut,
@@ -14,6 +16,7 @@ import {
 } from 'lucide-react';
 import type {ReactNode} from 'react';
 import {signOutAccount, useAuth} from '../lib/auth.ts';
+import {setMoneyHidden, useMoneyHidden} from '../lib/money.ts';
 import {PLATFORM_VERSION} from '../lib/versioning.ts';
 import type {TesterRole} from '../types/testpool.ts';
 import {BrandLogo} from './BrandLogo.tsx';
@@ -56,6 +59,7 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const {user} = useAuth();
+  const moneyHidden = useMoneyHidden();
   const basePath = campaignId ? `/campaign/${campaignId}` : '';
   const isCampaignAdmin = userRole === 'admin';
   const isAdminAccount = user?.accountRole === 'admin';
@@ -239,6 +243,24 @@ export function AppShell({
 
           {/* Zone 3: User indicator + Primary CTA */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMoneyHidden(!moneyHidden)}
+              aria-pressed={moneyHidden}
+              aria-label={moneyHidden ? 'Show money amounts' : 'Hide money amounts'}
+              title={moneyHidden ? 'Show money amounts' : 'Hide money amounts'}
+              className={`w-9 h-9 rounded-full border inline-flex items-center justify-center cursor-pointer transition-colors ${
+                moneyHidden
+                  ? 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {moneyHidden ? (
+                <EyeOff className="w-4 h-4" />
+              ) : (
+                <Eye className="w-4 h-4" />
+              )}
+            </button>
             <ThemeSwitcher />
             {user && (
               <div className="flex sm:hidden items-center gap-1.5 min-w-0">

@@ -2,6 +2,7 @@ import {CuteLoader} from './components/CuteLoader.tsx';
 import {useCallback, useEffect, useState} from 'react';
 import {AuthGatePage} from './components/AuthGatePage.tsx';
 import {useAuth} from './lib/auth.ts';
+import {useMoneyHidden} from './lib/money.ts';
 import {AdminPage} from './pages/AdminPage.tsx';
 import {CreateCampaignPage} from './pages/CreateCampaignPage.tsx';
 import {DashboardPage} from './pages/DashboardPage.tsx';
@@ -24,6 +25,9 @@ function getPath(): string {
 export default function App() {
   const {ready, user, pendingGoogle} = useAuth();
   const [pathname, setPathname] = useState<string>(getPath);
+  // Re-render every screen when amounts are shown or hidden, so the whole
+  // page swaps between figures and ₦••• at once.
+  useMoneyHidden();
 
   const navigate = useCallback((nextPath: string) => {
     const normalized = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;

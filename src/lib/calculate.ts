@@ -1,3 +1,4 @@
+import {isMoneyHidden, maskAmount} from './money.ts';
 import type {
   QualifyCheck,
   BadgeId,
@@ -633,12 +634,25 @@ export function calculateCampaignSummary(
   };
 }
 
-export function formatCurrency(
+/**
+ * The real figure. Use this where the number is data, not a screen display
+ * (Google Sheets sync, exports): masking a sheet would corrupt it.
+ */
+export function formatCurrencyExact(
   amount: number,
   currency: CurrencySymbol,
 ): string {
   const rounded = Math.round(amount);
   return `${currency}${rounded.toLocaleString('en-US')}`;
+}
+
+/** What the screen shows: the figure, or "₦•••" while amounts are hidden. */
+export function formatCurrency(
+  amount: number,
+  currency: CurrencySymbol,
+): string {
+  if (isMoneyHidden()) return maskAmount(currency);
+  return formatCurrencyExact(amount, currency);
 }
 
 export function usesSharedAllowance(c: {allowanceMode?: string; dailyPot?: number}): boolean {

@@ -7,7 +7,7 @@ import {
 } from 'firebase/auth';
 import type {User} from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
-import {formatCurrency} from './calculate.ts';
+import {formatCurrencyExact} from './calculate.ts';
 import type {Campaign, CampaignSummary} from '../types/testpool.ts';
 
 const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
@@ -354,16 +354,16 @@ function buildSheetValues(campaign: Campaign, summary: CampaignSummary) {
     ['Sharing Mode', sharingLabel],
     ['Invite Code', campaign.inviteCode],
     ['Dates', `${campaign.startDate} to ${campaign.endDate}`],
-    ['Team Pool (Offline)', formatCurrency(campaign.totalPool, campaign.currency)],
+    ['Team Pool (Offline)', formatCurrencyExact(campaign.totalPool, campaign.currency)],
     [
       'Daily Allowance',
       campaign.allowanceMode === 'shared' && (campaign.dailyPot ?? 0) > 0
-        ? `${formatCurrency(campaign.dailyPot ?? 0, campaign.currency)} daily pot, shared by that day's loggers`
-        : formatCurrency(campaign.dailyRate, campaign.currency),
+        ? `${formatCurrencyExact(campaign.dailyPot ?? 0, campaign.currency)} daily pot, shared by that day's loggers`
+        : formatCurrencyExact(campaign.dailyRate, campaign.currency),
     ],
     [
       'Max Participation',
-      formatCurrency(campaign.maxParticipation, campaign.currency),
+      formatCurrencyExact(campaign.maxParticipation, campaign.currency),
     ],
     ['Full-Sprint Bonus Pts', campaign.streakBonus],
     ['Min Days to Qualify', campaign.minDaysToQualify],
