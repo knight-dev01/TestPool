@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.14.0';
+export const PLATFORM_VERSION = 'v1.14.1';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.14.1',
+    title: 'One Money Switch Per Company',
+    highlights: [
+      'The eye button is now visible to company admins only. It hides every money amount for everyone in that company — admins and testers — and the setting is saved, not just remembered in one browser.',
+      'Co-admins share the same switch, and testers see the company choice without being able to change it.',
+    ],
+  },
   {
     version: 'v1.14.0',
     title: 'Settled vs Today',
@@ -20,8 +28,8 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
     version: 'v1.13.1',
     title: 'Hide Amounts Anywhere',
     highlights: [
-      'New eye button in the header hides every money amount on screen — prize pool, allocated, daily pot, payouts — for admins and testers alike. Handy when sharing your screen.',
-      'Tap the eye again to bring the figures back; the choice is remembered in this browser.',
+      'An eye button in the header hides every money amount on screen — prize pool, allocated, daily pot, payouts. Handy when sharing your screen.',
+      'Since v1.14.1 this switch is admin-only and applies to the whole company.',
     ],
   },
   {

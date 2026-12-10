@@ -1379,6 +1379,16 @@ function companyIdOfUser(u) {
 function campaignCompanyId(r) {
   return r.companyId || r.ownerId || "";
 }
+async function companyHideMoney(user) {
+  const companyId = companyIdOfUser(user);
+  if (!companyId) return false;
+  if (companyId === user.uid) return Boolean(user.hideMoney);
+  const company = await getUserByUid(companyId);
+  return Boolean(company?.hideMoney);
+}
+async function userWithCompanySettings(user) {
+  return { ...sanitizeUser(user), hideMoney: await companyHideMoney(user) };
+}
 async function companyMemberAccounts(admin) {
   const companyId = companyIdOfUser(admin);
   const inCompanyCampaign = /* @__PURE__ */ new Set();
@@ -2160,8 +2170,38 @@ function createApiApp() {
   app.get(
     "/api/auth/me",
     requireAuth,
-    (req, res) => {
-      res.json({ user: req.authUser });
+    async (req, res) => {
+      const authUser = req.authUser;
+      res.json({
+        user: { ...authUser, hideMoney: await companyHideMoney(authUser) }
+      });
+    }
+  );
+  app.put(
+    "/api/company/hide-money",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        if (authUser.accountRole !== "admin") {
+          res.status(403).json({ error: "Only company admins can change this" });
+          return;
+        }
+        const hidden = Boolean((req.body || {}).hidden);
+        const companyId = companyIdOfUser(authUser);
+        const company = await getUserByUid(companyId);
+        if (!company) {
+          res.status(404).json({ error: "Company not found" });
+          return;
+        }
+        company.hideMoney = hidden;
+        company.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        await saveUserRecord(company);
+        res.json({ hidden });
+      } catch (err) {
+        console.error("PUT /api/company/hide-money error:", err);
+        res.status(500).json({ error: "Failed to save money visibility" });
+      }
     }
   );
   app.post("/api/auth/logout", (_req, res) => {
@@ -2228,7 +2268,7 @@ function createApiApp() {
       await saveUserRecord(user);
       const token = signCustomToken(user);
       setSessionCookie(res, token);
-      res.status(201).json({ token, user: sanitizeUser(user) });
+      res.status(201).json({ token, user: await userWithCompanySettings(user) });
     } catch (err) {
       console.error("POST /api/auth/register error:", err);
       res.status(500).json({ error: "Failed to create account" });
@@ -2260,7 +2300,7 @@ function createApiApp() {
       }
       const token = signCustomToken(user);
       setSessionCookie(res, token);
-      res.json({ token, user: sanitizeUser(user) });
+      res.json({ token, user: await userWithCompanySettings(user) });
     } catch (err) {
       console.error("POST /api/auth/login error:", err);
       res.status(500).json({ error: "Failed to sign in" });
@@ -2293,7 +2333,7 @@ function createApiApp() {
             await saveUserRecord(existing);
           }
         }
-        res.json({ user: sanitizeUser(existing) });
+        res.json({ user: await userWithCompanySettings(existing) });
         return;
       }
       if (body.accountRole !== "admin" && body.accountRole !== "user") {
@@ -2324,7 +2364,7 @@ function createApiApp() {
         updatedAt: nowIso
       };
       await saveUserRecord(created);
-      res.status(201).json({ user: sanitizeUser(created) });
+      res.status(201).json({ user: await userWithCompanySettings(created) });
     } catch (err) {
       console.error("POST /api/auth/google error:", err);
       res.status(500).json({ error: "Google sign-in failed" });
@@ -2368,7 +2408,7 @@ function createApiApp() {
             await saveCampaignRecord(record);
           }
         }
-        res.json({ user: sanitizeUser(user) });
+        res.json({ user: await userWithCompanySettings(user) });
       } catch (err) {
         console.error("PUT /api/auth/profile error:", err);
         res.status(500).json({ error: "Failed to update profile" });

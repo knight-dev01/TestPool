@@ -320,6 +320,18 @@ export async function updateProfileApi(payload: {
   return data.user;
 }
 
+/** Company-wide switch: only admins may call this, and it affects all members. */
+export async function setCompanyHideMoneyApi(hidden: boolean): Promise<void> {
+  const res = await fetch('/api/company/hide-money', {
+    method: 'PUT',
+    headers: await authHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify({hidden}),
+  });
+  if (!res.ok) {
+    throw new Error(await parseError(res, 'Failed to save money visibility'));
+  }
+}
+
 export async function deleteAccountApi(): Promise<void> {
   const res = await fetch('/api/auth/account', {
     method: 'DELETE',

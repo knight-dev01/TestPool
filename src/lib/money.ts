@@ -2,37 +2,33 @@ import {useEffect, useState} from 'react';
 
 /**
  * One switch that hides every money amount on screen (prize pool, allocated,
- * daily pot, payouts) for admins and testers alike — handy when sharing your
- * screen. The choice sticks to this browser, like the theme choice.
+ * daily pot, payouts). The setting belongs to the company: only its admins can
+ * change it, and every member of that company sees the same masked amounts.
+ * The server is the source of truth; the signed-in user carries the value.
  */
-const STORAGE_KEY = 'testpool:hide-money';
 const EVENT = 'testpool:hide-money-change';
 
-let hidden: boolean | null = null;
-
-function read(): boolean {
-  try {
-    return localStorage.getItem(STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
+let hidden = false;
 
 /** True while amounts should be masked. Safe outside React (exports, messages). */
 export function isMoneyHidden(): boolean {
-  if (hidden === null) hidden = typeof window === 'undefined' ? false : read();
   return hidden;
 }
 
-export function setMoneyHidden(next: boolean): void {
+function publish(next: boolean): void {
+  if (hidden === next) return;
   hidden = next;
-  try {
-    if (next) localStorage.setItem(STORAGE_KEY, '1');
-    else localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // ignore
-  }
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(EVENT));
+}
+
+/** Optimistic/local update; the caller saves the company setting separately. */
+export function setMoneyHidden(next: boolean): void {
+  publish(next);
+}
+
+/** Adopt the company setting carried by the signed-in user (or clear on logout). */
+export function syncMoneyHidden(user: {hideMoney?: boolean} | null): void {
+  publish(Boolean(user?.hideMoney));
 }
 
 /** Placeholder shown in place of an amount, e.g. "₦•••". */

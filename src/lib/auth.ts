@@ -11,6 +11,7 @@ import type {AccountRole, AuthUser} from '../types/testpool.ts';
 import {signOutGoogleWorkspace} from './googleWorkspace.ts';
 import {clearStorageOnSignOut} from './storage.ts';
 import {deleteAccountApi, updateProfileApi} from './api.ts';
+import {setMoneyHidden, syncMoneyHidden} from './money.ts';
 
 const primaryApp = getApps().some((a) => a.name === '[DEFAULT]')
   ? getApp()
@@ -44,6 +45,9 @@ let signingInWithGoogle = false;
 const listeners = new Set<() => void>();
 
 function notify() {
+  // Money visibility is a company setting carried on the user profile; keep
+  // the global formatter in step with whoever is signed in.
+  syncMoneyHidden(currentUser);
   for (const fn of listeners) {
     fn();
   }
@@ -332,6 +336,16 @@ export async function updateProfile(payload: {
   currentUser = updated;
   notify();
   return updated;
+}
+
+/** Reflect a just-saved company money setting without a full reload. */
+export function setCurrentUserHideMoney(hidden: boolean): void {
+  if (!currentUser) {
+    setMoneyHidden(hidden);
+    return;
+  }
+  currentUser = {...currentUser, hideMoney: hidden};
+  notify();
 }
 
 export async function deleteAccount(): Promise<void> {

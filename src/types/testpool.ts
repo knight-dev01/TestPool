@@ -20,6 +20,8 @@ export interface AuthUser {
   createdAt: string;
   /** Set by the server from SUPER_ADMIN_EMAILS; never trusted from the client. */
   isSuperAdmin?: boolean;
+  /** Company-wide: admins hide every money amount for everyone in the company. */
+  hideMoney?: boolean;
 }
 
 export type TestPriority = 'High' | 'Medium' | 'Low';

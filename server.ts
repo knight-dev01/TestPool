@@ -205,6 +205,28 @@ function campaignCompanyId(r: {companyId?: string; ownerId?: string}): string {
 }
 
 /**
+ * The hide-money switch lives on the company's primary admin record, so it is
+ * one setting per company and every member (admins and testers) inherits it.
+ */
+async function companyHideMoney(user: {
+  uid: string;
+  accountRole: AccountRole;
+  companyOwnerId?: string;
+  hideMoney?: boolean;
+}): Promise<boolean> {
+  const companyId = companyIdOfUser(user);
+  if (!companyId) return false;
+  if (companyId === user.uid) return Boolean(user.hideMoney);
+  const company = await getUserByUid(companyId);
+  return Boolean(company?.hideMoney);
+}
+
+/** Public profile plus the company settings the client needs on load. */
+async function userWithCompanySettings(user: ServerUserRecord): Promise<AuthUser> {
+  return {...sanitizeUser(user), hideMoney: await companyHideMoney(user)};
+}
+
+/**
  * Non-admin accounts that belong to this admin's company: created by them,
  * tagged with the company, or (older accounts that never got the tag) a
  * tester in one of the company's campaigns. Untagged members get tagged.
@@ -1304,8 +1326,43 @@ export function createApiApp(): Express {
   app.get(
     '/api/auth/me',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
-      res.json({user: req.authUser});
+    async (req: AuthenticatedRequest, res: Response) => {
+      const authUser = req.authUser!;
+      res.json({
+        user: {...authUser, hideMoney: await companyHideMoney(authUser)},
+      });
+    },
+  );
+
+  /*
+   * Hide-money is a company-wide admin setting: every admin in the company can
+   * flip it, and every member of the company sees the masked amounts.
+   */
+  app.put(
+    '/api/company/hide-money',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const authUser = req.authUser!;
+        if (authUser.accountRole !== 'admin') {
+          res.status(403).json({error: 'Only company admins can change this'});
+          return;
+        }
+        const hidden = Boolean((req.body || {}).hidden);
+        const companyId = companyIdOfUser(authUser);
+        const company = await getUserByUid(companyId);
+        if (!company) {
+          res.status(404).json({error: 'Company not found'});
+          return;
+        }
+        company.hideMoney = hidden;
+        company.updatedAt = new Date().toISOString();
+        await saveUserRecord(company);
+        res.json({hidden});
+      } catch (err) {
+        console.error('PUT /api/company/hide-money error:', err);
+        res.status(500).json({error: 'Failed to save money visibility'});
+      }
     },
   );
 
@@ -1392,7 +1449,7 @@ export function createApiApp(): Express {
       await saveUserRecord(user);
       const token = signCustomToken(user);
       setSessionCookie(res, token);
-      res.status(201).json({token, user: sanitizeUser(user)});
+      res.status(201).json({token, user: await userWithCompanySettings(user)});
     } catch (err) {
       console.error('POST /api/auth/register error:', err);
       res.status(500).json({error: 'Failed to create account'});
@@ -1438,7 +1495,7 @@ export function createApiApp(): Express {
 
       const token = signCustomToken(user);
       setSessionCookie(res, token);
-      res.json({token, user: sanitizeUser(user)});
+      res.json({token, user: await userWithCompanySettings(user)});
     } catch (err) {
       console.error('POST /api/auth/login error:', err);
       res.status(500).json({error: 'Failed to sign in'});
@@ -1484,7 +1541,7 @@ export function createApiApp(): Express {
             await saveUserRecord(existing);
           }
         }
-        res.json({user: sanitizeUser(existing)});
+        res.json({user: await userWithCompanySettings(existing)});
         return;
       }
 
@@ -1534,7 +1591,7 @@ export function createApiApp(): Express {
         updatedAt: nowIso,
       };
       await saveUserRecord(created);
-      res.status(201).json({user: sanitizeUser(created)});
+      res.status(201).json({user: await userWithCompanySettings(created)});
     } catch (err) {
       console.error('POST /api/auth/google error:', err);
       res.status(500).json({error: 'Google sign-in failed'});
@@ -1587,7 +1644,7 @@ export function createApiApp(): Express {
             await saveCampaignRecord(record);
           }
         }
-        res.json({user: sanitizeUser(user)});
+        res.json({user: await userWithCompanySettings(user)});
       } catch (err) {
         console.error('PUT /api/auth/profile error:', err);
         res.status(500).json({error: 'Failed to update profile'});
