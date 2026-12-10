@@ -4,6 +4,7 @@ import {
   formatCurrency,
   formatCurrencyFinal,
   isAwaitingStart,
+  payoutRangeFor,
   usesSharedAllowance,
 } from '../lib/calculate.ts';
 import {useMoneyHidden} from '../lib/money.ts';
@@ -39,8 +40,12 @@ export function EarningsHero({
   // settled daily slice, so they stay hidden until the campaign ends.
   const revealSettled = moneyHidden && !locked && !manual;
   const headline = moneyHidden ? (locked || manual ? earned : settled) : earned;
-  const headlineText =
-    moneyHidden && (locked || revealSettled)
+  // While the campaign runs and money is visible, show a range: settled money
+  // (final) up to the current estimate from the inputted pool.
+  const range = !moneyHidden ? payoutRangeFor(standing, locked) : null;
+  const headlineText = range
+    ? `${fmt(range.low)} – ${fmt(range.high)}`
+    : moneyHidden && (locked || revealSettled)
       ? finalFmt(headline)
       : fmt(headline);
   const headlineLabel = !moneyHidden
@@ -65,9 +70,19 @@ export function EarningsHero({
           <div className="text-xs font-semibold uppercase tracking-wider text-emerald-100">
             {headlineLabel}
           </div>
-          <div className="font-mono-num text-4xl sm:text-5xl font-extrabold leading-none mt-1.5">
+          <div
+            className={`font-mono-num font-extrabold leading-none mt-1.5 ${
+              range ? 'text-3xl sm:text-4xl' : 'text-4xl sm:text-5xl'
+            }`}
+          >
             {headlineText}
           </div>
+          {range && (
+            <p className="text-xs font-semibold text-emerald-100 mt-2">
+              Low end is settled and final. Top end is today's estimate from the
+              pool — it moves until the campaign ends.
+            </p>
+          )}
           <div className="text-sm font-semibold text-emerald-50 mt-2">
             {cases} test{cases === 1 ? '' : 's'} · {standing?.totalXp ?? 0} pts
             {standing && cases > 0 ? ` · #${standing.rank}` : ''}

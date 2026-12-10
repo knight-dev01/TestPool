@@ -45,6 +45,7 @@ import {
   calculateCampaignSummary,
   formatCurrency,
   formatCurrencyFinal,
+  payoutRangeFor,
   getInitials,
   dailyAllowanceText,
   isAwaitingStart,
@@ -677,8 +678,20 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                   ? moneyLocked
                     ? fmtReveal(myStanding?.roundedPayout ?? 0)
                     : fmtReveal(myStanding?.lockedParticipation ?? 0)
-                  : fmtMoney(myStanding?.roundedPayout ?? 0)}
+                  : (() => {
+                      const range = payoutRangeFor(myStanding, moneyLocked);
+                      return range
+                        ? `${fmtMoney(range.low)} – ${fmtMoney(range.high)}`
+                        : fmtMoney(myStanding?.roundedPayout ?? 0);
+                    })()}
               </div>
+              {!moneyHidden &&
+                !moneyLocked &&
+                payoutRangeFor(myStanding, moneyLocked) && (
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Settled – current estimate from the pool
+                  </div>
+                )}
               {moneyHidden && !moneyLocked && (
                 <div className="text-[11px] text-slate-500 mt-0.5">
                   Final payout revealed when the campaign ends

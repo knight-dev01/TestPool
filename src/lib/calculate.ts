@@ -698,6 +698,26 @@ export function formatCurrencyFinal(
   return formatCurrencyExact(amount, currency);
 }
 
+/**
+ * Display range for a tester's not-yet-final payout: the low end is money
+ * already settled from finished days (it cannot change), the high end is the
+ * current estimate against the inputted pool (today's share + bonus share if
+ * the campaign ended now). Null when a single figure is correct: campaign
+ * locked, manual payout, or nothing settled yet beyond the estimate.
+ */
+export function payoutRangeFor(
+  standing:
+    | {lockedParticipation: number; roundedPayout: number; isManualPayout?: boolean}
+    | undefined
+    | null,
+  locked: boolean,
+): {low: number; high: number} | null {
+  if (!standing || locked || standing.isManualPayout) return null;
+  const low = Math.max(0, Math.round(standing.lockedParticipation ?? 0));
+  const high = Math.max(low, Math.round(standing.roundedPayout ?? 0));
+  return high > low ? {low, high} : null;
+}
+
 export function usesSharedAllowance(c: {allowanceMode?: string; dailyPot?: number}): boolean {
   return c.allowanceMode === 'shared' && (c.dailyPot ?? 0) > 0;
 }

@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.16.1';
+export const PLATFORM_VERSION = 'v1.17.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.17.0',
+    title: 'Payout So Far Is Now A Range',
+    highlights: [
+      'For testers, Payout so far now shows a range from the inputted pool: the low end is money already settled from finished days (final), and the top end is the current estimate if the campaign ended today.',
+      'Manual payouts, locked campaigns and hidden-money mode keep showing a single figure.',
+    ],
+  },
   {
     version: 'v1.16.1',
     title: 'Hidden Money Now Reaches Every Tester',
