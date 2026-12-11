@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.18.1';
+export const PLATFORM_VERSION = 'v1.19.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.19.0',
+    title: 'Money Not Decided Yet',
+    highlights: [
+      'New admin provision in Settings → Prize pool & payouts: “Money not decided yet”. While it’s on (or the pool is ₦0), testers see points, rankings and targets only — payout cards, leaderboard amounts, charts and the log reward show “Not set yet” instead of misleading figures.',
+      'Turn it off once the pool and payouts are set, and amounts appear everywhere immediately. Finished campaigns always show their final payout.',
+    ],
+  },
   {
     version: 'v1.18.1',
     title: 'Hidden Money Leaks Closed',

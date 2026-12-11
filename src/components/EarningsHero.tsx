@@ -4,6 +4,7 @@ import {
   formatCurrency,
   formatCurrencyFinal,
   isAwaitingStart,
+  isMoneyUndecided,
   payoutRangeFor,
   usesSharedAllowance,
 } from '../lib/calculate.ts';
@@ -40,21 +41,27 @@ export function EarningsHero({
   // settled daily slice, so they stay hidden until the campaign ends.
   const revealSettled = moneyHidden && !locked && !manual;
   const headline = moneyHidden ? (locked || manual ? earned : settled) : earned;
+  // Money not decided yet: testers see points only, no amounts at all.
+  const undecided = isMoneyUndecided(campaign) && !locked;
   // While the campaign runs and money is visible, show a range: settled money
   // (final) up to the current estimate from the inputted pool.
-  const range = !moneyHidden ? payoutRangeFor(standing, locked) : null;
-  const headlineText = range
-    ? `${fmt(range.low)} – ${fmt(range.high)}`
-    : moneyHidden && (locked || revealSettled)
-      ? finalFmt(headline)
-      : fmt(headline);
-  const headlineLabel = !moneyHidden
-    ? 'Payout so far'
-    : locked
-      ? 'Final payout'
-      : revealSettled
-        ? 'Settled so far'
-        : 'Revealed at campaign end';
+  const range = !moneyHidden && !undecided ? payoutRangeFor(standing, locked) : null;
+  const headlineText = undecided
+    ? 'Not set yet'
+    : range
+      ? `${fmt(range.low)} – ${fmt(range.high)}`
+      : moneyHidden && (locked || revealSettled)
+        ? finalFmt(headline)
+        : fmt(headline);
+  const headlineLabel = undecided
+    ? 'Payout'
+    : !moneyHidden
+      ? 'Payout so far'
+      : locked
+        ? 'Final payout'
+        : revealSettled
+          ? 'Settled so far'
+          : 'Revealed at campaign end';
   const nextStep = waiting
     ? 'Waiting for the admin to start'
     : locked
@@ -83,6 +90,12 @@ export function EarningsHero({
               pool — it moves until the campaign ends.
             </p>
           )}
+          {undecided && (
+            <p className="text-xs font-semibold text-emerald-100 mt-2">
+              The admin hasn't decided the money yet. Keep earning points — they
+              decide your share when it's set.
+            </p>
+          )}
           <div className="text-sm font-semibold text-emerald-50 mt-2">
             {cases} test{cases === 1 ? '' : 's'} · {standing?.totalXp ?? 0} pts
             {standing && cases > 0 ? ` · #${standing.rank}` : ''}
@@ -99,7 +112,7 @@ export function EarningsHero({
               Campaign closed. This payout is final.
             </p>
           )}
-          {shared && (!moneyHidden || locked) && (settled > 0 || today > 0 || (standing?.performanceShare ?? 0) > 0) && (
+          {shared && !undecided && (!moneyHidden || locked) && (settled > 0 || today > 0 || (standing?.performanceShare ?? 0) > 0) && (
             <div className="flex flex-wrap gap-1.5 mt-2.5 text-[11px] sm:text-xs font-semibold">
               {settled > 0 && (
                 <span className="px-2.5 py-1 rounded-full bg-white/15" title="From days that are already over. These no longer change.">

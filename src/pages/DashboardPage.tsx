@@ -45,6 +45,7 @@ import {
   calculateCampaignSummary,
   formatCurrency,
   formatCurrencyFinal,
+  isMoneyUndecided,
   payoutRangeFor,
   getInitials,
   dailyAllowanceText,
@@ -118,6 +119,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
   );
   const moneyHidden = useMoneyHidden();
   const moneyLocked = summary?.effectiveLocked ?? false;
+  const moneyUndecided = Boolean(campaign && isMoneyUndecided(campaign)) && !moneyLocked;
   const fmtMoney = (n: number) =>
     formatCurrency(n, campaign?.currency ?? '₦');
   const fmtReveal = (n: number) =>
@@ -651,19 +653,26 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                 {moneyHidden && !moneyLocked ? 'Daily pot (settled)' : 'From the daily pot'}
               </div>
               <div className="font-mono-num text-xl sm:text-2xl font-bold text-slate-900">
-                {moneyHidden
-                  ? moneyLocked
-                    ? fmtReveal(myStanding?.participationMoney ?? 0)
-                    : fmtReveal(myStanding?.lockedParticipation ?? 0)
-                  : fmtMoney(myStanding?.participationMoney ?? 0)}
+                {moneyUndecided
+                  ? '—'
+                  : moneyHidden
+                    ? moneyLocked
+                      ? fmtReveal(myStanding?.participationMoney ?? 0)
+                      : fmtReveal(myStanding?.lockedParticipation ?? 0)
+                    : fmtMoney(myStanding?.participationMoney ?? 0)}
               </div>
-              {!moneyHidden && (myStanding?.todayParticipation ?? 0) > 0 && (
+              {moneyUndecided && (
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  Money not set yet — points decide it
+                </div>
+              )}
+              {!moneyHidden && !moneyUndecided && (myStanding?.todayParticipation ?? 0) > 0 && (
                 <div className="text-[11px] text-slate-500 mt-0.5">
                   {fmtMoney(myStanding?.lockedParticipation ?? 0)} settled ·{' '}
                   {fmtMoney(myStanding?.todayParticipation ?? 0)} today
                 </div>
               )}
-              {moneyHidden && !moneyLocked && (
+              {moneyHidden && !moneyLocked && !moneyUndecided && (
                 <div className="text-[11px] text-slate-500 mt-0.5">
                   Settled days only · today is revealed when it closes
                 </div>
@@ -679,25 +688,33 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                   : 'Payout so far'}
               </div>
               <div className="font-mono-num text-xl sm:text-2xl font-bold text-slate-900">
-                {moneyHidden
-                  ? moneyLocked
-                    ? fmtReveal(myStanding?.roundedPayout ?? 0)
-                    : fmtReveal(myStanding?.lockedParticipation ?? 0)
-                  : (() => {
-                      const range = payoutRangeFor(myStanding, moneyLocked);
-                      return range
-                        ? `${fmtMoney(range.low)} – ${fmtMoney(range.high)}`
-                        : fmtMoney(myStanding?.roundedPayout ?? 0);
-                    })()}
+                {moneyUndecided
+                  ? '—'
+                  : moneyHidden
+                    ? moneyLocked
+                      ? fmtReveal(myStanding?.roundedPayout ?? 0)
+                      : fmtReveal(myStanding?.lockedParticipation ?? 0)
+                    : (() => {
+                        const range = payoutRangeFor(myStanding, moneyLocked);
+                        return range
+                          ? `${fmtMoney(range.low)} – ${fmtMoney(range.high)}`
+                          : fmtMoney(myStanding?.roundedPayout ?? 0);
+                      })()}
               </div>
+              {moneyUndecided && (
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  Money not set yet — points decide it
+                </div>
+              )}
               {!moneyHidden &&
                 !moneyLocked &&
+                !moneyUndecided &&
                 payoutRangeFor(myStanding, moneyLocked) && (
                   <div className="text-[11px] text-slate-500 mt-0.5">
                     Settled – current estimate from the pool
                   </div>
                 )}
-              {moneyHidden && !moneyLocked && (
+              {moneyHidden && !moneyLocked && !moneyUndecided && (
                 <div className="text-[11px] text-slate-500 mt-0.5">
                   Final payout revealed when the campaign ends
                 </div>

@@ -246,6 +246,11 @@ export interface Campaign {
    */
   allowanceMode?: 'fixed' | 'shared';
   dailyPot?: number;
+  /**
+   * Admin hasn't decided the money yet: testers see points only, no amounts,
+   * until it's turned off. Also implied when no prize pool is set.
+   */
+  moneyUndecided?: boolean;
   /** Require full details on every log (default on). */
   strictLogs?: boolean;
   /** Keyed by tester id. Testers only receive their own. */

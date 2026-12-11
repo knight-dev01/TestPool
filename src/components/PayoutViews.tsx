@@ -1,6 +1,6 @@
 import {BarChart3, CalendarDays, List, PieChart} from 'lucide-react';
 import {useMemo, useState} from 'react';
-import {formatCurrency, formatCurrencyFinal, getCampaignTotalDays} from '../lib/calculate.ts';
+import {formatCurrency, formatCurrencyFinal, getCampaignTotalDays, isMoneyUndecided} from '../lib/calculate.ts';
 import {useMoneyHidden} from '../lib/money.ts';
 import type {Campaign, CampaignSummary, TesterStanding} from '../types/testpool.ts';
 import {Avatar} from './Avatar.tsx';
@@ -86,7 +86,8 @@ function Card({title, sub, children}: {title: string; sub: string; children: Rea
 
 export function PayoutPie({campaign, summary, myId}: {campaign: Campaign; summary: CampaignSummary; myId?: string}) {
   const moneyHidden = useMoneyHidden();
-  const reveal = !moneyHidden || summary.effectiveLocked;
+  const reveal =
+    (!moneyHidden && !isMoneyUndecided(campaign)) || summary.effectiveLocked;
   const fmt = (n: number) =>
     reveal ? formatCurrencyFinal(n, campaign.currency) : formatCurrency(n, campaign.currency);
   const [hover, setHover] = useState<string | null>(null);
@@ -141,7 +142,9 @@ export function PayoutPie({campaign, summary, myId}: {campaign: Campaign; summar
     return (
       <Card title="Share of the pool" sub="Hidden while money is hidden.">
         <p className="text-sm text-slate-500">
-          Payout charts are revealed when the campaign ends.
+          {isMoneyUndecided(campaign) && !summary.effectiveLocked
+            ? 'Money is not set yet — points decide it when the admin sets it.'
+            : 'Payout charts are revealed when the campaign ends.'}
         </p>
       </Card>
     );
@@ -208,7 +211,8 @@ export function PayoutPie({campaign, summary, myId}: {campaign: Campaign; summar
 
 export function PayoutBars({campaign, summary, myId}: {campaign: Campaign; summary: CampaignSummary; myId?: string}) {
   const moneyHidden = useMoneyHidden();
-  const reveal = !moneyHidden || summary.effectiveLocked;
+  const reveal =
+    (!moneyHidden && !isMoneyUndecided(campaign)) || summary.effectiveLocked;
   const fmt = (n: number) =>
     reveal ? formatCurrencyFinal(n, campaign.currency) : formatCurrency(n, campaign.currency);
   const rows = [...summary.standings].sort((a, b) => b.roundedPayout - a.roundedPayout);
@@ -217,7 +221,9 @@ export function PayoutBars({campaign, summary, myId}: {campaign: Campaign; summa
     return (
       <Card title="Payouts compared" sub="Hidden while money is hidden.">
         <p className="text-sm text-slate-500">
-          Payout charts are revealed when the campaign ends.
+          {isMoneyUndecided(campaign) && !summary.effectiveLocked
+            ? 'Money is not set yet — points decide it when the admin sets it.'
+            : 'Payout charts are revealed when the campaign ends.'}
         </p>
       </Card>
     );

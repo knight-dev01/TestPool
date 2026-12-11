@@ -41,6 +41,7 @@ import {
   formatCurrency,
   getLocalDateString,
   getLogFieldRules,
+  isMoneyUndecided,
   type LogFieldRule,
   isAwaitingStart,
   isCampaignExpiredByClock,
@@ -1485,7 +1486,8 @@ function RewardHero({
   } | null;
 }) {
   const added = reward ? Math.max(0, reward.after - reward.before) : 0;
-  const showMoney = added > 0;
+  const undecided = isMoneyUndecided(campaign) && !campaign.isLocked;
+  const showMoney = added > 0 && !undecided;
   const shown = useCountUp(showMoney ? added : log.xp);
   const resultLabel =
     log.testResult === 'Pass'
@@ -1510,10 +1512,14 @@ function RewardHero({
       </div>
       {reward && (
         <div className="mt-5 pt-4 border-t border-white/25 text-sm">
-          <div className="text-emerald-100 text-xs">Your share so far</div>
-          <div className="font-mono-num text-2xl font-bold">
-            {formatCurrency(reward.after, campaign.currency)}
+          <div className="text-emerald-100 text-xs">
+            {undecided ? 'Money not set yet — points so far' : 'Your share so far'}
           </div>
+          {!undecided && (
+            <div className="font-mono-num text-2xl font-bold">
+              {formatCurrency(reward.after, campaign.currency)}
+            </div>
+          )}
           {reward.standing && <RuleChecklist standing={reward.standing} />}
           <div className="text-[11px] text-emerald-100 mt-1">
             {reward.points} pts · {reward.logsCount} test{reward.logsCount === 1 ? '' : 's'} ·{' '}

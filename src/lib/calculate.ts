@@ -699,6 +699,14 @@ export function formatCurrencyFinal(
 }
 
 /**
+ * True while the admin has not decided the money yet: either flagged in
+ * settings, or no prize pool is set at all. Testers then see points only.
+ */
+export function isMoneyUndecided(c: {moneyUndecided?: boolean; totalPool?: number}): boolean {
+  return c.moneyUndecided === true || !(c.totalPool ?? 0 > 0);
+}
+
+/**
  * Display range for a tester's not-yet-final payout: the low end is money
  * already settled from finished days (it cannot change), the high end is the
  * current estimate against the inputted pool (today's share + bonus share if

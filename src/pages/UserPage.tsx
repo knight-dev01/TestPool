@@ -31,6 +31,7 @@ import {
   calculateCampaignSummary,
   formatCurrency,
   getInitials,
+  isMoneyUndecided,
 } from '../lib/calculate.ts';
 import {getQuickLinkPath, parseJoinInput} from '../lib/quickLink.ts';
 import {getCachedCampaigns} from '../lib/storage.ts';
@@ -198,10 +199,15 @@ export function UserPage({onNavigate}: UserPageProps) {
     let xp = 0;
     let cases = 0;
     const payoutByCurrency = new Map<string, number>();
+    let anyUndecided = false;
     for (const entry of enrichedEntries) {
       if (entry.standing) {
         xp += entry.standing.totalXp;
         cases += entry.standing.casesCount;
+        if (isMoneyUndecided(entry.campaign) && !entry.campaign.isLocked) {
+          anyUndecided = true;
+          continue;
+        }
         const curr = entry.campaign.currency;
         payoutByCurrency.set(
           curr,
@@ -211,7 +217,9 @@ export function UserPage({onNavigate}: UserPageProps) {
     }
     const payoutSummary =
       payoutByCurrency.size === 0
-        ? '0'
+        ? anyUndecided
+          ? 'Not set yet'
+          : '0'
         : Array.from(payoutByCurrency.entries())
             .map(([curr, amt]) => formatCurrency(amt, curr as CurrencySymbol))
             .join(' + ');

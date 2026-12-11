@@ -2778,6 +2778,10 @@ export function createApiApp(): Express {
                 ? body.endDate
                 : existing.endDate,
             totalPool: sanitizeNumber(body.totalPool, existing.totalPool, 0),
+            moneyUndecided:
+              typeof body.moneyUndecided === 'boolean'
+                ? body.moneyUndecided
+                : existing.moneyUndecided,
             currency: body.currency
               ? sanitizeCurrency(body.currency)
               : existing.currency,
@@ -2958,6 +2962,7 @@ export function createApiApp(): Express {
           startDate,
           endDate,
           totalPool: sanitizeNumber(body.totalPool, 50000, 0),
+          moneyUndecided: typeof body.moneyUndecided === 'boolean' ? body.moneyUndecided : undefined,
           currency: sanitizeCurrency(body.currency),
           dailyRate: sanitizeNumber(body.dailyRate, 350, 0),
           maxParticipation: sanitizeNumber(body.maxParticipation, 2500, 0),

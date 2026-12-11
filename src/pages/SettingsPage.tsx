@@ -71,6 +71,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
   const [currency, setCurrency] = useState<CurrencySymbol>('₦');
   const [pay, setPay] = useState<PayoutSettings | null>(null);
   const [allowEarlyTesting, setAllowEarlyTesting] = useState(false);
+  const [moneyUndecided, setMoneyUndecided] = useState(false);
   const [manualStart, setManualStart] = useState(false);
   const [strictLogs, setStrictLogs] = useState(true);
   const [testerInfo, setTesterInfo] = useState<TesterInfo>({notes: '', links: []});
@@ -97,6 +98,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
     setCurrency(c.currency);
     setPay(payoutFromCampaign(c));
     setAllowEarlyTesting(Boolean(c.allowEarlyTesting));
+    setMoneyUndecided(Boolean(c.moneyUndecided));
     setManualStart(Boolean(c.manualStart));
     setStrictLogs(c.strictLogs !== false);
     setTesterInfo(c.testerInfo ?? {notes: '', links: []});
@@ -169,6 +171,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
         maxUsers,
         currency,
         ...pay,
+        moneyUndecided,
         soundEnabled: false,
         allowEarlyTesting,
         ...(campaign.startedAt ? {} : {manualStart}),
@@ -464,6 +467,24 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
                 startRecommended={false}
                 inputClass={inputClass}
               />
+              <label className="mt-4 flex items-start gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={moneyUndecided}
+                  onChange={(e) => setMoneyUndecided(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded border-slate-300 text-slate-900 focus:ring-slate-400"
+                />
+                <span>
+                  <span className="block text-sm font-semibold text-slate-900">
+                    Money not decided yet
+                  </span>
+                  <span className="block text-xs text-slate-500 mt-0.5">
+                    Testers see points and rankings only — no money amounts, estimates,
+                    or charts — until you turn this off. A prize pool of ₦0 counts as
+                    not decided too.
+                  </span>
+                </span>
+              </label>
             </div>
 
             <div className="pt-5 border-t border-slate-200">

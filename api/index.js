@@ -3589,6 +3589,7 @@ function createApiApp() {
             startDate: typeof body.startDate === "string" && body.startDate ? body.startDate : existing.startDate,
             endDate: typeof body.endDate === "string" && body.endDate ? body.endDate : existing.endDate,
             totalPool: sanitizeNumber(body.totalPool, existing.totalPool, 0),
+            moneyUndecided: typeof body.moneyUndecided === "boolean" ? body.moneyUndecided : existing.moneyUndecided,
             currency: body.currency ? sanitizeCurrency(body.currency) : existing.currency,
             dailyRate: sanitizeNumber(body.dailyRate, existing.dailyRate, 0),
             maxParticipation: sanitizeNumber(
@@ -3691,6 +3692,7 @@ function createApiApp() {
           startDate,
           endDate,
           totalPool: sanitizeNumber(body.totalPool, 5e4, 0),
+          moneyUndecided: typeof body.moneyUndecided === "boolean" ? body.moneyUndecided : void 0,
           currency: sanitizeCurrency(body.currency),
           dailyRate: sanitizeNumber(body.dailyRate, 350, 0),
           maxParticipation: sanitizeNumber(body.maxParticipation, 2500, 0),

@@ -17,6 +17,7 @@ import {
   formatCurrency,
   formatCurrencyFinal,
   getInitials,
+  isMoneyUndecided,
 } from '../lib/calculate.ts';
 import {useMoneyHidden} from '../lib/money.ts';
 import {getCachedCampaign} from '../lib/storage.ts';
@@ -83,6 +84,7 @@ export function LeaderboardPage({
   const isAdmin = Boolean(campaign && user && (campaign.canManage ?? campaign.ownerId === user.uid));
   const moneyHidden = useMoneyHidden();
   const moneyLocked = summary?.effectiveLocked ?? false;
+  const moneyUndecided = Boolean(campaign && isMoneyUndecided(campaign)) && !moneyLocked;
   const fmtMoney = (n: number) => formatCurrency(n, campaign?.currency ?? '₦');
   const fmtReveal = (n: number) => formatCurrencyFinal(n, campaign?.currency ?? '₦');
 
@@ -147,7 +149,7 @@ export function LeaderboardPage({
             <p className="text-xs sm:text-sm text-slate-600 mt-1">
               Prize pool{' '}
               <span className="font-mono-num font-bold text-slate-900">
-                {formatCurrency(campaign.totalPool, campaign.currency)}
+                {moneyUndecided ? 'Not set yet' : formatCurrency(campaign.totalPool, campaign.currency)}
               </span>{' '}
               · {campaign.startDate} – {campaign.endDate} · Updated{' '}
               <span className="font-mono-num">
@@ -179,17 +181,21 @@ export function LeaderboardPage({
           <div>
             <div className="text-slate-500">Paid from daily pot</div>
             <div className="font-mono-num font-bold text-slate-900 text-base sm:text-lg">
-              {moneyLocked
-                ? fmtReveal(summary.totalParticipation)
-                : fmtMoney(summary.totalParticipation)}
+              {moneyUndecided
+                ? '—'
+                : moneyLocked
+                  ? fmtReveal(summary.totalParticipation)
+                  : fmtMoney(summary.totalParticipation)}
             </div>
           </div>
           <div>
             <div className="text-slate-500">Bonus pot</div>
             <div className="font-mono-num font-bold text-slate-900 text-base sm:text-lg">
-              {moneyLocked
-                ? fmtReveal(summary.performancePot)
-                : fmtMoney(summary.performancePot)}
+              {moneyUndecided
+                ? '—'
+                : moneyLocked
+                  ? fmtReveal(summary.performancePot)
+                  : fmtMoney(summary.performancePot)}
             </div>
           </div>
           <div>
@@ -257,11 +263,13 @@ export function LeaderboardPage({
             </span>
           </p>
           <span className="font-mono-num text-sm font-bold text-white shrink-0">
-            {moneyHidden
-              ? moneyLocked
-                ? `Final ${fmtReveal(myStanding.roundedPayout)}`
-                : `Settled ${fmtReveal(myStanding.lockedParticipation)}`
-              : `Est. ${fmtMoney(myStanding.roundedPayout)}`}
+            {moneyUndecided
+              ? 'Payout not set yet'
+              : moneyHidden
+                ? moneyLocked
+                  ? `Final ${fmtReveal(myStanding.roundedPayout)}`
+                  : `Settled ${fmtReveal(myStanding.lockedParticipation)}`
+                : `Est. ${fmtMoney(myStanding.roundedPayout)}`}
           </span>
         </div>
       )}
@@ -369,13 +377,15 @@ export function LeaderboardPage({
                         Daily
                       </div>
                       <div className="font-mono-num text-sm font-bold text-slate-900">
-                        {moneyHidden
-                          ? moneyLocked
-                            ? fmtReveal(entry.participationMoney)
-                            : fmtReveal(entry.lockedParticipation)
-                          : fmtMoney(entry.participationMoney)}
+                        {moneyUndecided
+                          ? '—'
+                          : moneyHidden
+                            ? moneyLocked
+                              ? fmtReveal(entry.participationMoney)
+                              : fmtReveal(entry.lockedParticipation)
+                            : fmtMoney(entry.participationMoney)}
                       </div>
-                      {!moneyHidden && entry.todayParticipation > 0 && (
+                      {!moneyHidden && !moneyUndecided && entry.todayParticipation > 0 && (
                         <div className="font-mono-num text-[10px] text-amber-700">
                           {fmtMoney(entry.todayParticipation)} today
                         </div>
@@ -387,11 +397,13 @@ export function LeaderboardPage({
                         Perf
                       </div>
                       <div className="font-mono-num text-sm font-bold text-slate-900">
-                        {moneyHidden && !moneyLocked
-                          ? fmtMoney(entry.performanceShare)
-                          : moneyHidden
-                            ? fmtReveal(entry.performanceShare)
-                            : fmtMoney(entry.performanceShare)}
+                        {moneyUndecided
+                          ? '—'
+                          : moneyHidden && !moneyLocked
+                            ? fmtMoney(entry.performanceShare)
+                            : moneyHidden
+                              ? fmtReveal(entry.performanceShare)
+                              : fmtMoney(entry.performanceShare)}
                       </div>
                     </div>
 
@@ -400,16 +412,20 @@ export function LeaderboardPage({
                         Payout
                       </div>
                       <div className="font-mono-num text-base sm:text-lg font-extrabold text-slate-900">
-                        {moneyHidden
-                          ? moneyLocked
-                            ? fmtReveal(entry.roundedPayout)
-                            : fmtReveal(entry.lockedParticipation)
-                          : fmtMoney(entry.roundedPayout)}
+                        {moneyUndecided
+                          ? '—'
+                          : moneyHidden
+                            ? moneyLocked
+                              ? fmtReveal(entry.roundedPayout)
+                              : fmtReveal(entry.lockedParticipation)
+                            : fmtMoney(entry.roundedPayout)}
                       </div>
                       <div className="font-mono-num text-[10px] text-slate-500">
-                        {moneyHidden && !moneyLocked
-                          ? 'Final at campaign end'
-                          : `Exact ${moneyHidden ? fmtReveal(entry.totalEarnings) : fmtMoney(entry.totalEarnings)}`}
+                        {moneyUndecided
+                          ? 'Money not set yet'
+                          : moneyHidden && !moneyLocked
+                            ? 'Final at campaign end'
+                            : `Exact ${moneyHidden ? fmtReveal(entry.totalEarnings) : fmtMoney(entry.totalEarnings)}`}
                       </div>
                     </div>
                   </div>
