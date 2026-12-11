@@ -11,6 +11,7 @@ import {
   LEVELS,
   formatCurrency,
   getCampaignTotalDays,
+  isMoneyUndecided,
 } from '../lib/calculate.ts';
 import {getCachedCampaign} from '../lib/storage.ts';
 import {
@@ -87,6 +88,7 @@ export function RulesPage({campaignId, onNavigate}: RulesPageProps) {
   }
 
   const totalDays = getCampaignTotalDays(campaign.startDate, campaign.endDate);
+  const undecided = isMoneyUndecided(campaign) && !campaign.isLocked;
   const p = campaign.pointsConfig;
   const minUsers = campaign.minUsers ?? MIN_CAMPAIGN_USERS;
   const maxUsers = campaign.maxUsers ?? MAX_CAMPAIGN_USERS;
@@ -111,7 +113,7 @@ export function RulesPage({campaignId, onNavigate}: RulesPageProps) {
         <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 spring-enter spring-card">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-1">
             <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
-              Campaign Rules &amp; Split Math
+              {undecided ? 'Campaign Rules — Earn Points' : 'Campaign Rules & Split Math'}
             </h1>
             <span className="font-mono-num text-xs font-bold text-slate-700 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-lg">
               Rules v{campaign.version ?? 1}
@@ -122,6 +124,14 @@ export function RulesPage({campaignId, onNavigate}: RulesPageProps) {
             {campaign.startDate} to {campaign.endDate} ({totalDays} days) ·{' '}
             {minUsers}–{maxUsers} users
           </p>
+          {undecided && (
+            <p className="text-sm font-semibold text-slate-800 bg-violet-50 border border-violet-200 rounded-xl px-4 py-3 mb-5">
+              The money isn&apos;t decided yet, so the objective is simple:{' '}
+              <strong>earn as many points as you can.</strong> Log tests every day,
+              hit the targets below, and climb tiers — when your admin sets the
+              money, your points decide your share.
+            </p>
+          )}
 
           <div className="mb-6">
             <RulesCarousel campaign={campaign} />

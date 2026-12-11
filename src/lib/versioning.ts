@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.19.2';
+export const PLATFORM_VERSION = 'v1.19.3';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.19.3',
+    title: 'Earn Points Is The Rules Objective',
+    highlights: [
+      'While money is not decided yet, the rules automatically lead with points: the carousel opens on “Earn points. That’s the game.”, slides are reordered points-first, and the Rules page is titled “Campaign Rules — Earn Points” with the objective up front.',
+      'Once money is set, the rules switch back to the pool-first order automatically.',
+    ],
+  },
   {
     version: 'v1.19.2',
     title: 'Points Lead While Money Is Undecided',

@@ -168,17 +168,26 @@ export function RulesCarousel({
       key: 'points',
       art: (cls) => <BugHuntArt className={cls} />,
       tint: 'from-violet-50 to-fuchsia-50 border-violet-200',
-      kicker: 'Points',
-      title: 'Bigger finds, bigger share',
+      kicker: undecided ? 'The objective' : 'Points',
+      title: undecided ? "Earn points. That's the game." : 'Bigger finds, bigger share',
       body: (
-        <div className="grid grid-cols-2 gap-2">
+        <>
+          {undecided && (
+            <p className="mb-3">
+              Money isn&apos;t set yet, so <strong>points are the objective</strong>.
+              Every test you log earns points like these — stack them up, climb tiers,
+              and when the admin sets the money, your points decide your share.
+            </p>
+          )}
+          <div className="grid grid-cols-2 gap-2">
           <Pts label="Critical bug" full={p.criticalFull} dup={p.criticalDup} tone="text-rose-700" />
           <Pts label="Major bug" full={p.majorFull} dup={p.majorDup} tone="text-amber-700" />
           <Pts label="Minor bug" full={p.minorFull} dup={p.minorDup} tone="text-slate-800" />
           <Pts label="Improvement" full={p.improvementFull} dup={p.improvementDup} tone="text-sky-700" />
           <Pts label="Pass" full={p.pass} tone="text-emerald-700" />
           <div className="text-[11px] text-slate-500 self-center px-1">Duplicates get half points.</div>
-        </div>
+          </div>
+        </>
       ),
     },
     {
@@ -200,6 +209,13 @@ export function RulesCarousel({
     },
   ];
 
+  // While money is undecided, points lead: objective first, pool last.
+  const orderedSlides = undecided
+    ? ['points', 'daily', 'bonus', 'pool', 'fair']
+        .map((k) => slides.find((s) => s.key === k))
+        .filter((s): s is Slide => Boolean(s))
+    : slides;
+
   useEffect(() => {
     const el = track.current;
     if (!el) return;
@@ -211,11 +227,11 @@ export function RulesCarousel({
   const go = (i: number) => {
     const el = track.current;
     if (!el) return;
-    const next = Math.max(0, Math.min(slides.length - 1, i));
+    const next = Math.max(0, Math.min(orderedSlides.length - 1, i));
     el.scrollTo({left: next * el.clientWidth, behavior: 'smooth'});
     setIndex(next);
   };
-  const last = index >= slides.length - 1;
+  const last = index >= orderedSlides.length - 1;
 
   return (
     <div
@@ -229,11 +245,11 @@ export function RulesCarousel({
       }}
     >
       <div ref={track} className="tp-snap flex overflow-x-auto snap-x snap-mandatory">
-        {slides.map((s, i) => (
+        {orderedSlides.map((s, i) => (
           <section
             key={s.key}
             aria-roledescription="slide"
-            aria-label={`${i + 1} of ${slides.length}: ${s.kicker}`}
+            aria-label={`${i + 1} of ${orderedSlides.length}: ${s.kicker}`}
             className="snap-center shrink-0 w-full px-0.5"
           >
             <div className={`h-full rounded-2xl border bg-gradient-to-br ${s.tint} p-5 sm:p-6`}>
@@ -241,7 +257,7 @@ export function RulesCarousel({
               <div className="mb-3">
                 <div>
                   <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                    {i + 1}/{slides.length} · {s.kicker}
+                    {i + 1}/{orderedSlides.length} · {s.kicker}
                   </div>
                   <h3 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight mt-1">
                     {s.title}
@@ -265,7 +281,7 @@ export function RulesCarousel({
           <ArrowLeft className="w-4 h-4" />
         </button>
         <div className="flex items-center gap-1.5" role="tablist">
-          {slides.map((s, i) => (
+          {orderedSlides.map((s, i) => (
             <button
               key={s.key}
               type="button"
