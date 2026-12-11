@@ -648,7 +648,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
 
             <div className="bg-white border border-slate-200 rounded-2xl p-4 spring-card">
               <div className="text-xs font-medium text-slate-500 mb-1">
-                From the daily pot
+                {moneyHidden && !moneyLocked ? 'Daily pot (settled)' : 'From the daily pot'}
               </div>
               <div className="font-mono-num text-xl sm:text-2xl font-bold text-slate-900">
                 {moneyHidden
@@ -672,7 +672,11 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
 
             <div className="bg-white border border-slate-200 rounded-2xl p-4 spring-card">
               <div className="text-xs font-medium text-slate-700 mb-1">
-                {moneyHidden && moneyLocked ? 'Final payout' : 'Payout so far'}
+                {moneyHidden
+                  ? moneyLocked
+                    ? 'Final payout'
+                    : 'Settled so far'
+                  : 'Payout so far'}
               </div>
               <div className="font-mono-num text-xl sm:text-2xl font-bold text-slate-900">
                 {moneyHidden

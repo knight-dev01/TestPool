@@ -39,8 +39,10 @@ import {
   MIN_CAMPAIGN_USERS,
   type AuthUser,
   type Campaign,
+  type CurrencySymbol,
   type TestLog,
 } from '../types/testpool.ts';
+import {useMoneyHidden} from '../lib/money.ts';
 
 interface UserPageProps {
   onNavigate: (path: string) => void;
@@ -48,6 +50,7 @@ interface UserPageProps {
 
 export function UserPage({onNavigate}: UserPageProps) {
   const {user} = useAuth();
+  const moneyHidden = useMoneyHidden();
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(true);
   const [joinCode, setJoinCode] = useState('');
@@ -210,10 +213,10 @@ export function UserPage({onNavigate}: UserPageProps) {
       payoutByCurrency.size === 0
         ? '0'
         : Array.from(payoutByCurrency.entries())
-            .map(([curr, amt]) => `${curr}${Math.round(amt).toLocaleString()}`)
+            .map(([curr, amt]) => formatCurrency(amt, curr as CurrencySymbol))
             .join(' + ');
     return {xp, cases, payoutSummary};
-  }, [enrichedEntries]);
+  }, [enrichedEntries, moneyHidden]);
 
   function handleJoinSubmit(e: React.FormEvent) {
     e.preventDefault();

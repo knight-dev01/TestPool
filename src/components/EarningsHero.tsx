@@ -54,7 +54,7 @@ export function EarningsHero({
       ? 'Final payout'
       : revealSettled
         ? 'Settled so far'
-        : 'Payout so far';
+        : 'Revealed at campaign end';
   const nextStep = waiting
     ? 'Waiting for the admin to start'
     : locked

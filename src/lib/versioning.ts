@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.18.0';
+export const PLATFORM_VERSION = 'v1.18.1';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.18.1',
+    title: 'Hidden Money Leaks Closed',
+    highlights: [
+      'Fixed the My-page earnings total building amounts as raw text while money was hidden — it now goes through the same mask as everything else.',
+      'While money is hidden, cards are labelled for what they show: “Settled so far” / “Daily pot (settled)” during a campaign and “Final payout” at the end, so testers only ever see revealed, final amounts.',
+    ],
+  },
   {
     version: 'v1.18.0',
     title: 'One Sheet For The Whole Company',
