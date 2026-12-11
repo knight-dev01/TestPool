@@ -510,10 +510,16 @@ export function UserPage({onNavigate}: UserPageProps) {
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono-num font-bold text-slate-900">
-                        Est.{' '}
-                        {formatCurrency(
-                          standing?.roundedPayout ?? 0,
-                          camp.currency,
+                        {isMoneyUndecided(camp) && !camp.isLocked ? (
+                          'Money not set yet'
+                        ) : (
+                          <>
+                            Est.{' '}
+                            {formatCurrency(
+                              standing?.roundedPayout ?? 0,
+                              camp.currency,
+                            )}
+                          </>
                         )}
                       </span>
                     </div>

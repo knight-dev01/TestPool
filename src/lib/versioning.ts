@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.19.1';
+export const PLATFORM_VERSION = 'v1.19.2';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.19.2',
+    title: 'Points Lead While Money Is Undecided',
+    highlights: [
+      'While money is not decided, the tester hero and payout card now headline points (“Your points so far”) with a push to keep accumulating — when the admin sets the money, those surfaces switch straight back to money.',
+      'Closed the last leaks (“share the ₦… bonus pot”, daily-target text, My-page estimates) and removed the hardcoded ₦50,000 pool from Quick Sprint — it now starts undecided. All tester amounts come from the admin’s settings.',
+    ],
+  },
   {
     version: 'v1.19.1',
     title: 'Not-Decided Money Covers Everything',

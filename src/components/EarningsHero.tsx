@@ -47,14 +47,14 @@ export function EarningsHero({
   // (final) up to the current estimate from the inputted pool.
   const range = !moneyHidden && !undecided ? payoutRangeFor(standing, locked) : null;
   const headlineText = undecided
-    ? 'Not set yet'
+    ? `${standing?.totalXp ?? 0} pts`
     : range
       ? `${fmt(range.low)} – ${fmt(range.high)}`
       : moneyHidden && (locked || revealSettled)
         ? finalFmt(headline)
         : fmt(headline);
   const headlineLabel = undecided
-    ? 'Payout'
+    ? 'Your points so far'
     : !moneyHidden
       ? 'Payout so far'
       : locked
@@ -92,8 +92,8 @@ export function EarningsHero({
           )}
           {undecided && (
             <p className="text-xs font-semibold text-emerald-100 mt-2">
-              The admin hasn't decided the money yet. Keep earning points — they
-              decide your share when it's set.
+              Every test you log earns points. Stack them up and fight for the top —
+              when the admin sets the money, your points decide your share.
             </p>
           )}
           <div className="text-sm font-semibold text-emerald-50 mt-2">

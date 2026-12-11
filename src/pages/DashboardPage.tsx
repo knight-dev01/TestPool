@@ -684,15 +684,17 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
 
             <div className="bg-white border border-slate-200 rounded-2xl p-4 spring-card">
               <div className="text-xs font-medium text-slate-700 mb-1">
-                {moneyHidden
-                  ? moneyLocked
-                    ? 'Final payout'
-                    : 'Settled so far'
-                  : 'Payout so far'}
+                {moneyUndecided
+                  ? 'Points so far'
+                  : moneyHidden
+                    ? moneyLocked
+                      ? 'Final payout'
+                      : 'Settled so far'
+                    : 'Payout so far'}
               </div>
               <div className="font-mono-num text-xl sm:text-2xl font-bold text-slate-900">
                 {moneyUndecided
-                  ? '—'
+                  ? `${myStanding?.totalXp ?? 0} pts`
                   : moneyHidden
                     ? moneyLocked
                       ? fmtReveal(myStanding?.roundedPayout ?? 0)
@@ -855,9 +857,13 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                   max={1}
                   label="Daily Target"
                   sublabel={
-                    myStanding?.loggedToday
-                      ? `Today logged: you get ${dailyAllowanceText(campaign)}.`
-                      : `Log 1 test today for ${dailyAllowanceText(campaign)}.`
+                    moneyUndecided
+                      ? myStanding?.loggedToday
+                        ? 'Today logged: points earned. Keep the streak going.'
+                        : 'Log 1 test today to earn points and protect your streak.'
+                      : myStanding?.loggedToday
+                        ? `Today logged: you get ${dailyAllowanceText(campaign)}.`
+                        : `Log 1 test today for ${dailyAllowanceText(campaign)}.`
                   }
                   color={myStanding?.loggedToday ? '#0F172A' : '#D97706'}
                 />
@@ -871,7 +877,11 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                   sublabel={
                     (myStanding?.daysLogged ?? 0) >= summary.totalDays
                       ? `Every day logged: +${campaign.streakBonus} bonus points.`
-                      : `Log ${campaign.minDaysToQualify} days and reach the other bonus targets to share the ${formatCurrency(summary.performancePot, campaign.currency)} bonus pot.`
+                      : moneyUndecided
+                        ? `Log ${campaign.minDaysToQualify} days and reach the other bonus targets — your points decide your share when the money is set.`
+                        : moneyHidden
+                          ? `Log ${campaign.minDaysToQualify} days and reach the other bonus targets to share the bonus pot.`
+                          : `Log ${campaign.minDaysToQualify} days and reach the other bonus targets to share the ${formatCurrency(summary.performancePot, campaign.currency)} bonus pot.`
                   }
                   color="#334155"
                 />
