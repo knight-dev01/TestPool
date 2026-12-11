@@ -140,7 +140,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
       Math.max(1, getCampaignTotalDays(startDate, endDate)),
       (n) => `${currency}${n}`,
     );
-    if (payCheck.problems.length > 0) {
+    if (!moneyUndecided && payCheck.problems.length > 0) {
       setError(payCheck.problems[0]);
       return;
     }
@@ -465,6 +465,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
                 maxTesters={maxUsers}
                 days={Math.max(1, getCampaignTotalDays(startDate, endDate))}
                 startRecommended={false}
+                suppressChecks={moneyUndecided}
                 inputClass={inputClass}
               />
               <label className="mt-4 flex items-start gap-2.5 cursor-pointer select-none">
@@ -481,7 +482,9 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
                   <span className="block text-xs text-slate-500 mt-0.5">
                     Testers see points and rankings only — no money amounts, estimates,
                     or charts — until you turn this off. A prize pool of ₦0 counts as
-                    not decided too.
+                    not decided too, and every payout check (pool, bugs vs logs per day,
+                    rounding, points rules) is paused while this is ticked, so you can
+                    save unfinished money settings.
                   </span>
                 </span>
               </label>

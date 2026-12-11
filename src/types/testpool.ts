@@ -332,6 +332,7 @@ export interface CampaignJoinPreview {
   startDate: string;
   endDate: string;
   totalPool: number;
+  moneyUndecided?: boolean;
   currency: CurrencySymbol;
   dailyRate: number;
   maxParticipation: number;

@@ -261,7 +261,10 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
           </div>
           <p className="text-xs sm:text-sm text-slate-500">
             {campaign.companyName || `${campaign.ownerName}'s Team`} · Prize pool{' '}
-            {formatCurrency(campaign.totalPool, campaign.currency)} · {campaign.startDate} to {campaign.endDate} ·{' '}
+            {moneyUndecided && !campaign.canManage
+              ? 'Not set yet'
+              : formatCurrency(campaign.totalPool, campaign.currency)}{' '}
+            · {campaign.startDate} to {campaign.endDate} ·{' '}
             {isAwaitingStart(campaign)
               ? 'Not started'
               : summary.effectiveLocked
@@ -781,7 +784,9 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                 {myStanding && (
                   <div className="mt-4 pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
                     <span>
-                      {myStanding.isManualPayout ? (
+                      {moneyUndecided ? (
+                        <>Money not decided yet — your points decide it</>
+                      ) : myStanding.isManualPayout ? (
                         <>
                           Manual payout ({sharingModeLabel})
                           {typeof myStanding.manualSharePercent === 'number'

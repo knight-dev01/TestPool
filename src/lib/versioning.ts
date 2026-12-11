@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.19.0';
+export const PLATFORM_VERSION = 'v1.19.1';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.19.1',
+    title: 'Not-Decided Money Covers Everything',
+    highlights: [
+      'While “Money not decided yet” is ticked, every payout check is paused — pool above zero, daily pot vs pool, bugs vs logs-per-day, rounding, and points/minimum-days rules — so unfinished settings save freely, with no warnings shown.',
+      'Closed the remaining prize-pool leaks for testers: campaign headers, join preview, My-page and landing campaign cards, the daily-pot/bonus breakdown, and the rules slides now say “Not set yet” instead of amounts.',
+    ],
+  },
   {
     version: 'v1.19.0',
     title: 'Money Not Decided Yet',

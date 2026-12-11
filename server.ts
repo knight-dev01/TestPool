@@ -1124,6 +1124,7 @@ function buildJoinPreview(
     startDate: record.startDate,
     endDate: record.endDate,
     totalPool: record.totalPool,
+    moneyUndecided: record.moneyUndecided,
     currency: record.currency,
     dailyRate: record.dailyRate,
     maxParticipation: record.maxParticipation,

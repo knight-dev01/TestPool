@@ -489,7 +489,9 @@ export function UserPage({onNavigate}: UserPageProps) {
                         </div>
                       </div>
                       <span className="font-mono-num text-base font-bold text-slate-900 shrink-0">
-                        {formatCurrency(camp.totalPool, camp.currency)}
+                        {isMoneyUndecided(camp) && !camp.isLocked
+                          ? 'Not set yet'
+                          : formatCurrency(camp.totalPool, camp.currency)}
                       </span>
                     </div>
 
@@ -713,7 +715,10 @@ export function UserPage({onNavigate}: UserPageProps) {
                         </div>
                         <div className="text-slate-500">
                           {c.companyName || c.ownerName} · Pool:{' '}
-                          {formatCurrency(c.totalPool, c.currency)} · /{c.inviteCode}
+                          {isMoneyUndecided(c) && !c.isLocked
+                            ? 'Pool: Not set yet'
+                            : `Pool: ${formatCurrency(c.totalPool, c.currency)}`}{' '}
+                          · /{c.inviteCode}
                         </div>
                       </div>
                       <button

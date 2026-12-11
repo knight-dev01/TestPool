@@ -732,6 +732,7 @@ export function usesSharedAllowance(c: {allowanceMode?: string; dailyPot?: numbe
 
 /** "a share of the ₦3,420 daily pot" or "₦310", for short UI copy. */
 export function dailyAllowanceText(c: Campaign): string {
+  if (isMoneyUndecided(c) && !c.isLocked) return 'Not set yet';
   return usesSharedAllowance(c)
     ? `a share of the ${formatCurrency(c.dailyPot ?? 0, c.currency)} daily pot`
     : formatCurrency(c.dailyRate, c.currency);

@@ -38,6 +38,7 @@ import {
   formatCurrency,
   getCampaignTotalDays,
   getLocalDateString,
+  isMoneyUndecided,
 } from '../lib/calculate.ts';
 import {
   type DriveFileItem,
@@ -569,7 +570,9 @@ export function LandingPage({onNavigate}: LandingPageProps) {
                         </div>
                       </div>
                       <span className="font-mono-num text-base font-bold text-slate-900 shrink-0">
-                        {formatCurrency(camp.totalPool, camp.currency)}
+                        {isMoneyUndecided(camp) && !camp.isLocked
+                          ? 'Not set yet'
+                          : formatCurrency(camp.totalPool, camp.currency)}
                       </span>
                     </div>
 

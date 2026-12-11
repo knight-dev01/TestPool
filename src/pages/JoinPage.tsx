@@ -16,7 +16,7 @@ import {AppShell} from '../components/AppShell.tsx';
 import {RulesOverlayModal} from '../components/RulesOverlayModal.tsx';
 import {joinCampaignApi, lookupInvitePreview} from '../lib/api.ts';
 import {useAuth} from '../lib/auth.ts';
-import {formatCurrency, getCampaignTotalDays} from '../lib/calculate.ts';
+import {formatCurrency, getCampaignTotalDays, isMoneyUndecided} from '../lib/calculate.ts';
 import {getQuickLinkUrl} from '../lib/quickLink.ts';
 import type {CampaignJoinPreview} from '../types/testpool.ts';
 
@@ -162,7 +162,9 @@ export function JoinPage({code, onNavigate}: JoinPageProps) {
                   </h1>
                   <p className="text-sm text-slate-600">
                     Admin: {preview.ownerName} ·{' '}
-                    {formatCurrency(preview.totalPool, preview.currency)} Pool ·{' '}
+                    {isMoneyUndecided(preview) && !preview.isLocked
+                      ? 'Pool not set yet'
+                      : `${formatCurrency(preview.totalPool, preview.currency)} Pool`}{' '}
                     {preview.startDate} to {preview.endDate} (
                     {getCampaignTotalDays(preview.startDate, preview.endDate)}{' '}
                     days)

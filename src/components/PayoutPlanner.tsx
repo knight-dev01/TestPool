@@ -54,6 +54,7 @@ export function PayoutPlanner({
   days,
   startRecommended,
   inputClass,
+  suppressChecks = false,
 }: {
   value: PayoutSettings;
   onChange: (next: PayoutSettings) => void;
@@ -63,6 +64,8 @@ export function PayoutPlanner({
   days: number;
   startRecommended: boolean;
   inputClass: string;
+  /** Money not decided yet: hide every payout problem/warning (pool, bugs, rounding…). */
+  suppressChecks?: boolean;
 }) {
   const [auto, setAuto] = useState(startRecommended);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -233,7 +236,7 @@ export function PayoutPlanner({
         </label>
       </div>
 
-      {(check.problems.length > 0 || check.warnings.length > 0) && (
+      {!suppressChecks && (check.problems.length > 0 || check.warnings.length > 0) && (
         <ul className="space-y-1.5">
           {check.problems.map((p) => (
             <li key={p} className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">

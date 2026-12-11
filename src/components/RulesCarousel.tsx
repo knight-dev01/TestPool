@@ -1,6 +1,6 @@
 import {ArrowLeft, ArrowRight, CheckCircle2} from 'lucide-react';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
-import {formatCurrency, getCampaignTotalDays} from '../lib/calculate.ts';
+import {formatCurrency, getCampaignTotalDays, isMoneyUndecided} from '../lib/calculate.ts';
 import {DEFAULT_POINTS_CONFIG} from '../lib/seed.ts';
 import {
   MAX_CAMPAIGN_USERS,
@@ -49,6 +49,7 @@ export function RulesCarousel({
   const bugs = c?.minBugsToQualify ?? 0;
   const improvements = c?.minImprovementsToQualify ?? 0;
   const minDays = c?.minDaysToQualify ?? days;
+  const undecided = c ? isMoneyUndecided(c) && !('isLocked' in c && c.isLocked) : false;
 
   const slides: Slide[] = [
     {
@@ -56,13 +57,24 @@ export function RulesCarousel({
       art: (cls) => <TeamPoolArt className={cls} />,
       tint: 'from-emerald-50 to-teal-50 border-emerald-200',
       kicker: 'The pool',
-      title: c ? `${fmt(pool)} for the team` : 'One prize pool for the team',
+      title: !c
+        ? 'One prize pool for the team'
+        : undecided
+          ? 'Money not decided yet'
+          : `${fmt(pool)} for the team`,
       body: (
         <>
-          <p>
-            Part of it pays you for showing up each day. The rest is a bonus pot for the best work.
-          </p>
-          {c && (
+          {undecided ? (
+            <p>
+              Your admin hasn&apos;t set the money yet. Earn points for every test you
+              log — they decide your share when the amounts are set.
+            </p>
+          ) : (
+            <p>
+              Part of it pays you for showing up each day. The rest is a bonus pot for the best work.
+            </p>
+          )}
+          {c && !undecided && (
             <div className="grid grid-cols-2 gap-2 mt-3">
               <Tile label="Daily pot, all days" value={`up to ${fmt(allowanceTotal)}`} />
               <Tile label="Bonus pot" value={`${fmt(bonusMin)}+`} />
@@ -79,10 +91,22 @@ export function RulesCarousel({
       art: (cls) => <WaitingArt className={cls} />,
       tint: 'from-sky-50 to-cyan-50 border-sky-200',
       kicker: 'Show up',
-      title: !c ? 'Get paid for every day you log' : shared ? `A ${fmt(dailyPot)} pot every day` : `${fmt(daily)} for every day you log`,
+      title: !c
+        ? 'Get paid for every day you log'
+        : undecided
+          ? 'Show up every day'
+          : shared
+            ? `A ${fmt(dailyPot)} pot every day`
+            : `${fmt(daily)} for every day you log`,
       body: (
         <>
-          {!c ? (
+          {undecided ? (
+            <p>
+              Log at least one test with evidence before midnight to keep your streak
+              and earn points. The daily money amounts aren&apos;t set yet — your points
+              decide your share when they are.
+            </p>
+          ) : !c ? (
             <p>
               Log at least one test with evidence before midnight to earn your share of that day&apos;s pot. Your admin
               sets the amounts; you&apos;ll see them in your campaign&apos;s rules.
