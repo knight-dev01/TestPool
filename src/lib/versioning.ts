@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.19.3';
+export const PLATFORM_VERSION = 'v1.19.4';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,13 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.19.4',
+    title: 'Testers See Assignments Live',
+    highlights: [
+      'A tester’s Overview now refreshes every 30 seconds like the admin view, so a newly saved assignment (tasks, files, or note) appears on its own — no reload needed.',
+    ],
+  },
   {
     version: 'v1.19.3',
     title: 'Earn Points Is The Rules Objective',

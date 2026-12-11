@@ -125,10 +125,11 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
   const fmtReveal = (n: number) =>
     formatCurrencyFinal(n, campaign?.currency ?? '₦');
 
-  // Keep the admin's live view fresh without a manual reload.
-  const ownsCampaign = Boolean(campaign && user && (campaign.canManage ?? campaign.ownerId === user.uid));
+  // Keep the live view fresh without a manual reload — for admins AND testers,
+  // so a newly saved assignment (or Money-not-decided change) appears on its own.
+  const canPollCampaign = Boolean(campaign && user);
   useEffect(() => {
-    if (!ownsCampaign) return;
+    if (!canPollCampaign) return;
     const t = window.setInterval(() => {
       fetchCampaign(campaignId)
         .then((data) => {
@@ -138,7 +139,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
         .catch(() => {});
     }, 30_000);
     return () => window.clearInterval(t);
-  }, [ownsCampaign, campaignId]);
+  }, [canPollCampaign, campaignId]);
 
   const isAdmin = Boolean(campaign && user && (campaign.canManage ?? campaign.ownerId === user.uid));
 
