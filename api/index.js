@@ -676,6 +676,17 @@ var DriveClient = class {
       { method: "POST", body: JSON.stringify({ role: "reader", type: "user", emailAddress: email }) }
     );
   }
+  /**
+   * Anyone-with-the-link read access. Assignment attachments use this too, so
+   * a tester can open them even when their browser Google account differs
+   * from the email on file (the link itself is only shown to that tester).
+   */
+  async shareAnyoneReader(fileId) {
+    await this.call(
+      `${DRIVE_API}/files/${encodeURIComponent(fileId)}/permissions?sendNotificationEmail=false&fields=id`,
+      { method: "POST", body: JSON.stringify({ role: "reader", type: "anyone" }) }
+    );
+  }
   /** Move a file or folder (and everything in it) to the Drive trash. */
   async trashFile(fileId) {
     await this.call(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=id`, {
@@ -4751,36 +4762,42 @@ function createApiApp() {
       const assignedTester = record.testers.find((t) => t.id === testerId);
       const allFiles = tasks.flatMap((t) => t.files || []);
       if (allFiles.length > 0) {
-        if (!assignedTester?.email) {
-          warnings.push(
-            `${allFiles.length} attached file(s) were saved but not shared \u2014 this tester has no email on file.`
-          );
-        } else {
-          try {
-            const drive = await companyDriveFor(campaignCompanyId(record));
-            if (!drive) {
-              warnings.push(
-                `${allFiles.length} attached file(s) were saved but not shared \u2014 the company Drive is not connected.`
-              );
-            } else {
-              for (const f of allFiles) {
+        try {
+          const drive = await companyDriveFor(campaignCompanyId(record));
+          if (!drive) {
+            warnings.push(
+              `${allFiles.length} attached file(s) were saved but not shared \u2014 the company Drive is not connected.`
+            );
+          } else {
+            for (const f of allFiles) {
+              let shared = false;
+              if (assignedTester?.email) {
                 try {
                   await drive.client.shareReader(f.id, assignedTester.email);
+                  shared = true;
                 } catch (err) {
                   const m = err instanceof Error ? err.message : String(err);
-                  if (!/already/i.test(m)) {
-                    console.error("Sharing assignment file failed:", err);
-                    warnings.push(
-                      `Could not share "${f.name}" with ${assignedTester.email}.`
-                    );
-                  }
+                  if (/already/i.test(m)) shared = true;
                 }
               }
+              try {
+                await drive.client.shareAnyoneReader(f.id);
+                shared = true;
+              } catch (err) {
+                const m = err instanceof Error ? err.message : String(err);
+                if (/already/i.test(m)) shared = true;
+                else console.error("Link-sharing assignment file failed:", err);
+              }
+              if (!shared) {
+                warnings.push(
+                  `Could not share "${f.name}" \u2014 the tester may not be able to open it. Try saving again.`
+                );
+              }
             }
-          } catch (err) {
-            console.error("Sharing assignment files failed:", err);
-            warnings.push("Attached files were saved but sharing failed. Try saving again.");
           }
+        } catch (err) {
+          console.error("Sharing assignment files failed:", err);
+          warnings.push("Attached files were saved but sharing failed. Try saving again.");
         }
       }
       res.json({

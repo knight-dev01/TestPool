@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.19.5';
+export const PLATFORM_VERSION = 'v1.19.6';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.19.6',
+    title: 'Testers Can Open Attachments',
+    highlights: [
+      'Assignment attachments are now shared as viewable links as well as to the tester’s email, so opening one works even when the tester’s browser Google account differs from the email on file.',
+      'Attachment links in Assigned to you now show an open-in-Drive icon so testers know they’re tappable.',
+    ],
+  },
   {
     version: 'v1.19.5',
     title: 'Assignment Files Go Through, Save Closes',

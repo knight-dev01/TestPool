@@ -353,6 +353,18 @@ export class DriveClient {
     );
   }
 
+  /**
+   * Anyone-with-the-link read access. Assignment attachments use this too, so
+   * a tester can open them even when their browser Google account differs
+   * from the email on file (the link itself is only shown to that tester).
+   */
+  async shareAnyoneReader(fileId: string): Promise<void> {
+    await this.call(
+      `${DRIVE_API}/files/${encodeURIComponent(fileId)}/permissions?sendNotificationEmail=false&fields=id`,
+      {method: 'POST', body: JSON.stringify({role: 'reader', type: 'anyone'})},
+    );
+  }
+
   /** Move a file or folder (and everything in it) to the Drive trash. */
   async trashFile(fileId: string): Promise<void> {
     await this.call(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=id`, {

@@ -4247,43 +4247,50 @@ export function createApiApp(): Express {
       }
       record.assignments = next;
       await saveCampaignRecord(record);
-      // Share attached files with their tester (read-only) so they can open
-      // them. Retried for every file on every save; failures are reported
-      // back as warnings instead of silently leaving a dead link.
+      // Share attached files so their tester can actually open them:
+      // read-only to the tester's email AND anyone-with-the-link (the link is
+      // only ever shown inside that tester's own assignment). Retried on
+      // every save; a file warns only if neither share succeeded.
       const warnings: string[] = [];
       const assignedTester = record.testers.find((t) => t.id === testerId);
       const allFiles = tasks.flatMap((t) => t.files || []);
       if (allFiles.length > 0) {
-        if (!assignedTester?.email) {
-          warnings.push(
-            `${allFiles.length} attached file(s) were saved but not shared — this tester has no email on file.`,
-          );
-        } else {
-          try {
-            const drive = await companyDriveFor(campaignCompanyId(record));
-            if (!drive) {
-              warnings.push(
-                `${allFiles.length} attached file(s) were saved but not shared — the company Drive is not connected.`,
-              );
-            } else {
-              for (const f of allFiles) {
+        try {
+          const drive = await companyDriveFor(campaignCompanyId(record));
+          if (!drive) {
+            warnings.push(
+              `${allFiles.length} attached file(s) were saved but not shared — the company Drive is not connected.`,
+            );
+          } else {
+            for (const f of allFiles) {
+              let shared = false;
+              if (assignedTester?.email) {
                 try {
                   await drive.client.shareReader(f.id, assignedTester.email);
+                  shared = true;
                 } catch (err) {
                   const m = err instanceof Error ? err.message : String(err);
-                  if (!/already/i.test(m)) {
-                    console.error('Sharing assignment file failed:', err);
-                    warnings.push(
-                      `Could not share "${f.name}" with ${assignedTester.email}.`,
-                    );
-                  }
+                  if (/already/i.test(m)) shared = true;
                 }
               }
+              try {
+                await drive.client.shareAnyoneReader(f.id);
+                shared = true;
+              } catch (err) {
+                const m = err instanceof Error ? err.message : String(err);
+                if (/already/i.test(m)) shared = true;
+                else console.error('Link-sharing assignment file failed:', err);
+              }
+              if (!shared) {
+                warnings.push(
+                  `Could not share "${f.name}" — the tester may not be able to open it. Try saving again.`,
+                );
+              }
             }
-          } catch (err) {
-            console.error('Sharing assignment files failed:', err);
-            warnings.push('Attached files were saved but sharing failed. Try saving again.');
           }
+        } catch (err) {
+          console.error('Sharing assignment files failed:', err);
+          warnings.push('Attached files were saved but sharing failed. Try saving again.');
         }
       }
       res.json({

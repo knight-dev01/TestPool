@@ -1,5 +1,5 @@
 import {Avatar} from './Avatar.tsx';
-import {Check, ChevronDown, ChevronUp, ClipboardList, Copy, Paperclip, Plus, Trash2, X} from 'lucide-react';
+import {Check, ChevronDown, ChevronUp, ClipboardList, Copy, ExternalLink, Paperclip, Plus, Trash2, X} from 'lucide-react';
 import {useState} from 'react';
 import {removeTesterApi, saveAssignmentApi, uploadAssignmentFileApi} from '../lib/api.ts';
 import type {AssignedTask, Assignment, AssignmentFile, Campaign} from '../types/testpool.ts';
@@ -113,12 +113,14 @@ export function MyAssignmentCard({
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-700 hover:underline break-all"
+                          title="Open attachment in Google Drive"
                         >
                           <Paperclip className="w-3.5 h-3.5 shrink-0" />
                           {f.name}
                           {formatFileSize(f.size) && (
                             <span className="text-slate-400 font-normal">({formatFileSize(f.size)})</span>
                           )}
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                         </a>
                       </li>
                     ))}
