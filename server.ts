@@ -901,6 +901,23 @@ async function saveCampaignRecord(
   await (await storage()).saveCampaign(record);
 }
 
+/**
+ * Saves ONLY sheet-sync metadata, applied onto a freshly re-read campaign.
+ * Sync endpoints hold a record across slow Google network calls; writing that
+ * stale copy back would silently erase concurrent changes (e.g. a just-saved
+ * assignment attachment). Merging onto fresh state prevents the lost update.
+ */
+async function saveSheetMetadata(
+  campaignId: string,
+  patch: Partial<ServerCampaignRecord>,
+): Promise<ServerCampaignRecord | null> {
+  const fresh = await getCampaignRecord(campaignId);
+  if (!fresh) return null;
+  Object.assign(fresh, patch);
+  await saveCampaignRecord(fresh, {skipSheetDirty: true});
+  return fresh;
+}
+
 async function deleteCampaignRecord(id: string): Promise<boolean> {
   return (await storage()).deleteCampaign(id);
 }
@@ -2430,14 +2447,15 @@ export function createApiApp(): Express {
           summary,
           campaignTabPrefix(record.name),
         );
-        record.googleSheetId = sheet.id;
-        record.googleSheetUrl = sheet.url;
-        record.sheetAutoSync = true;
-        record.sheetSyncedAt = new Date().toISOString();
-        record.sheetSyncError = undefined;
-        record.sheetDirtyAt = undefined;
-        await saveCampaignRecord(record, {skipSheetDirty: true});
-        res.json({campaign: sanitizeCampaign(record, authUser)});
+        const saved = await saveSheetMetadata(record.id, {
+          googleSheetId: sheet.id,
+          googleSheetUrl: sheet.url,
+          sheetAutoSync: true,
+          sheetSyncedAt: new Date().toISOString(),
+          sheetSyncError: undefined,
+          sheetDirtyAt: undefined,
+        });
+        res.json({campaign: sanitizeCampaign(saved ?? record, authUser)});
       } catch (err) {
         if (err instanceof DriveAuthError) {
           res.status(409).json({error: err.message});
@@ -2497,11 +2515,12 @@ export function createApiApp(): Express {
 
         const drive = await companyDriveFor(campaignCompanyId(record));
         if (!drive) {
-          record.sheetSyncError =
-            'Connect the company Google Drive to sync this sheet automatically.';
-          await saveCampaignRecord(record, {skipSheetDirty: true});
+          const saved = await saveSheetMetadata(record.id, {
+            sheetSyncError:
+              'Connect the company Google Drive to sync this sheet automatically.',
+          });
           res.json({
-            campaign: sanitizeCampaign(record, authUser),
+            campaign: sanitizeCampaign(saved ?? record, authUser),
             synced: false,
             reason: 'no-drive',
           });
@@ -2521,22 +2540,32 @@ export function createApiApp(): Express {
             summary,
             campaignTabPrefix(record.name),
           );
-          record.googleSheetId = sheet.id;
-          record.googleSheetUrl = sheet.url;
-          record.sheetSyncedAt = new Date().toISOString();
-          record.sheetSyncError = undefined;
-          record.sheetDirtyAt = undefined;
-          await saveCampaignRecord(record, {skipSheetDirty: true});
+          // Apply metadata onto a fresh copy: the sheet write above took
+          // time, and concurrent saves (e.g. assignment attachments) must
+          // not be overwritten by this stale record. Only clear the dirty
+          // flag if nothing changed while we were writing.
+          const freshNow = await getCampaignRecord(record.id);
+          const saved = await saveSheetMetadata(record.id, {
+            googleSheetId: sheet.id,
+            googleSheetUrl: sheet.url,
+            sheetSyncedAt: new Date().toISOString(),
+            sheetSyncError: undefined,
+            sheetDirtyAt:
+              freshNow && freshNow.sheetDirtyAt !== record.sheetDirtyAt
+                ? freshNow.sheetDirtyAt
+                : undefined,
+          });
           res.json({
-            campaign: sanitizeCampaign(record, authUser),
+            campaign: sanitizeCampaign(saved ?? record, authUser),
             synced: true,
           });
         } catch (err) {
-          record.sheetSyncError =
-            err instanceof Error ? err.message : 'Sheet sync failed';
-          await saveCampaignRecord(record, {skipSheetDirty: true});
+          const saved = await saveSheetMetadata(record.id, {
+            sheetSyncError:
+              err instanceof Error ? err.message : 'Sheet sync failed',
+          });
           res.json({
-            campaign: sanitizeCampaign(record, authUser),
+            campaign: sanitizeCampaign(saved ?? record, authUser),
             synced: false,
             reason: 'error',
           });

@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.19.7';
+export const PLATFORM_VERSION = 'v1.19.8';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.19.8',
+    title: 'Attachments Persist Immediately',
+    highlights: [
+      'Attaching a file now saves it straight away (and removing one saves the removal too), so attachments no longer depend on clicking Save or survive panel closes/reloads.',
+      'Fixed sheet auto-sync overwriting newer campaign changes with its stale copy — sync metadata now merges onto the freshest record, so a just-saved attachment can’t be wiped by a sync finishing in the background.',
+    ],
+  },
   {
     version: 'v1.19.7',
     title: 'Attachments Can’t Vanish Silently',

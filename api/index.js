@@ -2169,6 +2169,13 @@ async function saveCampaignRecord(record, opts = {}) {
   }
   await (await storage()).saveCampaign(record);
 }
+async function saveSheetMetadata(campaignId, patch) {
+  const fresh = await getCampaignRecord(campaignId);
+  if (!fresh) return null;
+  Object.assign(fresh, patch);
+  await saveCampaignRecord(fresh, { skipSheetDirty: true });
+  return fresh;
+}
 async function deleteCampaignRecord(id) {
   return (await storage()).deleteCampaign(id);
 }
@@ -3361,14 +3368,15 @@ function createApiApp() {
           summary,
           campaignTabPrefix(record.name)
         );
-        record.googleSheetId = sheet.id;
-        record.googleSheetUrl = sheet.url;
-        record.sheetAutoSync = true;
-        record.sheetSyncedAt = (/* @__PURE__ */ new Date()).toISOString();
-        record.sheetSyncError = void 0;
-        record.sheetDirtyAt = void 0;
-        await saveCampaignRecord(record, { skipSheetDirty: true });
-        res.json({ campaign: sanitizeCampaign(record, authUser) });
+        const saved = await saveSheetMetadata(record.id, {
+          googleSheetId: sheet.id,
+          googleSheetUrl: sheet.url,
+          sheetAutoSync: true,
+          sheetSyncedAt: (/* @__PURE__ */ new Date()).toISOString(),
+          sheetSyncError: void 0,
+          sheetDirtyAt: void 0
+        });
+        res.json({ campaign: sanitizeCampaign(saved ?? record, authUser) });
       } catch (err) {
         if (err instanceof DriveAuthError) {
           res.status(409).json({ error: err.message });
@@ -3421,10 +3429,11 @@ function createApiApp() {
         }
         const drive = await companyDriveFor(campaignCompanyId(record));
         if (!drive) {
-          record.sheetSyncError = "Connect the company Google Drive to sync this sheet automatically.";
-          await saveCampaignRecord(record, { skipSheetDirty: true });
+          const saved = await saveSheetMetadata(record.id, {
+            sheetSyncError: "Connect the company Google Drive to sync this sheet automatically."
+          });
           res.json({
-            campaign: sanitizeCampaign(record, authUser),
+            campaign: sanitizeCampaign(saved ?? record, authUser),
             synced: false,
             reason: "no-drive"
           });
@@ -3441,21 +3450,24 @@ function createApiApp() {
             summary,
             campaignTabPrefix(record.name)
           );
-          record.googleSheetId = sheet.id;
-          record.googleSheetUrl = sheet.url;
-          record.sheetSyncedAt = (/* @__PURE__ */ new Date()).toISOString();
-          record.sheetSyncError = void 0;
-          record.sheetDirtyAt = void 0;
-          await saveCampaignRecord(record, { skipSheetDirty: true });
+          const freshNow = await getCampaignRecord(record.id);
+          const saved = await saveSheetMetadata(record.id, {
+            googleSheetId: sheet.id,
+            googleSheetUrl: sheet.url,
+            sheetSyncedAt: (/* @__PURE__ */ new Date()).toISOString(),
+            sheetSyncError: void 0,
+            sheetDirtyAt: freshNow && freshNow.sheetDirtyAt !== record.sheetDirtyAt ? freshNow.sheetDirtyAt : void 0
+          });
           res.json({
-            campaign: sanitizeCampaign(record, authUser),
+            campaign: sanitizeCampaign(saved ?? record, authUser),
             synced: true
           });
         } catch (err) {
-          record.sheetSyncError = err instanceof Error ? err.message : "Sheet sync failed";
-          await saveCampaignRecord(record, { skipSheetDirty: true });
+          const saved = await saveSheetMetadata(record.id, {
+            sheetSyncError: err instanceof Error ? err.message : "Sheet sync failed"
+          });
           res.json({
-            campaign: sanitizeCampaign(record, authUser),
+            campaign: sanitizeCampaign(saved ?? record, authUser),
             synced: false,
             reason: "error"
           });

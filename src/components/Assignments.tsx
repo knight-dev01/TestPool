@@ -185,27 +185,33 @@ export function AssignmentsAdminPanel({
     setOpenId(testerId);
   }
 
+  /** Persists one assignment snapshot; returns any server warnings. */
+  async function persistAssignment(testerId: string, source: Assignment): Promise<string[]> {
+    const {campaign: updated, warnings} = await saveAssignmentApi(campaign.id, testerId, {
+      note: source.note,
+      tasks: source.tasks
+        .filter((t) => t.title.trim())
+        .map((t) => ({
+          id: t.id,
+          title: t.title,
+          details: t.details,
+          files: t.files?.map((f) => ({
+            id: f.id,
+            name: f.name,
+            mimeType: f.mimeType,
+            size: f.size,
+          })),
+        })),
+    });
+    onUpdated(updated);
+    return warnings ?? [];
+  }
+
   async function save(testerId: string) {
     setBusy(true);
     setMsg('');
     try {
-      const {campaign: updated, warnings} = await saveAssignmentApi(campaign.id, testerId, {
-        note: draft.note,
-        tasks: draft.tasks
-          .filter((t) => t.title.trim())
-          .map((t) => ({
-            id: t.id,
-            title: t.title,
-            details: t.details,
-            files: t.files?.map((f) => ({
-              id: f.id,
-              name: f.name,
-              mimeType: f.mimeType,
-              size: f.size,
-            })),
-          })),
-      });
-      onUpdated(updated);
+      const warnings = await persistAssignment(testerId, draft);
       // Save closes this tester's editor; confirm at panel level instead.
       const tname = testers.find((t) => t.id === testerId)?.name ?? 'Tester';
       setSavedNotice(
@@ -244,12 +250,18 @@ export function AssignmentsAdminPanel({
   const setTask = (i: number, patch: Partial<AssignedTask>) =>
     setDraft((d) => ({...d, tasks: d.tasks.map((t, j) => (j === i ? {...t, ...patch} : t))}));
 
-  /** Upload files for one task (into the company Drive); they stick when Save is clicked. */
+  /**
+   * Uploads files for one task into the company Drive AND saves them right
+   * away, so an attachment is persistent the moment it uploads — it no longer
+   * depends on remembering to click Save (or surviving a panel reopen).
+   */
   async function attachFiles(testerId: string, taskIndex: number, list: FileList | null) {
     const picked = Array.from(list ?? []);
     if (picked.length === 0) return;
     setMsg('');
     setUploadingTaskId(draft.tasks[taskIndex]?.id ?? null);
+    let working = draft;
+    let stage: 'upload' | 'save' = 'upload';
     try {
       for (const file of picked) {
         const {fileId} = await uploadAssignmentFileApi(campaign.id, testerId, file);
@@ -262,9 +274,9 @@ export function AssignmentsAdminPanel({
         // Append immediately (and give an untitled task the file's name as its
         // title) so a later failure can't lose earlier files and the task —
         // and its attachments — always survive the save.
-        setDraft((d) => ({
-          ...d,
-          tasks: d.tasks.map((t, j) =>
+        working = {
+          ...working,
+          tasks: working.tasks.map((t, j) =>
             j === taskIndex
               ? {
                   ...t,
@@ -275,13 +287,57 @@ export function AssignmentsAdminPanel({
                 }
               : t,
           ),
-        }));
+        };
+        setDraft(working);
+        stage = 'save';
+        const warnings = await persistAssignment(testerId, working);
+        stage = 'upload';
+        setMsg(
+          warnings.length > 0
+            ? `Attached and saved, but ${warnings.join(' ')}`
+            : 'File attached and saved.',
+        );
       }
-      setMsg('File attached. Click Save to send it with this task.');
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : 'Could not upload file');
+      const base = err instanceof Error ? err.message : 'Could not upload file';
+      setMsg(
+        stage === 'save'
+          ? `${base} The attachment is kept here — click Save to retry sending it.`
+          : base,
+      );
     } finally {
       setUploadingTaskId(null);
+    }
+  }
+
+  /** Removes an attachment chip and persists the removal immediately. */
+  async function removeAttachment(testerId: string, taskIndex: number, fileId: string) {
+    const previous = draft;
+    const working: Assignment = {
+      ...draft,
+      tasks: draft.tasks.map((t, j) =>
+        j === taskIndex
+          ? {...t, files: (t.files ?? []).filter((x) => x.id !== fileId)}
+          : t,
+      ),
+    };
+    setDraft(working);
+    setBusy(true);
+    setMsg('');
+    try {
+      const warnings = await persistAssignment(testerId, working);
+      setMsg(
+        warnings.length > 0
+          ? `Removed, but ${warnings.join(' ')}`
+          : 'Attachment removed.',
+      );
+    } catch (err) {
+      setDraft(previous);
+      setMsg(
+        `Could not remove attachment: ${err instanceof Error ? err.message : 'try again'}`,
+      );
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -350,7 +406,9 @@ export function AssignmentsAdminPanel({
                     <textarea
                       rows={3}
                       value={draft.note}
-                      onChange={(e) => setDraft({...draft, note: e.target.value})}
+                      onChange={(e) =>
+                        setDraft((d) => ({...d, note: e.target.value}))
+                      }
                       placeholder={`Private note for ${t.name}, e.g. their test login`}
                       className={`${inputClass} py-2 font-mono-num`}
                     />
@@ -399,12 +457,9 @@ export function AssignmentsAdminPanel({
                                 <button
                                   type="button"
                                   aria-label={`Remove ${f.name}`}
-                                  onClick={() =>
-                                    setTask(i, {
-                                      files: (task.files ?? []).filter((x) => x.id !== f.id),
-                                    })
-                                  }
-                                  className="min-h-[24px] min-w-[24px] inline-flex items-center justify-center rounded-full text-sky-700 hover:bg-sky-100 cursor-pointer"
+                                  disabled={busy || Boolean(uploadingTaskId)}
+                                  onClick={() => void removeAttachment(t.id, i, f.id)}
+                                  className="min-h-[24px] min-w-[24px] inline-flex items-center justify-center rounded-full text-sky-700 hover:bg-sky-100 cursor-pointer disabled:opacity-50"
                                 >
                                   <X className="w-3.5 h-3.5" />
                                 </button>
