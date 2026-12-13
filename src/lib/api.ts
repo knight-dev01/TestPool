@@ -662,7 +662,7 @@ export async function saveAssignmentApi(
       files?: {id: string; name: string; mimeType: string; size?: number}[];
     }[];
   },
-): Promise<Campaign> {
+): Promise<{campaign: Campaign; warnings?: string[]}> {
   const res = await fetch(
     `/api/campaign/${encodeURIComponent(campaignId)}/assignments/${encodeURIComponent(testerId)}`,
     {
@@ -672,7 +672,9 @@ export async function saveAssignmentApi(
     },
   );
   if (!res.ok) throw new Error(await parseError(res, 'Could not save assignment'));
-  return ((await res.json()) as {campaign: Campaign}).campaign;
+  const data = (await res.json()) as {campaign: Campaign; warnings?: string[]};
+  saveCachedCampaign(data.campaign);
+  return data;
 }
 
 export async function deleteStaffAccountApi(

@@ -163,6 +163,7 @@ export function AssignmentsAdminPanel({
   const [draft, setDraft] = useState<Assignment>({note: '', tasks: [], updatedAt: ''});
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [savedNotice, setSavedNotice] = useState('');
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [uploadingTaskId, setUploadingTaskId] = useState<string | null>(null);
   const testers = campaign.testers.filter((t) => t.userId);
@@ -186,7 +187,7 @@ export function AssignmentsAdminPanel({
     setBusy(true);
     setMsg('');
     try {
-      const updated = await saveAssignmentApi(campaign.id, testerId, {
+      const {campaign: updated, warnings} = await saveAssignmentApi(campaign.id, testerId, {
         note: draft.note,
         tasks: draft.tasks
           .filter((t) => t.title.trim())
@@ -203,7 +204,15 @@ export function AssignmentsAdminPanel({
           })),
       });
       onUpdated(updated);
-      setMsg('Saved. Only this tester can see it.');
+      // Save closes this tester's editor; confirm at panel level instead.
+      const tname = testers.find((t) => t.id === testerId)?.name ?? 'Tester';
+      setSavedNotice(
+        warnings && warnings.length > 0
+          ? `Saved for ${tname}, but: ${warnings.join(' ')}`
+          : `Saved. Only ${tname} can see it.`,
+      );
+      setOpenId(null);
+      window.setTimeout(() => setSavedNotice(''), 7000);
     } catch (err) {
       setMsg(err instanceof Error ? err.message : 'Could not save');
     } finally {
@@ -245,9 +254,14 @@ export function AssignmentsAdminPanel({
         const {fileId} = await uploadAssignmentFileApi(campaign.id, testerId, file);
         uploaded.push({id: fileId, name: file.name, mimeType: file.type || 'application/octet-stream', size: file.size});
       }
-      setTask(taskIndex, {
-        files: [...(draft.tasks[taskIndex].files ?? []), ...uploaded].slice(0, 10),
-      });
+      setDraft((d) => ({
+        ...d,
+        tasks: d.tasks.map((t, j) =>
+          j === taskIndex
+            ? {...t, files: [...(t.files ?? []), ...uploaded].slice(0, 10)}
+            : t,
+        ),
+      }));
       setMsg('File attached. Click Save to send it with this task.');
     } catch (err) {
       setMsg(err instanceof Error ? err.message : 'Could not upload file');
@@ -267,6 +281,18 @@ export function AssignmentsAdminPanel({
         instructions) to any task. Only they can see theirs. Files need the company
         Google Drive connected in Settings.
       </p>
+      {savedNotice && (
+        <p
+          className={`text-xs font-semibold rounded-xl px-3 py-2 border ${
+            savedNotice.includes('but:')
+              ? 'text-amber-800 bg-amber-50 border-amber-200'
+              : 'text-emerald-800 bg-emerald-50 border-emerald-200'
+          }`}
+          role="status"
+        >
+          {savedNotice}
+        </p>
+      )}
       {testers.length === 0 ? (
         <p className="text-xs text-slate-500">No testers yet. Share the invite link first.</p>
       ) : (
@@ -404,11 +430,11 @@ export function AssignmentsAdminPanel({
                       </button>
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={busy || Boolean(uploadingTaskId)}
                         onClick={() => void save(t.id)}
                         className="min-h-[38px] px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-50"
                       >
-                        {busy ? 'Saving…' : 'Save'}
+                        {uploadingTaskId ? 'Uploading…' : busy ? 'Saving…' : 'Save'}
                       </button>
                       {msg && <span className="text-xs font-semibold text-slate-600">{msg}</span>}
                     </div>

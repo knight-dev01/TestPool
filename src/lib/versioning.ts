@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.19.4';
+export const PLATFORM_VERSION = 'v1.19.5';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.19.5',
+    title: 'Assignment Files Go Through, Save Closes',
+    highlights: [
+      'Attached files are now shared to their tester on every save (not just the first), and any sharing problem is reported back to the admin instead of leaving a dead link.',
+      'Clicking Save closes that tester’s editor with a confirmation banner, and Save is locked while an upload is still running so files can’t be lost mid-upload.',
+    ],
+  },
   {
     version: 'v1.19.4',
     title: 'Testers See Assignments Live',

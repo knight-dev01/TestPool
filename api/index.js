@@ -4706,9 +4706,6 @@ function createApiApp() {
       }
       const body = req.body || {};
       const previous = record.assignments?.[testerId];
-      const previousFileIds = new Set(
-        (previous?.tasks || []).flatMap((t) => (t.files || []).map((f) => f.id))
-      );
       const sanitizeFiles = (rawFiles) => {
         if (!Array.isArray(rawFiles)) return void 0;
         const files = rawFiles.slice(0, 10).map((raw) => {
@@ -4750,23 +4747,46 @@ function createApiApp() {
       }
       record.assignments = next;
       await saveCampaignRecord(record);
+      const warnings = [];
       const assignedTester = record.testers.find((t) => t.id === testerId);
-      const newFiles = tasks.flatMap((t) => t.files || []).filter((f) => !previousFileIds.has(f.id));
-      if (assignedTester?.email && newFiles.length > 0) {
-        try {
-          const drive = await companyDriveFor(campaignCompanyId(record));
-          if (drive) {
-            for (const f of newFiles) {
-              await drive.client.shareReader(f.id, assignedTester.email).catch(
-                (err) => console.error("Sharing assignment file failed:", err)
+      const allFiles = tasks.flatMap((t) => t.files || []);
+      if (allFiles.length > 0) {
+        if (!assignedTester?.email) {
+          warnings.push(
+            `${allFiles.length} attached file(s) were saved but not shared \u2014 this tester has no email on file.`
+          );
+        } else {
+          try {
+            const drive = await companyDriveFor(campaignCompanyId(record));
+            if (!drive) {
+              warnings.push(
+                `${allFiles.length} attached file(s) were saved but not shared \u2014 the company Drive is not connected.`
               );
+            } else {
+              for (const f of allFiles) {
+                try {
+                  await drive.client.shareReader(f.id, assignedTester.email);
+                } catch (err) {
+                  const m = err instanceof Error ? err.message : String(err);
+                  if (!/already/i.test(m)) {
+                    console.error("Sharing assignment file failed:", err);
+                    warnings.push(
+                      `Could not share "${f.name}" with ${assignedTester.email}.`
+                    );
+                  }
+                }
+              }
             }
+          } catch (err) {
+            console.error("Sharing assignment files failed:", err);
+            warnings.push("Attached files were saved but sharing failed. Try saving again.");
           }
-        } catch (err) {
-          console.error("Sharing assignment files failed:", err);
         }
       }
-      res.json({ campaign: sanitizeCampaign(record, authUser) });
+      res.json({
+        campaign: sanitizeCampaign(record, authUser),
+        ...warnings.length > 0 ? { warnings } : {}
+      });
     }
   );
   app.post(
