@@ -251,19 +251,32 @@ export function AssignmentsAdminPanel({
     setMsg('');
     setUploadingTaskId(draft.tasks[taskIndex]?.id ?? null);
     try {
-      const uploaded: AssignmentFile[] = [];
       for (const file of picked) {
         const {fileId} = await uploadAssignmentFileApi(campaign.id, testerId, file);
-        uploaded.push({id: fileId, name: file.name, mimeType: file.type || 'application/octet-stream', size: file.size});
+        const one: AssignmentFile = {
+          id: fileId,
+          name: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          size: file.size,
+        };
+        // Append immediately (and give an untitled task the file's name as its
+        // title) so a later failure can't lose earlier files and the task —
+        // and its attachments — always survive the save.
+        setDraft((d) => ({
+          ...d,
+          tasks: d.tasks.map((t, j) =>
+            j === taskIndex
+              ? {
+                  ...t,
+                  title: t.title.trim()
+                    ? t.title
+                    : file.name.replace(/\.[A-Za-z0-9]{1,8}$/, '').slice(0, 120),
+                  files: [...(t.files ?? []), one].slice(0, 10),
+                }
+              : t,
+          ),
+        }));
       }
-      setDraft((d) => ({
-        ...d,
-        tasks: d.tasks.map((t, j) =>
-          j === taskIndex
-            ? {...t, files: [...(t.files ?? []), ...uploaded].slice(0, 10)}
-            : t,
-        ),
-      }));
       setMsg('File attached. Click Save to send it with this task.');
     } catch (err) {
       setMsg(err instanceof Error ? err.message : 'Could not upload file');

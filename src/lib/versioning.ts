@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.19.6';
+export const PLATFORM_VERSION = 'v1.19.7';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.19.7',
+    title: 'Attachments Can’t Vanish Silently',
+    highlights: [
+      'Attaching a file to a task with no title yet now names the task after the file, so the attachment always survives the save; multi-file uploads are kept one-by-one even if a later file fails.',
+      'Any attachment the server has to skip is now reported back to the admin by name instead of disappearing.',
+    ],
+  },
   {
     version: 'v1.19.6',
     title: 'Testers Can Open Attachments',

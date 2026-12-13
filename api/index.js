@@ -4717,12 +4717,22 @@ function createApiApp() {
       }
       const body = req.body || {};
       const previous = record.assignments?.[testerId];
+      const fileWarnings = [];
       const sanitizeFiles = (rawFiles) => {
+        if (rawFiles !== void 0 && !Array.isArray(rawFiles)) {
+          fileWarnings.push("An attachment list was not recognised and was skipped.");
+          return void 0;
+        }
         if (!Array.isArray(rawFiles)) return void 0;
         const files = rawFiles.slice(0, 10).map((raw) => {
           const f = raw || {};
           const id = String(f.id || "").trim();
-          if (!/^[A-Za-z0-9_-]{10,200}$/.test(id)) return null;
+          if (!/^[A-Za-z0-9_-]{10,200}$/.test(id)) {
+            fileWarnings.push(
+              `Skipped an attachment${f.name ? ` ("${String(f.name).slice(0, 60)}")` : ""} \u2014 its upload reference was invalid. Attach it again.`
+            );
+            return null;
+          }
           const size = Number(f.size);
           return {
             id,
@@ -4758,7 +4768,7 @@ function createApiApp() {
       }
       record.assignments = next;
       await saveCampaignRecord(record);
-      const warnings = [];
+      const warnings = [...fileWarnings];
       const assignedTester = record.testers.find((t) => t.id === testerId);
       const allFiles = tasks.flatMap((t) => t.files || []);
       if (allFiles.length > 0) {

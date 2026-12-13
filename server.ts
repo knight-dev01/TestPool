@@ -4186,7 +4186,12 @@ export function createApiApp(): Express {
       }
       const body = (req.body || {}) as {note?: unknown; tasks?: unknown};
       const previous = record.assignments?.[testerId];
+      const fileWarnings: string[] = [];
       const sanitizeFiles = (rawFiles: unknown) => {
+        if (rawFiles !== undefined && !Array.isArray(rawFiles)) {
+          fileWarnings.push('An attachment list was not recognised and was skipped.');
+          return undefined;
+        }
         if (!Array.isArray(rawFiles)) return undefined;
         const files = rawFiles
           .slice(0, 10)
@@ -4198,7 +4203,12 @@ export function createApiApp(): Express {
               size?: unknown;
             };
             const id = String(f.id || '').trim();
-            if (!/^[A-Za-z0-9_-]{10,200}$/.test(id)) return null;
+            if (!/^[A-Za-z0-9_-]{10,200}$/.test(id)) {
+              fileWarnings.push(
+                `Skipped an attachment${f.name ? ` ("${String(f.name).slice(0, 60)}")` : ''} — its upload reference was invalid. Attach it again.`,
+              );
+              return null;
+            }
             const size = Number(f.size);
             return {
               id,
@@ -4251,7 +4261,7 @@ export function createApiApp(): Express {
       // read-only to the tester's email AND anyone-with-the-link (the link is
       // only ever shown inside that tester's own assignment). Retried on
       // every save; a file warns only if neither share succeeded.
-      const warnings: string[] = [];
+      const warnings: string[] = [...fileWarnings];
       const assignedTester = record.testers.find((t) => t.id === testerId);
       const allFiles = tasks.flatMap((t) => t.files || []);
       if (allFiles.length > 0) {
