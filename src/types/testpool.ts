@@ -198,10 +198,12 @@ export interface LinkPreview {
   fetchedAt: string;
 }
 
-/** What the admin shares with testers: logins, links, instructions. */
+/** What the admin shares with all testers: logins, links, instructions, files. */
 export interface TesterInfo {
   notes: string;
   links: {label: string; url: string}[];
+  /** Attachments for every tester in the campaign (company Drive). */
+  files?: AssignmentFile[];
 }
 
 /** A file the admin attached to an assigned task (stored in the company Drive). */

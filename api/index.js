@@ -1847,6 +1847,17 @@ async function ensureAssignmentFolder(client, record, tester) {
     testerId
   );
 }
+async function ensureSharedInfoFolder(client, record) {
+  const root = evidenceFolders.root(campaignCompanyId(record));
+  const rootId = await client.ensureFolder(root.key, root.name, null);
+  const camp = evidenceFolders.campaign(record);
+  const campId = await client.ensureFolder(camp.key, camp.name, rootId);
+  return client.ensureFolder(
+    `sharedinfo:${record.id}`,
+    "Shared info",
+    campId
+  );
+}
 async function cleanUpCampaignGoogleFiles(record) {
   const out = {
     driveFolder: "no_drive",
@@ -1880,7 +1891,8 @@ async function cleanUpCampaignGoogleFiles(record) {
       ...record.logs.map((l) => l.evidenceFileId).filter((x) => Boolean(x)),
       ...Object.values(record.assignments || {}).flatMap(
         (a) => a.tasks.flatMap((t) => (t.files || []).map((f) => f.id))
-      )
+      ),
+      ...(record.testerInfo?.files || []).map((f) => f.id)
     ])
   ];
   for (let i = 0; i < ids.length; i += 5) {
@@ -1938,7 +1950,19 @@ function sanitizeTesterInfo(raw) {
     const url = normalizeAppLink(String(item.url || ""));
     return url ? { label: String(item.label || "").trim().slice(0, 60), url } : null;
   }).filter((l) => Boolean(l));
-  return notes.trim() || links.length ? { notes, links } : void 0;
+  const files = (Array.isArray(r.files) ? r.files : []).slice(0, 10).map((raw2) => {
+    const f = raw2 || {};
+    const id = String(f.id || "").trim();
+    if (!/^[A-Za-z0-9_-]{10,200}$/.test(id)) return null;
+    const size = Number(f.size);
+    return {
+      id,
+      name: String(f.name || "").trim().slice(0, 200) || "file",
+      mimeType: String(f.mimeType || "application/octet-stream").slice(0, 100),
+      ...Number.isFinite(size) && size > 0 && size <= MAX_EVIDENCE_BYTES ? { size: Math.round(size) } : {}
+    };
+  }).filter((f) => Boolean(f));
+  return notes.trim() || links.length || files.length ? { notes, links, ...files.length ? { files } : {} } : void 0;
 }
 function publicOrigin(req) {
   const configured = process.env.APP_URL?.trim().replace(/\/+$/, "");
@@ -3671,6 +3695,19 @@ function createApiApp() {
             hasAdminPin: false
           });
           await saveCampaignRecord(updated);
+          const sharedFiles = updated.testerInfo?.files || [];
+          if (sharedFiles.length > 0) {
+            try {
+              const drive = await companyDriveFor(campaignCompanyId(updated));
+              if (drive) {
+                for (const f of sharedFiles) {
+                  await drive.client.shareAnyoneReader(f.id).catch((err) => console.error("Sharing info file failed:", err));
+                }
+              }
+            } catch (err) {
+              console.error("Sharing info files failed:", err);
+            }
+          }
           res.json({ campaign: sanitizeCampaign(updated, authUser) });
           return;
         }
@@ -4649,8 +4686,9 @@ function createApiApp() {
           res.status(404).json({ error: "Campaign not found" });
           return;
         }
-        const tester = record.testers.find((t) => t.id === String(body.testerId || ""));
-        if (!tester) {
+        const testerIdRaw = String(body.testerId || "");
+        const tester = testerIdRaw ? record.testers.find((t) => t.id === testerIdRaw) : null;
+        if (testerIdRaw && !tester) {
           res.status(404).json({ error: "Tester not found" });
           return;
         }
@@ -4677,10 +4715,10 @@ function createApiApp() {
           });
           return;
         }
-        const parentId = await ensureAssignmentFolder(drive.client, record, {
+        const parentId = tester ? await ensureAssignmentFolder(drive.client, record, {
           uid: tester.id,
           name: tester.name || "Tester"
-        });
+        }) : await ensureSharedInfoFolder(drive.client, record);
         const uploadUrl = await drive.client.createUploadSession({
           name: fileName,
           mimeType,
@@ -4688,7 +4726,7 @@ function createApiApp() {
           parentId,
           appProperties: {
             tpCampaign: record.id,
-            tpAssignment: tester.id,
+            ...tester ? { tpAssignment: tester.id } : { tpSharedInfo: record.id },
             tpUploader: authUser.uid
           },
           origin: publicOrigin(req)

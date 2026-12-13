@@ -179,6 +179,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
         testerInfo: {
           notes: testerInfo.notes,
           links: testerInfo.links.filter((l) => l.url.trim()),
+          files: testerInfo.files ?? [],
         },
         visibleFields,
         customFields,
@@ -583,6 +584,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
                 value={testerInfo}
                 onChange={setTesterInfo}
                 inputClass={inputClass}
+                campaignId={campaign.id}
               />
             </div>
 

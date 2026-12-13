@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.19.8';
+export const PLATFORM_VERSION = 'v1.20.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.20.0',
+    title: 'Attachments In Info For Testers',
+    highlights: [
+      'The same attachments now work in the shared Info for testers area (Settings): attach files there and every tester in the campaign sees and can open them from the card.',
+      'Files go to the company Drive’s Shared info folder and are link-shared on save, just like assignment attachments.',
+    ],
+  },
   {
     version: 'v1.19.8',
     title: 'Attachments Persist Immediately',

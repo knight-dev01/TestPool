@@ -436,6 +436,22 @@ async function ensureAssignmentFolder(
   );
 }
 
+/** TestPool / Campaign / Shared info — for TesterInfo attachments (all testers). */
+async function ensureSharedInfoFolder(
+  client: DriveClient,
+  record: ServerCampaignRecord,
+): Promise<string> {
+  const root = evidenceFolders.root(campaignCompanyId(record));
+  const rootId = await client.ensureFolder(root.key, root.name, null);
+  const camp = evidenceFolders.campaign(record);
+  const campId = await client.ensureFolder(camp.key, camp.name, rootId);
+  return client.ensureFolder(
+    `sharedinfo:${record.id}`,
+    'Shared info',
+    campId,
+  );
+}
+
 export interface CampaignCleanup {
   /** The campaign's evidence folder in the company Drive. */
   driveFolder: 'trashed' | 'none' | 'failed' | 'no_drive';
@@ -487,6 +503,7 @@ async function cleanUpCampaignGoogleFiles(record: ServerCampaignRecord): Promise
       ...Object.values(record.assignments || {}).flatMap((a) =>
         a.tasks.flatMap((t) => (t.files || []).map((f) => f.id)),
       ),
+      ...(record.testerInfo?.files || []).map((f) => f.id),
     ]),
   ];
   for (let i = 0; i < ids.length; i += 5) {
@@ -550,7 +567,7 @@ async function fileEvidence(
 /** Clean the admin's "info for testers" (notes + named links). */
 function sanitizeTesterInfo(raw: unknown): TesterInfo | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
-  const r = raw as {notes?: unknown; links?: unknown};
+  const r = raw as {notes?: unknown; links?: unknown; files?: unknown};
   const notes = typeof r.notes === 'string' ? r.notes.slice(0, 3000) : '';
   const links = (Array.isArray(r.links) ? r.links : [])
     .slice(0, 15)
@@ -562,7 +579,26 @@ function sanitizeTesterInfo(raw: unknown): TesterInfo | undefined {
         : null;
     })
     .filter((l): l is {label: string; url: string} => Boolean(l));
-  return notes.trim() || links.length ? {notes, links} : undefined;
+  const files = (Array.isArray(r.files) ? r.files : [])
+    .slice(0, 10)
+    .map((raw) => {
+      const f = (raw || {}) as {id?: unknown; name?: unknown; mimeType?: unknown; size?: unknown};
+      const id = String(f.id || '').trim();
+      if (!/^[A-Za-z0-9_-]{10,200}$/.test(id)) return null;
+      const size = Number(f.size);
+      return {
+        id,
+        name: String(f.name || '').trim().slice(0, 200) || 'file',
+        mimeType: String(f.mimeType || 'application/octet-stream').slice(0, 100),
+        ...(Number.isFinite(size) && size > 0 && size <= MAX_EVIDENCE_BYTES
+          ? {size: Math.round(size)}
+          : {}),
+      };
+    })
+    .filter((f): f is NonNullable<typeof f> => Boolean(f));
+  return notes.trim() || links.length || files.length
+    ? {notes, links, ...(files.length ? {files} : {})}
+    : undefined;
 }
 
 /** Public origin of this deployment, e.g. https://testpool-xi.vercel.app */
@@ -2903,6 +2939,23 @@ export function createApiApp(): Express {
           });
 
           await saveCampaignRecord(updated);
+          // Link-share any shared-info attachments so every tester can open
+          // them (best effort; the card link only shows to campaign testers).
+          const sharedFiles = updated.testerInfo?.files || [];
+          if (sharedFiles.length > 0) {
+            try {
+              const drive = await companyDriveFor(campaignCompanyId(updated));
+              if (drive) {
+                for (const f of sharedFiles) {
+                  await drive.client
+                    .shareAnyoneReader(f.id)
+                    .catch((err) => console.error('Sharing info file failed:', err));
+                }
+              }
+            } catch (err) {
+              console.error('Sharing info files failed:', err);
+            }
+          }
           res.json({campaign: sanitizeCampaign(updated, authUser)});
           return;
         }
@@ -4133,8 +4186,11 @@ export function createApiApp(): Express {
           res.status(404).json({error: 'Campaign not found'});
           return;
         }
-        const tester = record.testers.find((t) => t.id === String(body.testerId || ''));
-        if (!tester) {
+        const testerIdRaw = String(body.testerId || '');
+        const tester = testerIdRaw
+          ? record.testers.find((t) => t.id === testerIdRaw)
+          : null;
+        if (testerIdRaw && !tester) {
           res.status(404).json({error: 'Tester not found'});
           return;
         }
@@ -4161,10 +4217,12 @@ export function createApiApp(): Express {
           });
           return;
         }
-        const parentId = await ensureAssignmentFolder(drive.client, record, {
-          uid: tester.id,
-          name: tester.name || 'Tester',
-        });
+        const parentId = tester
+          ? await ensureAssignmentFolder(drive.client, record, {
+              uid: tester.id,
+              name: tester.name || 'Tester',
+            })
+          : await ensureSharedInfoFolder(drive.client, record);
         const uploadUrl = await drive.client.createUploadSession({
           name: fileName,
           mimeType,
@@ -4172,7 +4230,9 @@ export function createApiApp(): Express {
           parentId,
           appProperties: {
             tpCampaign: record.id,
-            tpAssignment: tester.id,
+            ...(tester
+              ? {tpAssignment: tester.id}
+              : {tpSharedInfo: record.id}),
             tpUploader: authUser.uid,
           },
           origin: publicOrigin(req),

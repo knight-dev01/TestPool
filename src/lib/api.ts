@@ -549,7 +549,7 @@ export async function uploadEvidenceApi(
  */
 export async function uploadAssignmentFileApi(
   campaignId: string,
-  testerId: string,
+  testerId: string | null,
   file: File,
   onProgress?: (pct: number) => void,
 ): Promise<{fileId: string}> {
@@ -558,7 +558,7 @@ export async function uploadAssignmentFileApi(
     headers: await authHeaders({'Content-Type': 'application/json'}),
     body: JSON.stringify({
       campaignId,
-      testerId,
+      ...(testerId ? {testerId} : {}),
       fileName: file.name,
       mimeType: file.type || 'application/octet-stream',
       size: file.size,
