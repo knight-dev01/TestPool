@@ -215,6 +215,145 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  // ---- In-progress draft persistence (refresh/navigation safe) ----
+  // Saved per campaign + tester in localStorage; restored on load and
+  // cleared only after a successful submit.
+  const draftKey = `testpool:log-draft:${campaignId}:${user?.uid ?? 'anon'}`;
+  const draftRestored = useRef(false);
+  const [draftNotice, setDraftNotice] = useState(false);
+
+  function clearLogDraft() {
+    try {
+      localStorage.removeItem(draftKey);
+    } catch {
+      // ignore
+    }
+  }
+
+  useEffect(() => {
+    if (!user?.uid || draftRestored.current) return;
+    draftRestored.current = true;
+    try {
+      const raw = localStorage.getItem(draftKey);
+      if (!raw) return;
+      const d = JSON.parse(raw) as Record<string, unknown>;
+      setDraftNotice(true);
+      const str = (k: string) =>
+        typeof d[k] === 'string' && d[k] ? (d[k] as string) : undefined;
+      if (str('projectName')) setProjectName(str('projectName')!);
+      if (str('moduleName')) setModuleName(str('moduleName')!);
+      if (str('releaseVersion')) setReleaseVersion(str('releaseVersion')!);
+      if (str('testDesignedBy')) setTestDesignedBy(str('testDesignedBy')!);
+      if (str('testDesignedDate')) setTestDesignedDate(str('testDesignedDate')!);
+      if (str('testerName')) setTesterName(str('testerName')!);
+      if (str('date')) setDate(str('date')!);
+      if (str('prerequisite')) setPrerequisite(str('prerequisite')!);
+      if (str('dependencies')) setDependencies(str('dependencies')!);
+      if (str('priority') === 'High' || str('priority') === 'Low' || str('priority') === 'Medium')
+        setPriority(str('priority') as TestPriority);
+      if (str('testCaseId')) setTestCaseId(str('testCaseId')!);
+      if (str('testTitle')) setTestTitle(str('testTitle')!);
+      if (str('description')) setDescription(str('description')!);
+      if (str('steps')) setSteps(str('steps')!);
+      if (str('inputs')) setInputs(str('inputs')!);
+      if (str('expectedOutput')) setExpectedOutput(str('expectedOutput')!);
+      if (str('postCondition')) setPostCondition(str('postCondition')!);
+      if (str('actualOutput')) setActualOutput(str('actualOutput')!);
+      if (str('testResult') === 'Pass' || str('testResult') === 'Fail')
+        setTestResult(str('testResult') as TestResult);
+      const sev = str('severity');
+      if (sev === 'Critical' || sev === 'Major' || sev === 'Minor' || sev === 'Improvement' || sev === 'None')
+        setSeverity(sev as TestSeverity);
+      if (str('device')) setDevice(str('device')!);
+      if (str('screenshotUrl')) setScreenshotUrl(str('screenshotUrl')!);
+      if (str('comments')) setComments(str('comments')!);
+      if (str('evidenceNote')) setEvidenceNote(str('evidenceNote')!);
+      if (d.customValues && typeof d.customValues === 'object')
+        setCustomValues(d.customValues as Record<string, string>);
+      if (Array.isArray(d.evidenceFiles)) {
+        setEvidenceFiles(
+          (d.evidenceFiles as unknown[]).filter(
+            (f): f is {fileId: string; name: string; mimeType: string; size?: number} =>
+              Boolean(f) &&
+              typeof f === 'object' &&
+              typeof (f as {fileId?: unknown}).fileId === 'string',
+          ),
+        );
+      }
+    } catch {
+      // corrupted draft: start fresh
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey, user?.uid]);
+
+  useEffect(() => {
+    if (!draftRestored.current || !user?.uid) return;
+    try {
+      localStorage.setItem(
+        draftKey,
+        JSON.stringify({
+          projectName,
+          moduleName,
+          releaseVersion,
+          testDesignedBy,
+          testDesignedDate,
+          testerName,
+          date,
+          prerequisite,
+          dependencies,
+          priority,
+          testCaseId,
+          testTitle,
+          description,
+          steps,
+          inputs,
+          expectedOutput,
+          postCondition,
+          actualOutput,
+          testResult,
+          severity,
+          device,
+          screenshotUrl,
+          comments,
+          evidenceNote,
+          customValues,
+          evidenceFiles,
+        }),
+      );
+    } catch {
+      // storage full/blocked: draft just won't persist
+    }
+  }, [
+    draftKey,
+    user?.uid,
+    projectName,
+    moduleName,
+    releaseVersion,
+    testDesignedBy,
+    testDesignedDate,
+    testerName,
+    date,
+    prerequisite,
+    dependencies,
+    priority,
+    testCaseId,
+    testTitle,
+    description,
+    steps,
+    inputs,
+    expectedOutput,
+    postCondition,
+    actualOutput,
+    testResult,
+    severity,
+    device,
+    screenshotUrl,
+    comments,
+    evidenceNote,
+    customValues,
+    evidenceFiles,
+  ]);
+
   useEffect(() => {
     let active = true;
     async function load() {
@@ -478,6 +617,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
       setCampaign(result.campaign);
       setAttempted(false);
       setSubmitted(result.log);
+      clearLogDraft();
       window.scrollTo({top: 0, behavior: 'smooth'});
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to submit test log');
@@ -763,6 +903,20 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                 window.scrollTo({top: 0, behavior: 'smooth'});
               }}
             />
+          </div>
+        )}
+        {draftNotice && (
+          <div className="mb-4 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-sm">
+            <span className="text-amber-900">
+              Your unfinished log was restored — pick up where you left off.
+            </span>
+            <button
+              type="button"
+              onClick={() => setDraftNotice(false)}
+              className="text-xs font-semibold text-amber-800 hover:underline cursor-pointer shrink-0"
+            >
+              Dismiss
+            </button>
           </div>
         )}
         {campaign.testerInfo && (

@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.21.0';
+export const PLATFORM_VERSION = 'v1.21.1';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.21.1',
+    title: 'Refresh Keeps Your Log Draft',
+    highlights: [
+      'An unfinished test log now survives refresh and navigation: every field, custom values, the evidence link, and already-uploaded evidence files are restored per campaign and tester, with a “draft restored” note.',
+      'The draft clears automatically after a successful submit, so the next log starts fresh.',
+    ],
+  },
   {
     version: 'v1.21.0',
     title: 'Multiple Evidence, Screen Capture & Recording',
