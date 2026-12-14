@@ -8,6 +8,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  MessageSquare,
   Plus,
   Settings,
   Share2,
@@ -595,6 +596,60 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
             todayLogged={summary.todayLogged}
             onLog={() => onNavigate(`/campaign/${campaign.id}/log`)}
           />
+          {/* Admin responses on this tester's own submissions. */}
+          {myStanding &&
+            campaign.logs.some(
+              (l) => l.testerId === myStanding.tester.id && l.adminComment,
+            ) && (
+              <div className="mb-4 bg-amber-50 border border-amber-200 rounded-2xl p-4 sm:p-5 space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <MessageSquare className="w-4 h-4 text-amber-700" />
+                  <h2 className="font-display text-base font-bold text-slate-900">
+                    Admin responses
+                  </h2>
+                </div>
+                <ul className="space-y-2">
+                  {campaign.logs
+                    .filter((l) => l.testerId === myStanding.tester.id && l.adminComment)
+                    .slice(0, 5)
+                    .map((l) => (
+                      <li
+                        key={l.id}
+                        className="bg-white border border-amber-200 rounded-xl p-3 text-sm"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                          <span className="font-mono-num font-bold text-slate-900">
+                            {l.testCaseId}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                              l.isDuplicate
+                                ? 'bg-violet-100 text-violet-800'
+                                : 'bg-emerald-100 text-emerald-800'
+                            }`}
+                          >
+                            {l.isDuplicate ? 'Duplicate' : 'Original'}
+                          </span>
+                          {l.severity === 'Improvement' && l.accepted && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
+                              ✓ Accepted
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-slate-800 whitespace-pre-wrap break-words">
+                          {l.adminComment}
+                        </p>
+                        <p className="text-[11px] text-slate-500 mt-1">
+                          — {l.adminCommentBy || 'Admin'}
+                          {l.adminCommentAt
+                            ? ` · ${new Date(l.adminCommentAt).toLocaleString()}`
+                            : ''}
+                        </p>
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            )}
           {/* Assignments + attached files first, so testers never miss them. */}
           <div className="mb-4 empty:hidden">
             <MyAssignmentCard

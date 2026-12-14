@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.22.0';
+export const PLATFORM_VERSION = 'v1.22.1';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,13 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.22.1',
+    title: 'Admin Responses On Tester Overview',
+    highlights: [
+      'Testers now see an Admin responses card at the top of their Overview with the full response text, its Original/Duplicate (and Accepted) tag, author and time — in addition to the activity-feed notification.',
+    ],
+  },
   {
     version: 'v1.22.0',
     title: 'Admin Responses On Submissions',
