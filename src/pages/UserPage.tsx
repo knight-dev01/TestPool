@@ -53,6 +53,7 @@ export function UserPage({onNavigate}: UserPageProps) {
   const {user} = useAuth();
   const moneyHidden = useMoneyHidden();
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [recentVisible, setRecentVisible] = useState(25);
   const [loading, setLoading] = useState(true);
   const [joinCode, setJoinCode] = useState('');
   const [joinError, setJoinError] = useState('');
@@ -595,7 +596,7 @@ export function UserPage({onNavigate}: UserPageProps) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {myRecentLogs.slice(0, 25).map(({campaign, log}) => (
+                  {myRecentLogs.slice(0, recentVisible).map(({campaign, log}) => (
                     <tr
                       key={log.id}
                       onClick={() => onNavigate(`/campaign/${campaign.id}`)}
@@ -650,6 +651,15 @@ export function UserPage({onNavigate}: UserPageProps) {
                 </tbody>
               </table>
             </div>
+          )}
+          {myRecentLogs.length > recentVisible && (
+            <button
+              type="button"
+              onClick={() => setRecentVisible((n) => n + 25)}
+              className="mt-3 min-h-[38px] px-4 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer"
+            >
+              Show more ({myRecentLogs.length - recentVisible} more)
+            </button>
           )}
         </div>
       </section>

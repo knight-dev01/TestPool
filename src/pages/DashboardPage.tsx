@@ -82,6 +82,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
   const [selectedStaffUid, setSelectedStaffUid] = useState('');
   const [addingStaff, setAddingStaff] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [responsesVisible, setResponsesVisible] = useState(5);
   const [staffError, setStaffError] = useState('');
 
   useEffect(() => {
@@ -611,7 +612,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                 <ul className="space-y-2">
                   {campaign.logs
                     .filter((l) => l.testerId === myStanding.tester.id && l.adminComment)
-                    .slice(0, 5)
+                    .slice(0, responsesVisible)
                     .map((l) => (
                       <li
                         key={l.id}
@@ -648,6 +649,17 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                       </li>
                     ))}
                 </ul>
+                {campaign.logs.filter(
+                  (l) => l.testerId === myStanding.tester.id && l.adminComment,
+                ).length > responsesVisible && (
+                  <button
+                    type="button"
+                    onClick={() => setResponsesVisible((n) => n + 5)}
+                    className="min-h-[34px] px-3 py-1 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-xs font-semibold text-slate-800 cursor-pointer"
+                  >
+                    Show more responses
+                  </button>
+                )}
               </div>
             )}
           {/* Assignments + attached files first, so testers never miss them. */}

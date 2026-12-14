@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.22.1';
+export const PLATFORM_VERSION = 'v1.23.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.23.0',
+    title: 'Pagination Across Long Lists',
+    highlights: [
+      'Admin submissions now paginate 25 per page with Previous/Next and a showing-count (search resets to page 1), so long campaigns stay fast.',
+      'Activity feed, admin live feed, My-page recent logs, and tester Admin responses now load in batches with Show more instead of hard caps.',
+    ],
+  },
   {
     version: 'v1.22.1',
     title: 'Admin Responses On Tester Overview',

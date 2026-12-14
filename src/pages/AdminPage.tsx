@@ -62,6 +62,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
   const [loading, setLoading] = useState(!campaign);
   const [activeSection, setActiveSection] = useState<'logs' | 'payouts'>('logs');
   const [search, setSearch] = useState('');
+  const [logsPage, setLogsPage] = useState(1);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [previewLog, setPreviewLog] = useState<TestLog | null>(null);
   const [commentDraft, setCommentDraft] = useState('');
@@ -152,6 +153,14 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
         l.severity.toLowerCase().includes(q),
     );
   }, [campaign, search]);
+
+  const LOGS_PAGE_SIZE = 25;
+  const logsPageCount = Math.max(1, Math.ceil(filteredLogs.length / LOGS_PAGE_SIZE));
+  const logsPageCurrent = Math.min(logsPage, logsPageCount);
+  const pagedLogs = filteredLogs.slice(
+    (logsPageCurrent - 1) * LOGS_PAGE_SIZE,
+    logsPageCurrent * LOGS_PAGE_SIZE,
+  );
 
   async function handleAction(
     action:
@@ -681,7 +690,10 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
             <input
               type="search"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setLogsPage(1);
+              }}
               placeholder="Filter by tester, Test Case#, title, module, or severity..."
               className="w-full sm:max-w-md min-h-[42px] px-4 py-2 bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 rounded-xl text-sm focus:outline-none focus:border-slate-900"
             />
@@ -707,7 +719,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {filteredLogs.map((log) => {
+                    {pagedLogs.map((log) => {
                       const isEditingXp = editingXpLogId === log.id;
                       const hasManualXp = typeof log.manualXp === 'number';
                       return (
@@ -912,6 +924,36 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                     })}
                   </tbody>
                 </table>
+              </div>
+            )}
+            {filteredLogs.length > LOGS_PAGE_SIZE && (
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 text-xs font-semibold text-slate-600">
+                <span className="font-mono-num">
+                  Showing {(logsPageCurrent - 1) * LOGS_PAGE_SIZE + 1}–
+                  {Math.min(logsPageCurrent * LOGS_PAGE_SIZE, filteredLogs.length)} of{' '}
+                  {filteredLogs.length} submissions
+                </span>
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={logsPageCurrent <= 1}
+                    onClick={() => setLogsPage((p) => Math.max(1, p - 1))}
+                    className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 cursor-pointer disabled:opacity-40"
+                  >
+                    Previous
+                  </button>
+                  <span className="font-mono-num px-1">
+                    Page {logsPageCurrent} of {logsPageCount}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={logsPageCurrent >= logsPageCount}
+                    onClick={() => setLogsPage((p) => Math.min(logsPageCount, p + 1))}
+                    className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 cursor-pointer disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
               </div>
             )}
           </div>

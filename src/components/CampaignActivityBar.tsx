@@ -6,7 +6,7 @@ import {
   FolderOpen,
   GitBranch,
 } from 'lucide-react';
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import type {Campaign} from '../types/testpool.ts';
 
 interface CampaignActivityBarProps {
@@ -26,6 +26,11 @@ export function CampaignActivityBar({
 }: CampaignActivityBarProps) {
   const [openFeed, setOpenFeed] = useState(false);
   const [openHistory, setOpenHistory] = useState(false);
+  const [feedVisible, setFeedVisible] = useState(20);
+
+  useEffect(() => {
+    setFeedVisible(20);
+  }, [campaign.id]);
 
   const [lastSeenIso, setLastSeenIso] = useState<string>(() => {
     try {
@@ -127,7 +132,7 @@ export function CampaignActivityBar({
             </p>
           ) : (
             <ul className="divide-y divide-slate-200 border border-slate-200 rounded-xl bg-slate-50 max-h-60 overflow-y-auto">
-              {notifications.slice(0, 20).map((n) => (
+              {notifications.slice(0, feedVisible).map((n) => (
                 <li
                   key={n.id}
                   className="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
@@ -154,6 +159,15 @@ export function CampaignActivityBar({
                 </li>
               ))}
             </ul>
+          )}
+          {notifications.length > feedVisible && (
+            <button
+              type="button"
+              onClick={() => setFeedVisible((n) => n + 20)}
+              className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer"
+            >
+              Show more ({notifications.length - feedVisible} more)
+            </button>
           )}
         </div>
       )}

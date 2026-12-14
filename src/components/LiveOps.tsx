@@ -147,9 +147,10 @@ export function AdminTodayPanel({
   const loggedToday = testers.filter((s) => s.loggedToday);
   const missing = testers.filter((s) => !s.loggedToday);
   const logsToday = campaign.logs.filter((l) => l.date === today).length;
+  const [feedVisible, setFeedVisible] = useState(20);
   const feed = [...campaign.logs]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, 20);
+    .slice(0, feedVisible);
   const newCount = lastSeen
     ? campaign.logs.filter((l) => l.createdAt > lastSeen).length
     : 0;
@@ -276,6 +277,15 @@ export function AdminTodayPanel({
               );
             })}
           </ol>
+        )}
+        {campaign.logs.length > feedVisible && (
+          <button
+            type="button"
+            onClick={() => setFeedVisible((n) => n + 20)}
+            className="mt-2 min-h-[34px] px-3 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer"
+          >
+            Show more ({campaign.logs.length - feedVisible} more)
+          </button>
         )}
       </div>
     </section>
