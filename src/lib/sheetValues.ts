@@ -146,7 +146,16 @@ export function buildSheetValues(campaign: Campaign, summary: CampaignSummary) {
       l.severity,
       l.isDuplicate ? 'YES' : 'NO',
       l.xp,
-      l.screenshotUrl || '',
+      [
+        l.screenshotUrl || '',
+        ...((l.evidenceFiles || []).slice(1).map((f) =>
+          f.fileId
+            ? `https://drive.google.com/file/d/${encodeURIComponent(f.fileId)}/view`
+            : '',
+        )),
+      ]
+        .filter(Boolean)
+        .join(' '),
       l.evidenceNote || '',
       `v${l.version ?? 1}`,
       ...customFields.map((cf) => l.customValues?.[cf.id] ?? ''),

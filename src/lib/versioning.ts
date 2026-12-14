@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.20.0';
+export const PLATFORM_VERSION = 'v1.21.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,16 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.21.0',
+    title: 'Multiple Evidence, Screen Capture & Recording',
+    highlights: [
+      'A log can now carry up to 10 evidence files — upload several at once, remove individual chips, and they’re all filed in the company Drive and listed for the admin (and in Sheets).',
+      'Capture screen is now one-shot: pick Entire screen, one full-screen shot is taken and the share window closes immediately.',
+      'New Record screen option records the screen with your microphone until you stop, then attaches the video automatically.',
+      'Device/Browser now auto-fills from the tester’s real browser and OS (editable) instead of starting blank.',
+    ],
+  },
   {
     version: 'v1.20.0',
     title: 'Attachments In Info For Testers',

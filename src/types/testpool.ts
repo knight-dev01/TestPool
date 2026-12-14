@@ -168,6 +168,8 @@ export interface TestLog {
   screenshotUrl: string; // Required Google Drive evidence link
   /** Set when the file was uploaded into the admin's company Drive. */
   evidenceFileId?: string;
+  /** Every uploaded evidence file for this log (first mirrors evidenceFileId). */
+  evidenceFiles?: {fileId: string; name: string; mimeType: string; size?: number}[];
   /** Admin accepted this improvement as substantial (counts for the rules). */
   accepted?: boolean;
   /** Tester's description of what the evidence shows. */

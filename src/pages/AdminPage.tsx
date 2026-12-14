@@ -1448,6 +1448,22 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                       <ExternalLink className="w-3.5 h-3.5" />
                     </a>
                   )}
+                  {previewLog.evidenceFiles && previewLog.evidenceFiles.length > 1 && (
+                    <ul className="mt-2 space-y-1">
+                      {previewLog.evidenceFiles.slice(1).map((f) => (
+                        <li key={f.fileId}>
+                          <a
+                            href={`https://drive.google.com/file/d/${encodeURIComponent(f.fileId)}/view`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs font-semibold text-sky-700 hover:underline break-all"
+                          >
+                            {f.name || 'Evidence file'}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               )}
             </div>

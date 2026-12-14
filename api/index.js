@@ -1373,7 +1373,12 @@ function buildSheetValues(campaign, summary) {
       l.severity,
       l.isDuplicate ? "YES" : "NO",
       l.xp,
-      l.screenshotUrl || "",
+      [
+        l.screenshotUrl || "",
+        ...(l.evidenceFiles || []).slice(1).map(
+          (f) => f.fileId ? `https://drive.google.com/file/d/${encodeURIComponent(f.fileId)}/view` : ""
+        )
+      ].filter(Boolean).join(" "),
       l.evidenceNote || "",
       `v${l.version ?? 1}`,
       ...customFields.map((cf) => l.customValues?.[cf.id] ?? ""),
@@ -1889,6 +1894,7 @@ async function cleanUpCampaignGoogleFiles(record) {
   const ids = [
     .../* @__PURE__ */ new Set([
       ...record.logs.map((l) => l.evidenceFileId).filter((x) => Boolean(x)),
+      ...record.logs.flatMap((l) => (l.evidenceFiles || []).map((f) => f.fileId)),
       ...Object.values(record.assignments || {}).flatMap(
         (a) => a.tasks.flatMap((t) => (t.files || []).map((f) => f.id))
       ),
@@ -1921,9 +1927,13 @@ async function cleanUpCampaignGoogleFiles(record) {
   return out;
 }
 async function fileEvidence(client, record, log) {
-  if (!log.evidenceFileId) return;
-  const file = await client.getFile(log.evidenceFileId);
-  const ext = file.appProperties?.tpExt || "";
+  const fileIds = [
+    .../* @__PURE__ */ new Set([
+      ...(log.evidenceFiles || []).map((f) => f.fileId),
+      ...log.evidenceFileId ? [log.evidenceFileId] : []
+    ])
+  ];
+  if (fileIds.length === 0) return;
   const testerName = record.testers.find((t) => t.id === log.testerId)?.name || log.testerName;
   const dayFolder = await ensureDayFolder(
     client,
@@ -1931,15 +1941,20 @@ async function fileEvidence(client, record, log) {
     { uid: log.testerId, name: testerName },
     log.date
   );
-  const currentParent = file.parents?.[0];
-  await client.updateFile(
-    log.evidenceFileId,
-    {
-      name: `${log.testCaseId} \xB7 ${testerName} \xB7 ${(log.testTitle || log.description).slice(0, 60)}${ext}`,
-      appProperties: { tpLog: log.id, tpTestCase: log.testCaseId }
-    },
-    currentParent !== dayFolder ? { addParent: dayFolder, removeParent: currentParent } : void 0
-  );
+  for (const [idx, fileId] of fileIds.entries()) {
+    const file = await client.getFile(fileId);
+    const ext = file.appProperties?.tpExt || "";
+    const currentParent = file.parents?.[0];
+    const suffix = fileIds.length > 1 ? ` (${idx + 1})` : "";
+    await client.updateFile(
+      fileId,
+      {
+        name: `${log.testCaseId} \xB7 ${testerName} \xB7 ${(log.testTitle || log.description).slice(0, 60)}${suffix}${ext}`,
+        appProperties: { tpLog: log.id, tpTestCase: log.testCaseId }
+      },
+      currentParent !== dayFolder ? { addParent: dayFolder, removeParent: currentParent } : void 0
+    );
+  }
 }
 function sanitizeTesterInfo(raw) {
   if (!raw || typeof raw !== "object") return void 0;
@@ -4091,13 +4106,26 @@ function createApiApp() {
         let screenshotUrl = cleanPastedUrl(String(body.screenshotUrl || ""));
         const evidenceFileId = String(body.evidenceFileId || "").trim();
         let evidenceMeta;
+        let evidenceFiles;
         let companyDrive = null;
-        if (evidenceFileId) {
-          if (!/^[A-Za-z0-9_-]{10,200}$/.test(evidenceFileId)) {
+        const requestedIds = [
+          .../* @__PURE__ */ new Set([
+            ...Array.isArray(body.evidenceFileIds) ? body.evidenceFileIds.map((x) => String(x || "").trim()).filter(Boolean) : [],
+            ...evidenceFileId ? [evidenceFileId] : []
+          ])
+        ].slice(0, 10);
+        if (requestedIds.length > 0) {
+          if (requestedIds.some((id) => !/^[A-Za-z0-9_-]{10,200}$/.test(id))) {
             res.status(400).json({ error: "Invalid evidence file" });
             return;
           }
-          if (record.logs.some((l) => l.evidenceFileId === evidenceFileId)) {
+          const usedIds = new Set(
+            record.logs.flatMap((l) => [
+              ...l.evidenceFileId ? [l.evidenceFileId] : [],
+              ...(l.evidenceFiles || []).map((f) => f.fileId)
+            ])
+          );
+          if (requestedIds.some((id) => usedIds.has(id))) {
             res.status(409).json({ error: "This evidence is already attached to a log" });
             return;
           }
@@ -4108,23 +4136,33 @@ function createApiApp() {
             });
             return;
           }
-          let file;
-          try {
-            file = await companyDrive.client.getFile(evidenceFileId);
-          } catch {
-            res.status(400).json({ error: "Uploaded file not found. Upload it again." });
-            return;
+          const metas = [];
+          for (const fileId of requestedIds) {
+            let file;
+            try {
+              file = await companyDrive.client.getFile(fileId);
+            } catch {
+              res.status(400).json({ error: "Uploaded file not found. Upload it again." });
+              return;
+            }
+            const props = file.appProperties || {};
+            if (file.trashed || props.tpCampaign !== campaignId || props.tpUploader !== authUser.uid) {
+              res.status(403).json({ error: "That file was not uploaded by you for this campaign" });
+              return;
+            }
+            metas.push({
+              fileId,
+              name: String(file.name || "").slice(0, 200),
+              mimeType: String(file.mimeType || "").slice(0, 100),
+              ...file.size ? { size: Number(file.size) } : {}
+            });
           }
-          const props = file.appProperties || {};
-          if (file.trashed || props.tpCampaign !== campaignId || props.tpUploader !== authUser.uid) {
-            res.status(403).json({ error: "That file was not uploaded by you for this campaign" });
-            return;
-          }
-          screenshotUrl = driveFileUrl(evidenceFileId);
+          evidenceFiles = metas;
+          screenshotUrl = driveFileUrl(metas[0].fileId);
           evidenceMeta = {
-            name: String(file.name || "").slice(0, 200),
-            mimeType: String(file.mimeType || "").slice(0, 100),
-            ...file.size ? { size: Number(file.size) } : {}
+            name: metas[0].name,
+            mimeType: metas[0].mimeType,
+            ...metas[0].size ? { size: metas[0].size } : {}
           };
         }
         if (!isValidGoogleDriveUrl(screenshotUrl)) {
@@ -4237,7 +4275,8 @@ function createApiApp() {
           severity,
           isDuplicate: false,
           screenshotUrl,
-          ...evidenceFileId ? { evidenceFileId } : {},
+          ...evidenceFiles?.[0] ? { evidenceFileId: evidenceFiles[0].fileId } : {},
+          ...evidenceFiles?.length ? { evidenceFiles } : {},
           ...evidenceMeta ? { evidenceMeta } : {},
           ...String(body.evidenceNote || "").trim() ? { evidenceNote: String(body.evidenceNote).trim().slice(0, 600) } : {},
           device: String(body.device || "").trim().slice(0, 120),
@@ -4266,7 +4305,7 @@ function createApiApp() {
         });
         const updated = recalculateAllLogs(record);
         await saveCampaignRecord(updated);
-        if (companyDrive && evidenceFileId) {
+        if (companyDrive && (evidenceFileId || evidenceFiles?.length)) {
           await fileEvidence(companyDrive.client, record, newLog).catch(
             (err) => console.error("Filing evidence in company Drive failed:", err)
           );

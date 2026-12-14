@@ -1,5 +1,14 @@
 import {SideBySideBar} from '../components/SideBySideBar.tsx';
-import {canCaptureScreen, captureScreenshot, isCompactWindow, isSharingScreen, stopScreenShare} from '../lib/sideBySide.ts';
+import {
+  canCaptureScreen,
+  canRecordScreen,
+  captureScreenOnce,
+  detectBrowserAndOs,
+  isCompactWindow,
+  startScreenRecording,
+  stopScreenShare,
+  type ScreenRecording,
+} from '../lib/sideBySide.ts';
 import {CuteLoader, Spinner} from '../components/CuteLoader.tsx';
 import {
   AlertTriangle,
@@ -13,8 +22,11 @@ import {
   ShieldAlert,
   UploadCloud,
   Camera,
+  Mic,
+  Square,
+  X,
 } from 'lucide-react';
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
 import {BrandLogo} from '../components/BrandLogo.tsx';
 import {AppPreviewCard} from '../components/AppPreviewCard.tsx';
@@ -118,10 +130,16 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
   >(null);
   const [submitted, setSubmitted] = useState<TestLog | null>(null);
   // Company Drive: evidence uploads straight into the admin's Drive.
+  // Testers can attach several files to one log.
   const [evidenceMode, setEvidenceMode] = useState<'company' | 'link' | null>(null);
-  const [evidenceFileId, setEvidenceFileId] = useState('');
-  const [evidenceName, setEvidenceName] = useState('');
+  const [evidenceFiles, setEvidenceFiles] = useState<
+    {fileId: string; name: string; mimeType: string; size?: number}[]
+  >([]);
+  const [uploadingName, setUploadingName] = useState('');
   const [uploadPct, setUploadPct] = useState<number | null>(null);
+  const [recording, setRecording] = useState<ScreenRecording | null>(null);
+  const [recordingHasMic, setRecordingHasMic] = useState(false);
+  const recordingRef = useRef<ScreenRecording | null>(null);
   const [pasteInstead, setPasteInstead] = useState(false);
   const useCompanyDrive = evidenceMode === 'company' && !pasteInstead;
 
@@ -173,8 +191,26 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
   const [showEnvironmentFields, setShowEnvironmentFields] = useState(false);
   const compact = isCompactWindow();
   const [showRulesOverlay, setShowRulesOverlay] = useState(!compact);
-  const [sharing, setSharing] = useState(isSharingScreen());
-  useEffect(() => () => stopScreenShare(), []);
+  useEffect(
+    () => () => {
+      stopScreenShare();
+      recordingRef.current?.cancel();
+    },
+    [],
+  );
+
+  // Auto-fill Device/Browser from the real browser + OS (editable afterwards).
+  useEffect(() => {
+    let active = true;
+    detectBrowserAndOs()
+      .then((s) => {
+        if (active) setDevice((prev) => prev || s);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const [uploadingDrive, setUploadingDrive] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -221,38 +257,77 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
   }
 
   async function handleCompanyUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (file) await uploadEvidenceFile(file);
+    for (const file of files) {
+      await uploadEvidenceFile(file);
+    }
   }
 
   async function handleCaptureScreen() {
     setError('');
     try {
-      const shot = await captureScreenshot();
-      setSharing(isSharingScreen());
+      // One-shot: pick Entire screen, one frame is grabbed, share closes.
+      const shot = await captureScreenOnce();
       await uploadEvidenceFile(shot);
     } catch (err) {
-      setSharing(isSharingScreen());
       if (err instanceof DOMException && err.name === 'NotAllowedError') return; // cancelled
       setError(err instanceof Error ? err.message : 'Could not capture the screen');
+    }
+  }
+
+  async function handleToggleRecording() {
+    setError('');
+    if (recordingRef.current) {
+      const rec = recordingRef.current;
+      recordingRef.current = null;
+      setRecording(null);
+      try {
+        const file = await rec.stop();
+        await uploadEvidenceFile(file);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Recording failed');
+      }
+      return;
+    }
+    try {
+      const rec = await startScreenRecording({
+        onEnded: (file) => {
+          recordingRef.current = null;
+          setRecording(null);
+          void uploadEvidenceFile(file);
+        },
+      });
+      recordingRef.current = rec;
+      setRecording(rec);
+      setRecordingHasMic(rec.hasMic);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'NotAllowedError') return; // cancelled
+      setError(err instanceof Error ? err.message : 'Could not start recording');
     }
   }
 
   async function uploadEvidenceFile(file: File) {
     if (!campaign) return;
     setError('');
-    setEvidenceFileId('');
-    setEvidenceName(file.name);
+    setUploadingName(file.name);
     setUploadPct(0);
     try {
       const {fileId} = await uploadEvidenceApi(campaign.id, file, date || todayStr, setUploadPct);
-      setEvidenceFileId(fileId);
+      setEvidenceFiles((prev) => [
+        ...prev,
+        {
+          fileId,
+          name: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          size: file.size,
+        },
+      ]);
     } catch (err) {
-      setEvidenceName('');
       setError(err instanceof Error ? err.message : 'Upload failed');
     } finally {
       setUploadPct(null);
+      setUploadingName('');
     }
   }
 
@@ -325,11 +400,15 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
       return;
     }
     if (useCompanyDrive) {
+      if (recordingRef.current) {
+        setError('Stop the recording first — it attaches as evidence when it stops.');
+        return;
+      }
       if (uploadPct !== null) {
         setError('Wait for the upload to finish');
         return;
       }
-      if (!evidenceFileId) {
+      if (evidenceFiles.length === 0) {
         setError('Upload your evidence');
         return;
       }
@@ -373,7 +452,11 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         device: device.trim(),
         ...(assignedTask ? {assignmentTaskId: assignedTask.id} : {}),
         ...(useCompanyDrive
-          ? {evidenceFileId, screenshotUrl: ''}
+          ? {
+              evidenceFileId: evidenceFiles[0].fileId,
+              evidenceFileIds: evidenceFiles.map((f) => f.fileId),
+              screenshotUrl: '',
+            }
           : {screenshotUrl: cleanPastedUrl(screenshotUrl)}),
         comments: comments.trim(),
         evidenceNote: evidenceNote.trim(),
@@ -541,8 +624,8 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                 setActualOutput('');
                 setScreenshotUrl('');
                 setAssignedTask(null);
-                setEvidenceFileId('');
-                setEvidenceName('');
+                setEvidenceFiles([]);
+                setUploadingName('');
                 setComments('');
                 setEvidenceNote('');
                 setReward(null);
@@ -1104,26 +1187,51 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                     Evidence *
                   </label>
                   <p className="text-[11px] text-slate-500">
-                    Screenshot, video or PDF. Goes to the team Drive.
+                    Screenshots, videos or PDFs — add as many as you need. Goes to the team Drive.
                   </p>
                 </div>
+                {evidenceFiles.length > 0 && (
+                  <ul className="flex flex-wrap gap-1.5">
+                    {evidenceFiles.map((f) => (
+                      <li
+                        key={f.fileId}
+                        className="inline-flex items-center gap-1.5 pl-2.5 pr-1 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-900 max-w-full"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate max-w-[220px]">{f.name}</span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${f.name}`}
+                          disabled={uploadPct !== null}
+                          onClick={() =>
+                            setEvidenceFiles((prev) => prev.filter((x) => x.fileId !== f.fileId))
+                          }
+                          className="min-h-[24px] min-w-[24px] inline-flex items-center justify-center rounded-full text-emerald-700 hover:bg-emerald-100 cursor-pointer disabled:opacity-50"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <label
                   className={`min-h-[46px] px-4 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-2 cursor-pointer spring-btn ${
                     uploadPct !== null
                       ? 'bg-slate-200 text-slate-600 pointer-events-none'
-                      : evidenceFileId
+                      : evidenceFiles.length > 0
                         ? 'bg-white border border-slate-300 text-slate-800 hover:bg-slate-50'
                         : 'bg-slate-900 hover:bg-slate-800 text-white'
                   }`}
                 >
                   <UploadCloud className="w-4 h-4" />
                   {uploadPct !== null
-                    ? `Uploading… ${uploadPct}%`
-                    : evidenceFileId
-                      ? 'Replace file'
+                    ? `Uploading ${uploadingName}… ${uploadPct}%`
+                    : evidenceFiles.length > 0
+                      ? 'Add more files'
                       : 'Upload evidence'}
                   <input
                     type="file"
+                    multiple
                     accept="image/*,video/*,application/pdf"
                     disabled={uploadPct !== null}
                     onChange={(e) => void handleCompanyUpload(e)}
@@ -1138,37 +1246,41 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                     />
                   </div>
                 )}
-                {evidenceFileId && uploadPct === null && (
-                  <p className="text-xs font-semibold text-emerald-700 inline-flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4" />
-                    {evidenceName || 'File'} uploaded
-                  </p>
-                )}
-                {canCaptureScreen() && (
+                {(canCaptureScreen() || canRecordScreen()) && (
                   <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={uploadPct !== null}
-                      onClick={() => void handleCaptureScreen()}
-                      className="min-h-[42px] px-3.5 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-2 cursor-pointer bg-white border border-slate-300 text-slate-800 hover:bg-slate-50 disabled:opacity-60 spring-btn"
-                    >
-                      <Camera className="w-4 h-4" />
-                      {sharing ? 'Capture again' : 'Capture screen'}
-                    </button>
-                    {sharing && (
+                    {canCaptureScreen() && (
                       <button
                         type="button"
-                        onClick={() => {
-                          stopScreenShare();
-                          setSharing(false);
-                        }}
-                        className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 hover:underline cursor-pointer"
+                        disabled={uploadPct !== null || Boolean(recording)}
+                        onClick={() => void handleCaptureScreen()}
+                        className="min-h-[42px] px-3.5 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-2 cursor-pointer bg-white border border-slate-300 text-slate-800 hover:bg-slate-50 disabled:opacity-60 spring-btn"
                       >
-                        Stop sharing
+                        <Camera className="w-4 h-4" />
+                        Capture screen
+                      </button>
+                    )}
+                    {canRecordScreen() && (
+                      <button
+                        type="button"
+                        disabled={uploadPct !== null}
+                        onClick={() => void handleToggleRecording()}
+                        className={`min-h-[42px] px-3.5 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 spring-btn ${
+                          recording
+                            ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                            : 'bg-white border border-slate-300 text-slate-800 hover:bg-slate-50'
+                        }`}
+                      >
+                        {recording ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                        {recording
+                          ? recordingHasMic
+                            ? 'Stop recording (mic on)'
+                            : 'Stop recording'
+                          : 'Record screen'}
                       </button>
                     )}
                     <span className="text-[11px] text-slate-500 basis-full">
-                      Pick the app&apos;s window once; each capture is attached as evidence.
+                      Capture grabs the whole screen once and closes. Recording captures
+                      screen + microphone until you stop it; the video attaches automatically.
                     </span>
                   </div>
                 )}

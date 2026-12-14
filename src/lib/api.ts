@@ -180,6 +180,8 @@ export async function submitLogApi(
   payload: Partial<TestLog> & {
     campaignId: string;
     testerName: string;
+    /** All uploaded evidence file ids (company Drive mode). */
+    evidenceFileIds?: string[];
   },
 ): Promise<{campaign: Campaign; log: TestLog}> {
   const res = await fetch('/api/log', {
