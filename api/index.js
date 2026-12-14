@@ -1,5 +1,6 @@
 // server.ts
 import crypto2 from "node:crypto";
+import { createRequire } from "node:module";
 import path2 from "node:path";
 import dotenv from "dotenv";
 import express from "express";
@@ -16,9 +17,6 @@ var firebase_applet_config_default = {
   oAuthClientId: "828807068817-bbonct56cad136vsom64558pujqjjep2.apps.googleusercontent.com",
   recaptchaSiteKey: ""
 };
-
-// server.ts
-import webPush from "web-push";
 
 // server/storage.ts
 import fs from "node:fs";
@@ -1606,6 +1604,8 @@ var MIN_CAMPAIGN_USERS = 5;
 var MAX_CAMPAIGN_USERS = 15;
 
 // server.ts
+var requireCjs = createRequire(import.meta.url);
+var webPush = requireCjs("web-push");
 dotenv.config();
 var PORT = Number(process.env.PORT || 3e3);
 var USE_FIRESTORE = Boolean(process.env.FIREBASE_SERVICE_ACCOUNT?.trim());

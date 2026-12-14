@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.26.0';
+export const PLATFORM_VERSION = 'v1.26.1';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,13 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.26.1',
+    title: 'API Startup Fixed (Google Sign-In 500)',
+    highlights: [
+      'Fixed the serverless API failing to start after the Web Push library was added (its ESM import crashed the function, surfacing as 500s like /api/auth/google). The library is now loaded via createRequire and the bundle boots cleanly.',
+    ],
+  },
   {
     version: 'v1.26.0',
     title: 'Closed-Tab Push + Designed PDF Reports',

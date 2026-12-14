@@ -1,10 +1,18 @@
 import crypto from 'node:crypto';
+import {createRequire} from 'node:module';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import express from 'express';
 import type {Express, NextFunction, Request, Response} from 'express';
 import firebaseAppletConfig from './firebase-applet-config.json' with {type: 'json'};
-import webPush from 'web-push';
+// web-push is CommonJS without an ESM default export; require it explicitly
+// so the bundled serverless function can load it at runtime.
+const requireCjs = createRequire(import.meta.url);
+const webPush = requireCjs('web-push') as {
+  generateVAPIDKeys: () => {publicKey: string; privateKey: string};
+  setVapidDetails: (subject: string, publicKey: string, privateKey: string) => void;
+  sendNotification: (subscription: unknown, payload: string) => Promise<unknown>;
+};
 import {getStorage} from './server/storage.ts';
 import {checkEmbeddable, fetchLinkPreview, normalizeAppUrl, type EmbedCheck} from './server/linkPreview.ts';
 import {cleanPastedUrl, normalizeAppLink} from './src/lib/url.ts';
