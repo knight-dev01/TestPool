@@ -199,22 +199,22 @@ export async function submitLogApi(
   return data;
 }
 
-/** Rewrite your own submitted log. Evidence can't be changed through this. */
-export async function editLogApi(
+/** Reply to the admin's response on your own submission. */
+export async function replyToAdminApi(
   campaignId: string,
   logId: string,
-  payload: Partial<TestLog>,
+  reply: string,
 ): Promise<{campaign: Campaign; log: TestLog}> {
   const res = await fetch(
-    `/api/campaign/${encodeURIComponent(campaignId)}/log/${encodeURIComponent(logId)}`,
+    `/api/campaign/${encodeURIComponent(campaignId)}/log/${encodeURIComponent(logId)}/reply`,
     {
-      method: 'PUT',
+      method: 'POST',
       headers: await authHeaders({'Content-Type': 'application/json'}),
-      body: JSON.stringify(payload),
+      body: JSON.stringify({reply}),
     },
   );
   if (!res.ok) {
-    throw new Error(await parseError(res, 'Failed to save changes'));
+    throw new Error(await parseError(res, 'Failed to send reply'));
   }
   const data = (await res.json()) as {campaign: Campaign; log: TestLog};
   saveCachedCampaign(data.campaign);

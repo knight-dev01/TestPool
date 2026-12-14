@@ -175,6 +175,9 @@ function writeLog(w: Writer, campaign: Campaign, log: TestLog): void {
       `${log.adminComment}${log.adminCommentBy ? ` — ${log.adminCommentBy}` : ''}`,
     );
   }
+  if (log.testerReply) {
+    w.kv('Tester Reply', log.testerReply);
+  }
   w.kv('Submitted', log.createdAt);
   const links = evidenceLinks(log);
   if (links.length > 0) {

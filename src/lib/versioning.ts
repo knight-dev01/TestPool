@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.27.2';
+export const PLATFORM_VERSION = 'v1.28.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,15 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.28.0',
+    title: 'Reply To Admin, Edit Removed, My Page Nav Fixed',
+    highlights: [
+      'Testers can now reply to an admin’s response on their submission (Admin responses card on Overview); admins see the reply in the submission detail, activity feed, bell and push — and in PDF reports.',
+      'Removed the edit-past-submissions feature (endpoint and all Edit buttons/form mode); submissions are final once sent, with admin responses as the feedback channel.',
+      'My Page is now reachable from every tester page via a persistent header button (and in the test studio bar) without replacing the campaign navs.',
+    ],
+  },
   {
     version: 'v1.27.2',
     title: 'Edit Navigation Fixed',

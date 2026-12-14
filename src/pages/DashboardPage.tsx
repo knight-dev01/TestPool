@@ -9,7 +9,6 @@ import {
   Copy,
   ExternalLink,
   MessageSquare,
-  Pencil,
   Plus,
   Settings,
   Share2,
@@ -28,7 +27,7 @@ import {
   rememberTaskForLog,
 } from '../components/Assignments.tsx';
 import {AppPreviewCard} from '../components/AppPreviewCard.tsx';
-import {refreshAppPreviewApi, startCampaignApi} from '../lib/api.ts';
+import {refreshAppPreviewApi, replyToAdminApi, startCampaignApi} from '../lib/api.ts';
 import {DuplicatePill, ResultPill, SeverityPill} from '../components/Indicators.tsx';
 import {CampaignActivityBar} from '../components/CampaignActivityBar.tsx';
 import {BadgeIcon, LevelIcon} from '../components/GameIcons.tsx';
@@ -85,6 +84,8 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [responsesVisible, setResponsesVisible] = useState(5);
   const [submissionsVisible, setSubmissionsVisible] = useState(10);
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [replyBusyId, setReplyBusyId] = useState<string | null>(null);
   const [staffError, setStaffError] = useState('');
 
   useEffect(() => {
@@ -151,6 +152,22 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
     if (!summary || !user) return undefined;
     return summary.standings.find((s) => s.tester.userId === user.uid);
   }, [summary, user]);
+
+  async function handleReply(logId: string) {
+    if (!campaign) return;
+    const text = (replyDrafts[logId] || '').trim();
+    if (!text || replyBusyId) return;
+    setReplyBusyId(logId);
+    try {
+      const result = await replyToAdminApi(campaign.id, logId, text);
+      setCampaign(result.campaign);
+      setReplyDrafts((d) => ({...d, [logId]: ''}));
+    } catch {
+      // keep draft so the tester can retry
+    } finally {
+      setReplyBusyId(null);
+    }
+  }
 
   function handleCopyInvite() {
     if (!campaign) return;
@@ -648,6 +665,37 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                             ? ` · ${new Date(l.adminCommentAt).toLocaleString()}`
                             : ''}
                         </p>
+                        {l.testerReply && (
+                          <p className="mt-2 text-xs text-slate-700 bg-sky-50 border border-sky-200 rounded-lg px-2.5 py-1.5">
+                            <strong>Your reply:</strong> {l.testerReply}
+                            {l.testerReplyAt
+                              ? ` · ${new Date(l.testerReplyAt).toLocaleString()}`
+                              : ''}
+                          </p>
+                        )}
+                        <div className="mt-2 flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={replyDrafts[l.id] ?? ''}
+                            onChange={(e) =>
+                              setReplyDrafts((d) => ({...d, [l.id]: e.target.value}))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') void handleReply(l.id);
+                            }}
+                            placeholder={l.testerReply ? 'Edit your reply…' : 'Reply to admin…'}
+                            maxLength={1000}
+                            className="flex-1 min-w-0 min-h-[38px] px-3 py-1.5 bg-white border border-slate-300 rounded-xl text-sm"
+                          />
+                          <button
+                            type="button"
+                            disabled={replyBusyId === l.id || !(replyDrafts[l.id] || '').trim()}
+                            onClick={() => void handleReply(l.id)}
+                            className="shrink-0 min-h-[38px] px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-40"
+                          >
+                            {replyBusyId === l.id ? 'Sending…' : l.testerReply ? 'Update reply' : 'Reply'}
+                          </button>
+                        </div>
                       </li>
                     ))}
                 </ul>
@@ -684,7 +732,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                     Your submissions
                   </h2>
                   <span className="text-[11px] text-slate-500">
-                    Tap Edit to rewrite one — evidence stays locked
+                    Your submitted test cases in this campaign
                   </span>
                 </div>
                 <ul className="divide-y divide-slate-100">
@@ -715,15 +763,6 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                             {l.date} · +{l.xp} pts · v{l.version ?? 1}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate(`/campaign/${campaign.id}/log?edit=${l.id}`)}
-                          title="Rewrite this submission (evidence stays locked)"
-                          className="shrink-0 min-h-[36px] px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                          Edit
-                        </button>
                       </li>
                     ))}
                 </ul>

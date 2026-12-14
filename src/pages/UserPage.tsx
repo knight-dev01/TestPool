@@ -6,7 +6,6 @@ import {
   Building2,
   ExternalLink,
   LogOut,
-  Pencil,
   Plus,
   Settings,
   ShieldAlert,
@@ -615,23 +614,9 @@ export function UserPage({onNavigate}: UserPageProps) {
                           v{log.version ?? 1}
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-600 max-w-sm">
-                        <span className="block truncate">
-                          {log.testTitle ? `${log.testTitle} — ` : ''}
-                          {log.description}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onNavigate(`/campaign/${campaign.id}/log?edit=${log.id}`);
-                          }}
-                          title="Rewrite this submission (evidence stays locked)"
-                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 hover:underline cursor-pointer"
-                        >
-                          <Pencil className="w-3 h-3" />
-                          Edit
-                        </button>
+                      <td className="py-3 px-4 text-xs text-slate-600 max-w-sm truncate">
+                        {log.testTitle ? `${log.testTitle} — ` : ''}
+                        {log.description}
                       </td>
                       <td className="py-3 px-4 text-xs whitespace-nowrap">
                         <span className="inline-flex gap-1">

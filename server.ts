@@ -3941,10 +3941,9 @@ export function createApiApp(): Express {
     },
   );
 
-  // Tester: rewrite their OWN submitted test case. Evidence is locked —
-  // screenshotUrl/evidenceFileId(s) in the body are ignored by design.
-  app.put(
-    '/api/campaign/:id/log/:logId',
+  // Tester: reply to the admin's response on their OWN submission.
+  app.post(
+    '/api/campaign/:id/log/:logId/reply',
     requireAuth,
     async (req: AuthenticatedRequest, res: Response) => {
       try {
@@ -3957,126 +3956,44 @@ export function createApiApp(): Express {
         const tester = record.testers.find((t) => t.userId === authUser.uid);
         const log = record.logs.find((l) => l.id === String(req.params.logId || ''));
         if (!tester || !log || log.testerId !== tester.id) {
-          res.status(403).json({error: 'You can only edit your own submissions'});
+          res.status(403).json({error: 'You can only reply on your own submissions'});
           return;
         }
-        if (isAwaitingStart(record)) {
-          res.status(403).json({error: 'Waiting for the admin to start the campaign'});
+        if (!log.adminComment) {
+          res.status(400).json({error: 'The admin has not responded to this submission yet'});
           return;
         }
-        if (record.pausedAt) {
-          res.status(403).json({error: 'The admin has paused the campaign. Editing opens again when it resumes.'});
+        const reply = String((req.body || {}).reply || '').trim().slice(0, 1000);
+        if (!reply) {
+          res.status(400).json({error: 'Write a reply first'});
           return;
         }
-        if (record.isLocked || isCampaignExpiredByClock(record)) {
-          res.status(403).json({error: 'Campaign is locked and no longer accepts changes'});
-          return;
-        }
-
-        const body = (req.body || {}) as Record<string, unknown>;
-        const todayStr = getLocalDateString();
-        let logDate = log.date;
-        if (typeof body.date === 'string' && body.date.trim()) {
-          logDate = body.date.trim();
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(logDate)) {
-            res.status(400).json({error: 'Invalid date format'});
-            return;
-          }
-          if (logDate > todayStr) {
-            res.status(400).json({error: 'Cannot log a future date'});
-            return;
-          }
-          if ((record.pausedDates ?? []).includes(logDate)) {
-            res.status(400).json({error: 'That day was paused by the admin. Pick another date.'});
-            return;
-          }
-          if (
-            !record.allowEarlyTesting &&
-            (logDate < record.startDate || logDate > record.endDate)
-          ) {
-            res.status(400).json({
-              error: `Execution date must fall within ${record.startDate} and ${record.endDate}`,
-            });
-            return;
-          }
-        }
-
-        const strField = (key: string, fallback: string, max: number): string =>
-          typeof body[key] === 'string'
-            ? (body[key] as string).trim().slice(0, max)
-            : fallback;
-
-        const merged = {
-          testTitle: strField('testTitle', log.testTitle || '', 120),
-          description: strField('description', log.description, 600),
-          steps: strField('steps', log.steps, 1200),
-          expectedOutput: strField('expectedOutput', log.expectedOutput, 600),
-          actualOutput: strField('actualOutput', log.actualOutput, 600),
-          device: strField('device', log.device, 120),
-          evidenceNote: strField('evidenceNote', log.evidenceNote || '', 600),
-        };
-        const missing = findMissingLogField(getLogFieldRules(record), merged);
-        if (missing) {
-          res.status(400).json({error: missing.message, field: missing.rule.key});
-          return;
-        }
-
-        // Custom fields: merge provided values over the existing ones.
-        const customFields = record.customFields ?? [];
-        const rawCustom =
-          body.customValues && typeof body.customValues === 'object'
-            ? (body.customValues as Record<string, unknown>)
-            : {};
-        const customValues: Record<string, string> = {...(log.customValues || {})};
-        for (const field of customFields) {
-          if (typeof rawCustom[field.id] === 'string') {
-            const val = (rawCustom[field.id] as string).trim().slice(0, 400);
-            if (val) customValues[field.id] = val;
-            else delete customValues[field.id];
-          }
-          if (field.required && !customValues[field.id]) {
-            res.status(400).json({error: `Custom field "${field.label}" is required.`});
-            return;
-          }
-        }
-
-        const priorityRaw = strField('priority', log.priority, 20);
-        const priority = (
-          ['High', 'Medium', 'Low'].includes(priorityRaw) ? priorityRaw : log.priority
-        ) as TestLog['priority'];
-
-        Object.assign(log, {
-          date: logDate,
-          projectName: strField('projectName', log.projectName || '', 80),
-          moduleName: strField('moduleName', log.moduleName || '', 80),
-          releaseVersion: strField('releaseVersion', log.releaseVersion || '', 40),
-          testDesignedBy: strField('testDesignedBy', log.testDesignedBy || '', 60),
-          testDesignedDate: strField('testDesignedDate', log.testDesignedDate || log.date, 20),
-          dependencies: strField('dependencies', log.dependencies || '', 400),
-          testTitle: merged.testTitle,
-          description: merged.description,
-          priority,
-          prerequisite: strField('prerequisite', log.prerequisite, 400),
-          steps: merged.steps,
-          inputs: strField('inputs', log.inputs, 400),
-          expectedOutput: merged.expectedOutput,
-          postCondition: strField('postCondition', log.postCondition || '', 400),
-          actualOutput: merged.actualOutput,
-          device: merged.device,
-          comments: strField('comments', log.comments || '', 600),
-          evidenceNote: merged.evidenceNote,
-          customValues: Object.keys(customValues).length ? customValues : undefined,
-          version: (log.version ?? 1) + 1,
-          updatedAt: new Date().toISOString(),
+        const nowIsoReply = new Date().toISOString();
+        record.logs = record.logs.map((l) =>
+          l.id === log.id
+            ? {
+                ...l,
+                testerReply: reply,
+                testerReplyAt: nowIsoReply,
+                version: (l.version ?? 1) + 1,
+                updatedAt: nowIsoReply,
+              }
+            : l,
+        );
+        record.notifications = appendNotification(record.notifications, {
+          type: 'tester_reply',
+          actorName: authUser.name,
+          testCaseId: log.testCaseId,
+          message: `${log.testCaseId} tester reply: ${reply.slice(0, 160)}`,
         });
-
         const updated = recalculateAllLogs(record);
         await saveCampaignRecord(updated);
+        void pushLatestNotification(updated, authUser.uid);
         const savedLog = updated.logs.find((l) => l.id === log.id) ?? log;
         res.json({campaign: sanitizeCampaign(updated, authUser), log: savedLog});
       } catch (err) {
-        console.error('PUT /api/campaign/:id/log/:logId error:', err);
-        res.status(500).json({error: 'Failed to save changes'});
+        console.error('POST /api/campaign/:id/log/:logId/reply error:', err);
+        res.status(500).json({error: 'Failed to send reply'});
       }
     },
   );

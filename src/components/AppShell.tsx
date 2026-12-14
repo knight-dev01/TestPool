@@ -301,6 +301,22 @@ export function AppShell({
               </button>
             )}
             <NotificationBell onNavigate={onNavigate} />
+            {!isAdminAccount && (
+              <button
+                type="button"
+                onClick={() => onNavigate('/my')}
+                title="My Page — your campaigns, submissions and profile"
+                aria-label="My Page"
+                className={`h-9 px-2.5 rounded-full border inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  activeTab === 'user'
+                    ? 'border-slate-900 bg-slate-900 text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <User className="w-4 h-4" />
+                <span className="hidden lg:inline text-xs font-semibold">My Page</span>
+              </button>
+            )}
             <ThemeSwitcher />
             {user && (
               <div className="flex sm:hidden items-center gap-1.5 min-w-0">

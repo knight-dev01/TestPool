@@ -980,7 +980,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                                 onClick={() => setPreviewLog(log)}
                                 title={log.adminComment ? 'Admin response on this submission' : 'Add admin response'}
                                 className={`min-h-[36px] min-w-[36px] p-1.5 rounded-lg border inline-flex items-center justify-center cursor-pointer ${
-                                  log.adminComment
+                                  log.adminComment || log.testerReply
                                     ? 'border-amber-300 bg-amber-100 text-amber-800'
                                     : 'border-slate-300 text-slate-700 hover:text-slate-900 hover:bg-slate-100'
                                 }`}
@@ -1640,6 +1640,17 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                   </div>
                 ) : (
                   <p className="text-xs text-slate-500">No admin response yet.</p>
+                )}
+                {previewLog.testerReply && (
+                  <div className="text-sm text-slate-800 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2">
+                    <p className="text-[11px] font-bold text-sky-800 mb-0.5">
+                      Tester reply
+                      {previewLog.testerReplyAt
+                        ? ` · ${new Date(previewLog.testerReplyAt).toLocaleString()}`
+                        : ''}
+                    </p>
+                    <p className="whitespace-pre-wrap break-words">{previewLog.testerReply}</p>
+                  </div>
                 )}
                 <textarea
                   rows={3}

@@ -109,6 +109,7 @@ export interface CampaignNotification {
     | 'version_updated'
     | 'duplicate_flagged'
     | 'admin_comment'
+    | 'tester_reply'
     | 'pool_updated';
   actorName: string;
   message: string;
@@ -177,6 +178,9 @@ export interface TestLog {
   adminComment?: string;
   adminCommentBy?: string;
   adminCommentAt?: string;
+  /** Tester's reply to the admin response. */
+  testerReply?: string;
+  testerReplyAt?: string;
   /** Tester's description of what the evidence shows. */
   evidenceNote?: string;
   /** Uploaded file details (company Drive uploads). */
