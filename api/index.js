@@ -4619,7 +4619,7 @@ function createApiApp() {
           res.status(403).json({ error: "Campaign is locked" });
           return;
         }
-        const mimeType = String(body.mimeType || "").toLowerCase();
+        const mimeType = String(body.mimeType || "").toLowerCase().split(";")[0].trim();
         if (!/^(image|video)\/[a-z0-9.+-]+$/.test(mimeType) && mimeType !== "application/pdf") {
           res.status(400).json({ error: "Upload an image, video or PDF" });
           return;

@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.21.1';
+export const PLATFORM_VERSION = 'v1.21.2';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.21.2',
+    title: 'Recordings Upload On Stop',
+    highlights: [
+      'Fixed screen recordings failing to upload: recorder files carry codec parameters in their type (video/webm;codecs=…) which the evidence check rejected. Types are now normalized on both sides.',
+      'Stopping via the button or the browser’s Stop sharing both finish and upload the recording exactly once; browsers without display-audio fall back to video-only recording.',
+    ],
+  },
   {
     version: 'v1.21.1',
     title: 'Refresh Keeps Your Log Draft',

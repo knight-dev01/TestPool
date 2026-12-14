@@ -175,10 +175,21 @@ export function canRecordScreen(): boolean {
 export async function startScreenRecording(opts?: {
   onEnded?: (file: File) => void;
 }): Promise<ScreenRecording> {
-  const display = await navigator.mediaDevices.getDisplayMedia({
-    video: {frameRate: 30},
-    audio: true,
-  } as DisplayMediaStreamOptions);
+  let display: MediaStream;
+  try {
+    display = await navigator.mediaDevices.getDisplayMedia({
+      video: {frameRate: 30},
+      audio: true,
+    } as DisplayMediaStreamOptions);
+  } catch (err) {
+    // User cancelling the picker stays cancelled; other browsers that reject
+    // display-audio get a video-only retry.
+    if (err instanceof DOMException && err.name === 'NotAllowedError') throw err;
+    display = await navigator.mediaDevices.getDisplayMedia({
+      video: {frameRate: 30},
+      audio: false,
+    } as DisplayMediaStreamOptions);
+  }
   let mic: MediaStream | null = null;
   try {
     mic = await navigator.mediaDevices.getUserMedia({audio: true});
@@ -221,18 +232,30 @@ export async function startScreenRecording(opts?: {
       const blob = new Blob(chunks, {type: recorder.mimeType || 'video/webm'});
       const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
       return new File([blob], `screen-recording-${stamp}.${ext}`, {
-        type: blob.type || 'video/webm',
+        // Strip codec parameters ("video/webm;codecs=vp9,opus") — upload
+        // validation expects the bare media type.
+        type: (blob.type || 'video/webm').split(';')[0].trim(),
       });
     })();
     return stopPromise;
   };
+  let manualStop = false;
   display.getVideoTracks()[0]?.addEventListener('ended', () => {
-    void finish().then((f) => opts?.onEnded?.(f)).catch(() => {});
+    // Browser "Stop sharing" ends the track: finish + hand over the file,
+    // unless the caller already stopped us manually (they upload it then).
+    void finish()
+      .then((f) => {
+        if (!manualStop) opts?.onEnded?.(f);
+      })
+      .catch(() => {});
   });
   recorder.start(1000);
   return {
     hasMic: Boolean(mic && mic.getAudioTracks().length > 0),
-    stop: finish,
+    stop: () => {
+      manualStop = true;
+      return finish();
+    },
     cancel: () => {
       chunks.length = 0;
       if (recorder.state !== 'inactive') recorder.stop();
