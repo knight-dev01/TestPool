@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.26.2';
+export const PLATFORM_VERSION = 'v1.26.3';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,13 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.26.3',
+    title: 'Push Library Loads Via Dynamic Import',
+    highlights: [
+      'Fixed ERR_REQUIRE_ESM crashing every API route in production: web-push v4 is ESM-only and the serverless runtime cannot require() it. It is now loaded lazily with dynamic import(), verified locally (key endpoint 200, auth endpoints healthy).',
+    ],
+  },
   {
     version: 'v1.26.2',
     title: 'Push Library Included In Deployment',

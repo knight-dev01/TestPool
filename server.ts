@@ -1,20 +1,27 @@
 import crypto from 'node:crypto';
-import {createRequire} from 'node:module';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import express from 'express';
 import type {Express, NextFunction, Request, Response} from 'express';
 import firebaseAppletConfig from './firebase-applet-config.json' with {type: 'json'};
-// web-push is CommonJS without an ESM default export; require it explicitly
-// so the bundled serverless function can load it at runtime. The bare import
-// keeps Vercel's file tracer from pruning it out of the deployment bundle.
-import 'web-push';
-const requireCjs = createRequire(import.meta.url);
-const webPush = requireCjs('web-push') as {
+// web-push v4 is ESM-only: load it with dynamic import() (require() of it
+// throws ERR_REQUIRE_ESM on runtimes without require(esm) support).
+type WebPushLib = {
   generateVAPIDKeys: () => {publicKey: string; privateKey: string};
   setVapidDetails: (subject: string, publicKey: string, privateKey: string) => void;
   sendNotification: (subscription: unknown, payload: string) => Promise<unknown>;
 };
+let webPushPromise: Promise<WebPushLib> | null = null;
+function loadWebPush(): Promise<WebPushLib> {
+  if (!webPushPromise) {
+    webPushPromise = import('web-push').then(
+      (m) =>
+        ((m as unknown as {default?: WebPushLib}).default ??
+          (m as unknown as WebPushLib)),
+    );
+  }
+  return webPushPromise;
+}
 import {getStorage} from './server/storage.ts';
 import {checkEmbeddable, fetchLinkPreview, normalizeAppUrl, type EmbedCheck} from './server/linkPreview.ts';
 import {cleanPastedUrl, normalizeAppLink} from './src/lib/url.ts';
@@ -1319,21 +1326,22 @@ function appendNotification(
 
 let vapidCache: {publicKey: string; privateKey: string; subject: string} | null = null;
 
-function getVapid(): {publicKey: string; privateKey: string; subject: string} {
+async function getVapid(): Promise<{publicKey: string; privateKey: string; subject: string}> {
   if (vapidCache) return vapidCache;
+  const wp = await loadWebPush();
   const pub = process.env.VAPID_PUBLIC_KEY?.trim();
   const priv = process.env.VAPID_PRIVATE_KEY?.trim();
   const subject = process.env.VAPID_SUBJECT?.trim() || 'mailto:admin@testpool.local';
   if (pub && priv) {
     vapidCache = {publicKey: pub, privateKey: priv, subject};
   } else {
-    const keys = webPush.generateVAPIDKeys();
+    const keys = wp.generateVAPIDKeys();
     vapidCache = {publicKey: keys.publicKey, privateKey: keys.privateKey, subject};
     console.warn(
       'VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY not set — generated ephemeral keys. Set them in env for stable push subscriptions.',
     );
   }
-  webPush.setVapidDetails(vapidCache.subject, vapidCache.publicKey, vapidCache.privateKey);
+  wp.setVapidDetails(vapidCache.subject, vapidCache.publicKey, vapidCache.privateKey);
   return vapidCache;
 }
 
@@ -1360,7 +1368,8 @@ async function pushLatestNotification(
     }
     if (excludeUid) memberUids.delete(excludeUid);
     if (memberUids.size === 0) return;
-    getVapid();
+    const wp = await loadWebPush();
+    await getVapid();
     const payload = JSON.stringify({
       title: 'TestPool',
       body: `${record.name}: ${n.message}`,
@@ -1374,10 +1383,7 @@ async function pushLatestNotification(
       const valid: typeof subs = [];
       for (const sub of subs) {
         try {
-          await webPush.sendNotification(
-            sub as unknown as Parameters<typeof webPush.sendNotification>[0],
-            payload,
-          );
+          await wp.sendNotification(sub, payload);
           valid.push(sub);
         } catch (err) {
           const status = (err as {statusCode?: number}).statusCode;
@@ -1657,9 +1663,10 @@ export function createApiApp(): Express {
   );
 
   // Web Push: public key for subscribe(), plus per-user subscription storage.
-  app.get('/api/push/vapid-public-key', (_req: Request, res: Response) => {
+  app.get('/api/push/vapid-public-key', async (_req: Request, res: Response) => {
     try {
-      res.json({publicKey: getVapid().publicKey});
+      const v = await getVapid();
+      res.json({publicKey: v.publicKey});
     } catch {
       res.json({publicKey: null});
     }

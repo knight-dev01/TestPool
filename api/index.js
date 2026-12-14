@@ -1,6 +1,5 @@
 // server.ts
 import crypto2 from "node:crypto";
-import { createRequire } from "node:module";
 import path2 from "node:path";
 import dotenv from "dotenv";
 import express from "express";
@@ -17,9 +16,6 @@ var firebase_applet_config_default = {
   oAuthClientId: "828807068817-bbonct56cad136vsom64558pujqjjep2.apps.googleusercontent.com",
   recaptchaSiteKey: ""
 };
-
-// server.ts
-import "web-push";
 
 // server/storage.ts
 import fs from "node:fs";
@@ -1607,8 +1603,15 @@ var MIN_CAMPAIGN_USERS = 5;
 var MAX_CAMPAIGN_USERS = 15;
 
 // server.ts
-var requireCjs = createRequire(import.meta.url);
-var webPush = requireCjs("web-push");
+var webPushPromise = null;
+function loadWebPush() {
+  if (!webPushPromise) {
+    webPushPromise = import("web-push").then(
+      (m) => m.default ?? m
+    );
+  }
+  return webPushPromise;
+}
 dotenv.config();
 var PORT = Number(process.env.PORT || 3e3);
 var USE_FIRESTORE = Boolean(process.env.FIREBASE_SERVICE_ACCOUNT?.trim());
@@ -2468,21 +2471,22 @@ function appendNotification(existing, item) {
   return [entry, ...existing || []].slice(0, 50);
 }
 var vapidCache = null;
-function getVapid() {
+async function getVapid() {
   if (vapidCache) return vapidCache;
+  const wp = await loadWebPush();
   const pub = process.env.VAPID_PUBLIC_KEY?.trim();
   const priv = process.env.VAPID_PRIVATE_KEY?.trim();
   const subject = process.env.VAPID_SUBJECT?.trim() || "mailto:admin@testpool.local";
   if (pub && priv) {
     vapidCache = { publicKey: pub, privateKey: priv, subject };
   } else {
-    const keys = webPush.generateVAPIDKeys();
+    const keys = wp.generateVAPIDKeys();
     vapidCache = { publicKey: keys.publicKey, privateKey: keys.privateKey, subject };
     console.warn(
       "VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY not set \u2014 generated ephemeral keys. Set them in env for stable push subscriptions."
     );
   }
-  webPush.setVapidDetails(vapidCache.subject, vapidCache.publicKey, vapidCache.privateKey);
+  wp.setVapidDetails(vapidCache.subject, vapidCache.publicKey, vapidCache.privateKey);
   return vapidCache;
 }
 async function pushLatestNotification(record, excludeUid) {
@@ -2500,7 +2504,8 @@ async function pushLatestNotification(record, excludeUid) {
     }
     if (excludeUid) memberUids.delete(excludeUid);
     if (memberUids.size === 0) return;
-    getVapid();
+    const wp = await loadWebPush();
+    await getVapid();
     const payload = JSON.stringify({
       title: "TestPool",
       body: `${record.name}: ${n.message}`,
@@ -2514,10 +2519,7 @@ async function pushLatestNotification(record, excludeUid) {
       const valid = [];
       for (const sub of subs) {
         try {
-          await webPush.sendNotification(
-            sub,
-            payload
-          );
+          await wp.sendNotification(sub, payload);
           valid.push(sub);
         } catch (err) {
           const status = err.statusCode;
@@ -2722,9 +2724,10 @@ function createApiApp() {
       }
     }
   );
-  app.get("/api/push/vapid-public-key", (_req, res) => {
+  app.get("/api/push/vapid-public-key", async (_req, res) => {
     try {
-      res.json({ publicKey: getVapid().publicKey });
+      const v = await getVapid();
+      res.json({ publicKey: v.publicKey });
     } catch {
       res.json({ publicKey: null });
     }
