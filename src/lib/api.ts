@@ -199,6 +199,28 @@ export async function submitLogApi(
   return data;
 }
 
+/** Rewrite your own submitted log. Evidence can't be changed through this. */
+export async function editLogApi(
+  campaignId: string,
+  logId: string,
+  payload: Partial<TestLog>,
+): Promise<{campaign: Campaign; log: TestLog}> {
+  const res = await fetch(
+    `/api/campaign/${encodeURIComponent(campaignId)}/log/${encodeURIComponent(logId)}`,
+    {
+      method: 'PUT',
+      headers: await authHeaders({'Content-Type': 'application/json'}),
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(await parseError(res, 'Failed to save changes'));
+  }
+  const data = (await res.json()) as {campaign: Campaign; log: TestLog};
+  saveCachedCampaign(data.campaign);
+  return data;
+}
+
 /**
  * Deletes the campaign everywhere: TestPool, its Drive evidence folder and
  * its Google Sheet (both moved to the Drive trash). Returns notes about

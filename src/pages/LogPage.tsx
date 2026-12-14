@@ -38,6 +38,7 @@ import {CelebrateArt, WaitingArt} from '../components/Illustrations.tsx';
 import {RulesOverlayModal} from '../components/RulesOverlayModal.tsx';
 import {
   checkDriveLinkApi,
+  editLogApi,
   type DriveVisibility,
   fetchCampaign,
   getEvidenceTargetApi,
@@ -129,6 +130,13 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     DriveVisibility | 'checking' | null
   >(null);
   const [submitted, setSubmitted] = useState<TestLog | null>(null);
+  // Edit mode (?edit=<logId>): rewriting a submitted log; evidence locked.
+  const [editLog, setEditLog] = useState<TestLog | null>(null);
+  const editPrefilled = useRef(false);
+  const editIdParam =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('edit')
+      : null;
   // Company Drive: evidence uploads straight into the admin's Drive.
   // Testers can attach several files to one log.
   const [evidenceMode, setEvidenceMode] = useState<'company' | 'link' | null>(null);
@@ -232,6 +240,11 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
 
   useEffect(() => {
     if (!user?.uid || draftRestored.current) return;
+    if (editIdParam) {
+      // Edit mode prefills from the submitted log, not the new-log draft.
+      draftRestored.current = true;
+      return;
+    }
     draftRestored.current = true;
     try {
       const raw = localStorage.getItem(draftKey);
@@ -287,7 +300,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
   }, [draftKey, user?.uid]);
 
   useEffect(() => {
-    if (!draftRestored.current || !user?.uid) return;
+    if (!draftRestored.current || !user?.uid || editIdParam) return;
     try {
       localStorage.setItem(
         draftKey,
@@ -379,6 +392,45 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
       active = false;
     };
   }, [campaignId, todayStr]);
+
+  // Edit mode: prefill from the submitted log once the campaign is loaded.
+  useEffect(() => {
+    if (!editIdParam || !campaign || editPrefilled.current) return;
+    const log = campaign.logs.find((l) => l.id === editIdParam);
+    editPrefilled.current = true;
+    if (!log) {
+      setError('That submission could not be found for editing.');
+      return;
+    }
+    setEditLog(log);
+    setProjectName(log.projectName || campaign.projectName || campaign.name);
+    setModuleName(log.moduleName || '');
+    setReleaseVersion(log.releaseVersion || 'v1.0');
+    setTestDesignedBy(log.testDesignedBy || '');
+    setTestDesignedDate(log.testDesignedDate || log.date);
+    setTesterName(log.testerName || '');
+    setDate(log.date);
+    setPrerequisite(log.prerequisite || '');
+    setDependencies(log.dependencies || '');
+    setPriority(log.priority);
+    setTestCaseId(log.testCaseId);
+    setTestTitle(log.testTitle || '');
+    setDescription(log.description || '');
+    setSteps(log.steps || '');
+    setInputs(log.inputs || '');
+    setExpectedOutput(log.expectedOutput || '');
+    setPostCondition(log.postCondition || '');
+    setActualOutput(log.actualOutput || '');
+    setTestResult(log.testResult);
+    setSeverity(log.severity);
+    setDevice(log.device || '');
+    setComments(log.comments || '');
+    setEvidenceNote(log.evidenceNote || '');
+    setCustomValues(log.customValues || {});
+    if (log.screenshotUrl && !log.screenshotUrl.startsWith('data:image/')) {
+      setScreenshotUrl(log.screenshotUrl);
+    }
+  }, [campaign, editIdParam]);
 
   const previewXp = campaign
     ? calculateLogXp(testResult, severity, false, campaign.pointsConfig)
@@ -538,7 +590,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
       }, 50);
       return;
     }
-    if (useCompanyDrive) {
+    if (!editLog && useCompanyDrive) {
       if (recordingRef.current) {
         setError('Stop the recording first — it attaches as evidence when it stops.');
         return;
@@ -551,7 +603,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         setError('Upload your evidence');
         return;
       }
-    } else if (!isValidGoogleDriveUrl(screenshotUrl)) {
+    } else if (!editLog && !isValidGoogleDriveUrl(screenshotUrl)) {
       setError('Add a Google Drive link to your evidence');
       return;
     }
@@ -567,7 +619,30 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     setSubmitting(true);
     setError('');
     try {
-      const result = await submitLogApi({
+      const result = editLog
+        ? await editLogApi(campaign.id, editLog.id, {
+            date,
+            projectName: projectName.trim() || campaign.projectName || campaign.name,
+            moduleName: moduleName.trim(),
+            releaseVersion: releaseVersion.trim(),
+            testDesignedBy: testDesignedBy.trim() || testerName.trim(),
+            testDesignedDate: testDesignedDate || date,
+            dependencies: dependencies.trim(),
+            testTitle: testTitle.trim(),
+            description: description.trim(),
+            priority,
+            prerequisite: prerequisite.trim(),
+            steps: steps.trim(),
+            inputs: inputs.trim(),
+            expectedOutput: expectedOutput.trim(),
+            postCondition: postCondition.trim(),
+            actualOutput: actualOutput.trim(),
+            device: device.trim(),
+            comments: comments.trim(),
+            evidenceNote: evidenceNote.trim(),
+            ...(Object.keys(customValues).length > 0 ? {customValues} : {}),
+          })
+        : await submitLogApi({
         campaignId: campaign.id,
         testerName: testerName.trim(),
         date,
@@ -752,6 +827,13 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
             Share to WhatsApp
           </a>
           <div className={`mt-2 grid gap-2 ${compact ? 'grid-cols-1' : 'grid-cols-2'}`}>
+            <button
+              type="button"
+              onClick={() => onNavigate(`/campaign/${campaign.id}/log?edit=${submitted.id}`)}
+              className="min-h-[46px] px-4 py-2 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-sm font-semibold rounded-xl cursor-pointer spring-btn"
+            >
+              Edit submission
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -1334,7 +1416,51 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
             </div>
 
             {/* Evidence: company Drive upload (preferred) */}
-            {useCompanyDrive && (
+            {editLog ? (
+              <div className="pt-4 border-t border-slate-200 space-y-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Evidence (already submitted — locked)
+                  </label>
+                  <p className="text-[11px] text-slate-500">
+                    Evidence can&apos;t be replaced after submitting. You can rewrite
+                    everything else about this test case.
+                  </p>
+                </div>
+                <ul className="flex flex-wrap gap-1.5">
+                  {(editLog.evidenceFiles || []).map((f) => (
+                    <li key={f.fileId}>
+                      <a
+                        href={`https://drive.google.com/file/d/${encodeURIComponent(f.fileId)}/view`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 hover:underline max-w-full"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate max-w-[220px]">{f.name}</span>
+                      </a>
+                    </li>
+                  ))}
+                  {!(editLog.evidenceFiles?.length) &&
+                    editLog.screenshotUrl &&
+                    (editLog.screenshotUrl.startsWith('data:image/') ? (
+                      <li className="text-xs text-slate-600">Inline image evidence (in TestPool)</li>
+                    ) : (
+                      <li>
+                        <a
+                          href={editLog.screenshotUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 hover:underline max-w-full"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate max-w-[260px]">Evidence file</span>
+                        </a>
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            ) : useCompanyDrive && (
               <div className="pt-4 border-t border-slate-200 space-y-2.5">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
@@ -1449,7 +1575,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
             )}
 
             {/* Fallback: Google Drive evidence link */}
-            {!useCompanyDrive && (
+            {!useCompanyDrive && !editLog && (
             <div className="pt-4 border-t border-slate-200 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -1682,8 +1808,12 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
             >
               {submitting ? <Spinner className="w-5 h-5" /> : <CheckCircle2 className="w-5 h-5" />}
               {submitting
-                ? 'Logging your test…'
-                : `Submit Test Case (+${previewXp} Pts)`}
+                ? editLog
+                  ? 'Saving changes…'
+                  : 'Logging your test…'
+                : editLog
+                  ? 'Save changes (evidence stays locked)'
+                  : `Submit Test Case (+${previewXp} Pts)`}
             </button>
           </form>
         </div>

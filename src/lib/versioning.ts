@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.26.3';
+export const PLATFORM_VERSION = 'v1.27.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.27.0',
+    title: 'Rewrite Your Submissions (Evidence Locked)',
+    highlights: [
+      'Testers can now edit their own submitted test cases — title, steps, results text, device, custom fields and more — from the success screen (“Edit submission”) or the Edit button on My-page recent logs.',
+      'Evidence is locked during editing: already-uploaded files stay attached and cannot be replaced or re-uploaded.',
+    ],
+  },
   {
     version: 'v1.26.3',
     title: 'Push Library Loads Via Dynamic Import',
