@@ -6,7 +6,9 @@ import express from 'express';
 import type {Express, NextFunction, Request, Response} from 'express';
 import firebaseAppletConfig from './firebase-applet-config.json' with {type: 'json'};
 // web-push is CommonJS without an ESM default export; require it explicitly
-// so the bundled serverless function can load it at runtime.
+// so the bundled serverless function can load it at runtime. The bare import
+// keeps Vercel's file tracer from pruning it out of the deployment bundle.
+import 'web-push';
 const requireCjs = createRequire(import.meta.url);
 const webPush = requireCjs('web-push') as {
   generateVAPIDKeys: () => {publicKey: string; privateKey: string};

@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.26.1';
+export const PLATFORM_VERSION = 'v1.26.2';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,13 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.26.2',
+    title: 'Push Library Included In Deployment',
+    highlights: [
+      'Ensured web-push is statically traced into the serverless bundle (side-effect import alongside createRequire), so production functions load it reliably instead of failing at startup.',
+    ],
+  },
   {
     version: 'v1.26.1',
     title: 'API Startup Fixed (Google Sign-In 500)',

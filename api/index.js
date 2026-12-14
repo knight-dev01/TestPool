@@ -18,6 +18,9 @@ var firebase_applet_config_default = {
   recaptchaSiteKey: ""
 };
 
+// server.ts
+import "web-push";
+
 // server/storage.ts
 import fs from "node:fs";
 import path from "node:path";
