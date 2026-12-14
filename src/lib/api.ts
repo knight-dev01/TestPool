@@ -129,10 +129,12 @@ export async function runAdminActionApi(
       | 'update_severity'
       | 'toggle_lock'
       | 'delete_log'
+      | 'set_admin_comment'
       | 'set_manual_xp';
     logId?: string;
     severity?: TestSeverity;
     manualXp?: number | null;
+    comment?: string;
   },
 ): Promise<Campaign> {
   const res = await fetch(

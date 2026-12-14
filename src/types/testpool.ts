@@ -108,6 +108,7 @@ export interface CampaignNotification {
     | 'evidence_added'
     | 'version_updated'
     | 'duplicate_flagged'
+    | 'admin_comment'
     | 'pool_updated';
   actorName: string;
   message: string;
@@ -172,6 +173,10 @@ export interface TestLog {
   evidenceFiles?: {fileId: string; name: string; mimeType: string; size?: number}[];
   /** Admin accepted this improvement as substantial (counts for the rules). */
   accepted?: boolean;
+  /** Admin response/comment on this submission (shown to the tester). */
+  adminComment?: string;
+  adminCommentBy?: string;
+  adminCommentAt?: string;
   /** Tester's description of what the evidence shows. */
   evidenceNote?: string;
   /** Uploaded file details (company Drive uploads). */

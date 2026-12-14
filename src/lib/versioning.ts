@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.21.2';
+export const PLATFORM_VERSION = 'v1.22.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.22.0',
+    title: 'Admin Responses On Submissions',
+    highlights: [
+      'Admins can now write a response/comment on any submission from the submissions list or its detail view — including the approval tags (Original/Duplicate, Accepted for improvements, Pass/Fail) shown right there.',
+      'Rows with a response get a highlighted comment button; testers see the response in their activity feed, and it exports in CSV.',
+    ],
+  },
   {
     version: 'v1.21.2',
     title: 'Recordings Upload On Stop',

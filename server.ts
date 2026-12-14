@@ -3176,6 +3176,7 @@ export function createApiApp(): Express {
           logId?: string;
           severity?: TestSeverity;
           manualXp?: number | null;
+          comment?: string;
         };
 
         const nowIsoAction = new Date().toISOString();
@@ -3280,6 +3281,33 @@ export function createApiApp(): Express {
                 }
               : l,
           );
+        } else if (body.action === 'set_admin_comment' && body.logId) {
+          const target = record.logs.find((l) => l.id === body.logId);
+          if (!target) {
+            res.status(404).json({error: 'Log not found'});
+            return;
+          }
+          const comment = String(body.comment || '').trim().slice(0, 1000);
+          record.logs = record.logs.map((l) =>
+            l.id === body.logId
+              ? {
+                  ...l,
+                  ...(comment
+                    ? {adminComment: comment, adminCommentBy: authUser.name, adminCommentAt: nowIsoAction}
+                    : {adminComment: undefined, adminCommentBy: undefined, adminCommentAt: undefined}),
+                  version: (l.version ?? 1) + 1,
+                  updatedAt: nowIsoAction,
+                }
+              : l,
+          );
+          if (comment) {
+            record.notifications = appendNotification(record.notifications, {
+              type: 'admin_comment',
+              actorName: authUser.name,
+              testCaseId: target.testCaseId,
+              message: `${target.testCaseId} admin response: ${comment.slice(0, 160)}`,
+            });
+          }
         } else if (body.action === 'delete_log' && body.logId) {
           record.logs = record.logs.filter((l) => l.id !== body.logId);
         } else {

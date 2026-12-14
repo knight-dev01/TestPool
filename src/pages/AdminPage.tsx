@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Eye,
   Lock,
+  MessageSquare,
   RotateCcw,
   Save,
   Trash2,
@@ -63,6 +64,10 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [previewLog, setPreviewLog] = useState<TestLog | null>(null);
+  const [commentDraft, setCommentDraft] = useState('');
+  useEffect(() => {
+    setCommentDraft(previewLog?.adminComment ?? '');
+  }, [previewLog?.id]);
   const [editingXpLogId, setEditingXpLogId] = useState<string | null>(null);
   const [editingXpValue, setEditingXpValue] = useState('');
 
@@ -155,10 +160,12 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       | 'update_severity'
       | 'toggle_lock'
       | 'delete_log'
+      | 'set_admin_comment'
       | 'set_manual_xp',
     logId?: string,
     severity?: TestSeverity,
     manualXp?: number | null,
+    comment?: string,
   ) {
     if (!campaign) return;
     setBusyId(logId || action);
@@ -169,8 +176,13 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
         logId,
         severity,
         manualXp,
+        comment,
       });
       setCampaign(updated);
+      if (previewLog && logId && previewLog.id === logId) {
+        const fresh = updated.logs.find((l) => l.id === logId);
+        if (fresh) setPreviewLog(fresh);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Action failed');
     } finally {
@@ -306,6 +318,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       'Points',
       'Google Drive Evidence',
       'Evidence Shows',
+      'Admin Response',
       'Log Version',
       ...customFields.map((f) => f.label),
     ];
@@ -337,6 +350,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       l.xp,
       esc(l.screenshotUrl.startsWith('data:image/') ? '[Inline Image]' : l.screenshotUrl),
       esc(l.evidenceNote || ''),
+      esc(l.adminComment || ''),
       l.version ?? 1,
       ...customFields.map((f) => esc(l.customValues?.[f.id] ?? '')),
     ]);
@@ -867,6 +881,18 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                                 className="min-h-[36px] min-w-[36px] p-1.5 rounded-lg border border-slate-300 text-slate-700 hover:text-slate-900 hover:bg-slate-100 inline-flex items-center justify-center cursor-pointer"
                               >
                                 <Eye className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPreviewLog(log)}
+                                title={log.adminComment ? 'Admin response on this submission' : 'Add admin response'}
+                                className={`min-h-[36px] min-w-[36px] p-1.5 rounded-lg border inline-flex items-center justify-center cursor-pointer ${
+                                  log.adminComment
+                                    ? 'border-amber-300 bg-amber-100 text-amber-800'
+                                    : 'border-slate-300 text-slate-700 hover:text-slate-900 hover:bg-slate-100'
+                                }`}
+                              >
+                                <MessageSquare className="w-4 h-4" />
                               </button>
                               <button
                                 type="button"
@@ -1425,6 +1451,102 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                     previewLog.updatedAt !== previewLog.createdAt &&
                     ` · Updated ${new Date(previewLog.updatedAt).toLocaleString()}`}
                 </p>
+              </div>
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 space-y-2.5">
+                <div className="text-xs font-bold text-slate-700">Admin response</div>
+                <div className="flex flex-wrap gap-1.5">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                      previewLog.isDuplicate
+                        ? 'bg-violet-100 text-violet-800 border border-violet-300'
+                        : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                    }`}
+                  >
+                    {previewLog.isDuplicate ? 'Duplicate' : 'Original'}
+                  </span>
+                  {previewLog.severity === 'Improvement' && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                        previewLog.accepted
+                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                          : 'bg-white text-slate-600 border-slate-300'
+                      }`}
+                    >
+                      {previewLog.accepted ? '✓ Accepted' : 'Not accepted'}
+                    </span>
+                  )}
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                      previewLog.testResult === 'Pass'
+                        ? 'bg-sky-100 text-sky-800 border-sky-300'
+                        : 'bg-rose-100 text-rose-800 border-rose-300'
+                    }`}
+                  >
+                    {previewLog.testResult}
+                  </span>
+                </div>
+                {previewLog.adminComment ? (
+                  <div className="text-sm text-slate-800">
+                    <p className="whitespace-pre-wrap break-words">{previewLog.adminComment}</p>
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      — {previewLog.adminCommentBy || 'Admin'}
+                      {previewLog.adminCommentAt
+                        ? ` · ${new Date(previewLog.adminCommentAt).toLocaleString()}`
+                        : ''}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-500">No admin response yet.</p>
+                )}
+                <textarea
+                  rows={3}
+                  value={commentDraft}
+                  onChange={(e) => setCommentDraft(e.target.value)}
+                  placeholder="Write a response to this tester, e.g. what was approved, what to fix, or why it's a duplicate…"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
+                  maxLength={1000}
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busyId === previewLog.id}
+                    onClick={() =>
+                      void handleAction(
+                        'set_admin_comment',
+                        previewLog.id,
+                        undefined,
+                        undefined,
+                        commentDraft,
+                      )
+                    }
+                    className="min-h-[38px] px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    {busyId === previewLog.id ? 'Saving…' : 'Save response'}
+                  </button>
+                  {previewLog.adminComment && (
+                    <button
+                      type="button"
+                      disabled={busyId === previewLog.id}
+                      onClick={() => {
+                        setCommentDraft('');
+                        void handleAction(
+                          'set_admin_comment',
+                          previewLog.id,
+                          undefined,
+                          undefined,
+                          '',
+                        );
+                      }}
+                      className="text-xs font-semibold text-rose-700 hover:underline cursor-pointer disabled:opacity-50"
+                    >
+                      Clear response
+                    </button>
+                  )}
+                  <span className="text-[11px] text-slate-500">
+                    The tester sees this response.
+                  </span>
+                </div>
               </div>
               {previewLog.screenshotUrl && (
                 <div>
