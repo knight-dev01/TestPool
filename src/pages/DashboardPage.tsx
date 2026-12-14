@@ -9,6 +9,7 @@ import {
   Copy,
   ExternalLink,
   MessageSquare,
+  Pencil,
   Plus,
   Settings,
   Share2,
@@ -83,6 +84,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
   const [addingStaff, setAddingStaff] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [responsesVisible, setResponsesVisible] = useState(5);
+  const [submissionsVisible, setSubmissionsVisible] = useState(10);
   const [staffError, setStaffError] = useState('');
 
   useEffect(() => {
@@ -673,6 +675,70 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
               }}
             />
           </div>
+          {/* Own submissions with edit (rewrite text; evidence locked). */}
+          {myStanding &&
+            campaign.logs.some((l) => l.testerId === myStanding.tester.id) && (
+              <div className="mb-4 bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-2.5 spring-card">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-display text-base font-bold text-slate-900">
+                    Your submissions
+                  </h2>
+                  <span className="text-[11px] text-slate-500">
+                    Tap Edit to rewrite one — evidence stays locked
+                  </span>
+                </div>
+                <ul className="divide-y divide-slate-100">
+                  {[...campaign.logs]
+                    .filter((l) => l.testerId === myStanding.tester.id)
+                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                    .slice(0, submissionsVisible)
+                    .map((l) => (
+                      <li key={l.id} className="py-2.5 flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono-num text-xs font-bold text-slate-900">
+                              {l.testCaseId}
+                            </span>
+                            <ResultPill result={l.testResult} />
+                            <SeverityPill severity={l.severity} />
+                            {l.isDuplicate && <DuplicatePill />}
+                            {l.adminComment && (
+                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                                Admin responded
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-sm font-semibold text-slate-900 truncate mt-0.5">
+                            {l.testTitle || l.description}
+                          </p>
+                          <p className="text-[11px] text-slate-500 font-mono-num">
+                            {l.date} · +{l.xp} pts · v{l.version ?? 1}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate(`/campaign/${campaign.id}/log?edit=${l.id}`)}
+                          title="Rewrite this submission (evidence stays locked)"
+                          className="shrink-0 min-h-[36px] px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+                {campaign.logs.filter((l) => l.testerId === myStanding.tester.id).length >
+                  submissionsVisible && (
+                  <button
+                    type="button"
+                    onClick={() => setSubmissionsVisible((n) => n + 10)}
+                    className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer"
+                  >
+                    Show more submissions
+                  </button>
+                )}
+              </div>
+            )}
           <div className="mb-4">
             <SideBySideBar
               campaignId={campaign.id}

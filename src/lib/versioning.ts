@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.27.0';
+export const PLATFORM_VERSION = 'v1.27.1';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,13 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.27.1',
+    title: 'Edit Submissions From Overview',
+    highlights: [
+      'The tester Overview now has a Your submissions list (newest first, with result/severity/duplicate tags and an Admin responded badge where relevant), each row with an Edit button to rewrite it — evidence stays locked.',
+    ],
+  },
   {
     version: 'v1.27.0',
     title: 'Rewrite Your Submissions (Evidence Locked)',
