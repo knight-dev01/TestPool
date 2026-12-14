@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.25.0';
+export const PLATFORM_VERSION = 'v1.26.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,15 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.26.0',
+    title: 'Closed-Tab Push + Designed PDF Reports',
+    highlights: [
+      'True background push: optional browser push subscription (self-hosted Web Push/VAPID, no external service) delivers notifications even with TestPool closed — enable it from the bell.',
+      'PDF reports redesigned: dark cover band, ruled section headings, every tester starts a new page, a Contents page with one-click links plus PDF bookmarks for navigation.',
+      'Per-submission PDF: the file button on each submissions row exports that single log (every field + evidence links) as its own PDF.',
+    ],
+  },
   {
     version: 'v1.25.0',
     title: 'Notifications Without External Tools',

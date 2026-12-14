@@ -391,6 +391,8 @@ export interface ServerUserRecord extends AuthUser {
   /** The company's single shared Google Sheet (server-only), if created. */
   companySheetId?: string;
   companySheetUrl?: string;
+  /** Web Push subscriptions for closed-tab notifications (server-only). */
+  pushSubscriptions?: {endpoint: string; keys: {p256dh: string; auth: string}}[];
   /** Admin's connected company Drive (server-only; refresh token encrypted). */
   companyDrive?: {
     refreshTokenEnc: string;

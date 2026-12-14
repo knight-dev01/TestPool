@@ -1,7 +1,7 @@
 import {Bell, BellRing} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 import {fetchCampaigns} from '../lib/api.ts';
-import {useAuth} from '../lib/auth.ts';
+import {getAuthToken, useAuth} from '../lib/auth.ts';
 import {isCompactWindow} from '../lib/sideBySide.ts';
 import type {CampaignNotification} from '../types/testpool.ts';
 
@@ -55,6 +55,68 @@ async function browserNotify(title: string, body: string, url: string): Promise<
   }
 }
 
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = window.atob(base64);
+  const output = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) output[i] = raw.charCodeAt(i);
+  return output;
+}
+
+/**
+ * Subscribes this browser for closed-tab Web Push (self-hosted VAPID) and
+ * registers the subscription with the server. Idempotent.
+ */
+async function syncPushSubscription(): Promise<boolean> {
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return false;
+    const keyRes = await fetch('/api/push/vapid-public-key');
+    if (!keyRes.ok) return false;
+    const {publicKey} = (await keyRes.json()) as {publicKey: string | null};
+    if (!publicKey) return false;
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
+      });
+    }
+    const token = await getAuthToken();
+    if (!token) return false;
+    const res = await fetch('/api/push/subscribe', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`},
+      body: JSON.stringify({subscription: sub.toJSON()}),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function removePushSubscription(): Promise<boolean> {
+  try {
+    if (!('serviceWorker' in navigator)) return false;
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (!sub) return true;
+    const endpoint = sub.endpoint;
+    const token = await getAuthToken();
+    if (token) {
+      await fetch('/api/push/unsubscribe', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`},
+        body: JSON.stringify({endpoint}),
+      }).catch(() => {});
+    }
+    return await sub.unsubscribe();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * In-app notification centre + optional browser notifications, built only on
  * campaign activity the server already stores — no external email/push
@@ -70,8 +132,22 @@ export function NotificationBell({onNavigate}: {onNavigate: (path: string) => vo
   const [perm, setPerm] = useState<string>(
     'Notification' in window ? Notification.permission : 'unsupported',
   );
+  const [subscribed, setSubscribed] = useState(false);
   const notifiedRef = useRef<Set<string> | null>(null);
   const pollingRef = useRef(false);
+
+  // If notifications were already granted, make sure this browser has a
+  // Web Push subscription registered (covers closed-tab delivery).
+  useEffect(() => {
+    if (!user || !('Notification' in window) || Notification.permission !== 'granted') return;
+    let active = true;
+    void syncPushSubscription().then((ok) => {
+      if (active) setSubscribed(ok);
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!user) return;
@@ -152,12 +228,19 @@ export function NotificationBell({onNavigate}: {onNavigate: (path: string) => vo
     const result = await Notification.requestPermission();
     setPerm(result);
     if (result === 'granted') {
+      const ok = await syncPushSubscription();
+      setSubscribed(ok);
       void browserNotify(
         'TestPool notifications on',
         'You’ll be notified here when campaigns change — including admin responses.',
         '/',
       );
     }
+  }
+
+  async function disableBrowserPush() {
+    const ok = await removePushSubscription();
+    if (ok) setSubscribed(false);
   }
 
   return (
@@ -223,9 +306,22 @@ export function NotificationBell({onNavigate}: {onNavigate: (path: string) => vo
             )}
             <div className="pt-2 border-t border-slate-100">
               {perm === 'granted' ? (
-                <p className="text-[11px] font-semibold text-emerald-700">
-                  Browser notifications are on — new activity pops up here too.
-                </p>
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold text-emerald-700">
+                    {subscribed
+                      ? 'Browser push is on — notifications arrive even with TestPool closed.'
+                      : 'Browser notifications are on for open tabs. Push subscription could not be registered on this browser.'}
+                  </p>
+                  {subscribed && (
+                    <button
+                      type="button"
+                      onClick={() => void disableBrowserPush()}
+                      className="text-[11px] font-semibold text-slate-600 hover:underline cursor-pointer"
+                    >
+                      Turn off browser push
+                    </button>
+                  )}
+                </div>
               ) : perm === 'denied' ? (
                 <p className="text-[11px] text-slate-500">
                   Browser notifications are blocked for this site in your browser settings.

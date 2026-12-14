@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import express from 'express';
 import type {Express, NextFunction, Request, Response} from 'express';
 import firebaseAppletConfig from './firebase-applet-config.json' with {type: 'json'};
+import webPush from 'web-push';
 import {getStorage} from './server/storage.ts';
 import {checkEmbeddable, fetchLinkPreview, normalizeAppUrl, type EmbedCheck} from './server/linkPreview.ts';
 import {cleanPastedUrl, normalizeAppLink} from './src/lib/url.ts';
@@ -185,6 +186,7 @@ function sanitizeUser(user: ServerUserRecord): AuthUser {
     companyDrive: _cd,
     companySheetId: _csid,
     companySheetUrl: _csurl,
+    pushSubscriptions: _psub,
     ...pub
   } = user;
   return {...pub, isSuperAdmin: isSuperAdminEmail(user.email)};
@@ -1303,6 +1305,91 @@ function appendNotification(
   return [entry, ...(existing || [])].slice(0, 50);
 }
 
+/* ---------------- Web Push (self-hosted, no external service) ---------------- */
+
+let vapidCache: {publicKey: string; privateKey: string; subject: string} | null = null;
+
+function getVapid(): {publicKey: string; privateKey: string; subject: string} {
+  if (vapidCache) return vapidCache;
+  const pub = process.env.VAPID_PUBLIC_KEY?.trim();
+  const priv = process.env.VAPID_PRIVATE_KEY?.trim();
+  const subject = process.env.VAPID_SUBJECT?.trim() || 'mailto:admin@testpool.local';
+  if (pub && priv) {
+    vapidCache = {publicKey: pub, privateKey: priv, subject};
+  } else {
+    const keys = webPush.generateVAPIDKeys();
+    vapidCache = {publicKey: keys.publicKey, privateKey: keys.privateKey, subject};
+    console.warn(
+      'VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY not set — generated ephemeral keys. Set them in env for stable push subscriptions.',
+    );
+  }
+  webPush.setVapidDetails(vapidCache.subject, vapidCache.publicKey, vapidCache.privateKey);
+  return vapidCache;
+}
+
+/**
+ * Sends the campaign's newest notification as a Web Push to every member
+ * (owner, co-admins, testers) except the actor. Dead subscriptions (404/410)
+ * are pruned. Fire-and-forget: never blocks the triggering request.
+ */
+async function pushLatestNotification(
+  record: ServerCampaignRecord,
+  excludeUid?: string,
+): Promise<void> {
+  try {
+    const n = record.notifications?.[0];
+    if (!n) return;
+    const companyId = campaignCompanyId(record);
+    const memberUids = new Set<string>();
+    if (record.ownerId) memberUids.add(record.ownerId);
+    for (const t of record.testers) if (t.userId) memberUids.add(t.userId);
+    for (const u of await listUsers()) {
+      if (u.accountRole === 'admin' && companyIdOfUser(u) === companyId) {
+        memberUids.add(u.uid);
+      }
+    }
+    if (excludeUid) memberUids.delete(excludeUid);
+    if (memberUids.size === 0) return;
+    getVapid();
+    const payload = JSON.stringify({
+      title: 'TestPool',
+      body: `${record.name}: ${n.message}`,
+      url: `/campaign/${record.id}`,
+      tag: n.id,
+    });
+    for (const uid of memberUids) {
+      const user = await getUserByUid(uid);
+      const subs = user?.pushSubscriptions || [];
+      if (!user || subs.length === 0) continue;
+      const valid: typeof subs = [];
+      for (const sub of subs) {
+        try {
+          await webPush.sendNotification(
+            sub as unknown as Parameters<typeof webPush.sendNotification>[0],
+            payload,
+          );
+          valid.push(sub);
+        } catch (err) {
+          const status = (err as {statusCode?: number}).statusCode;
+          if (status === 404 || status === 410) {
+            // subscription gone: prune silently
+          } else {
+            valid.push(sub);
+            console.error('Push send failed:', err);
+          }
+        }
+      }
+      if (valid.length !== subs.length) {
+        user.pushSubscriptions = valid;
+        user.updatedAt = new Date().toISOString();
+        await saveUserRecord(user);
+      }
+    }
+  } catch (err) {
+    console.error('pushLatestNotification failed:', err);
+  }
+}
+
 function sanitizeNumber(value: unknown, fallback: number, min = 0): number {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
@@ -1556,6 +1643,62 @@ export function createApiApp(): Express {
         console.error('PUT /api/company/hide-money error:', err);
         res.status(500).json({error: 'Failed to save money visibility'});
       }
+    },
+  );
+
+  // Web Push: public key for subscribe(), plus per-user subscription storage.
+  app.get('/api/push/vapid-public-key', (_req: Request, res: Response) => {
+    try {
+      res.json({publicKey: getVapid().publicKey});
+    } catch {
+      res.json({publicKey: null});
+    }
+  });
+
+  app.post(
+    '/api/push/subscribe',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const sub = (req.body || {}).subscription as
+        | {endpoint?: unknown; keys?: {p256dh?: unknown; auth?: unknown}}
+        | undefined;
+      const endpoint = typeof sub?.endpoint === 'string' ? sub.endpoint : '';
+      const p256dh = typeof sub?.keys?.p256dh === 'string' ? sub.keys.p256dh : '';
+      const auth = typeof sub?.keys?.auth === 'string' ? sub.keys.auth : '';
+      if (!endpoint || !p256dh || !auth) {
+        res.status(400).json({error: 'Invalid push subscription'});
+        return;
+      }
+      const user = await getUserByUid(req.authUser!.uid);
+      if (!user) {
+        res.status(404).json({error: 'User not found'});
+        return;
+      }
+      const subs = (user.pushSubscriptions || []).filter((s) => s.endpoint !== endpoint);
+      subs.push({endpoint, keys: {p256dh, auth}});
+      user.pushSubscriptions = subs.slice(-5);
+      user.updatedAt = new Date().toISOString();
+      await saveUserRecord(user);
+      res.json({ok: true});
+    },
+  );
+
+  app.post(
+    '/api/push/unsubscribe',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const endpoint = String((req.body || {}).endpoint || '');
+      const user = await getUserByUid(req.authUser!.uid);
+      if (!user) {
+        res.status(404).json({error: 'User not found'});
+        return;
+      }
+      user.pushSubscriptions = (user.pushSubscriptions || []).filter(
+        (s) => s.endpoint !== endpoint,
+      );
+      user.updatedAt = new Date().toISOString();
+      await saveUserRecord(user);
+      res.json({ok: true});
     },
   );
 
@@ -2966,6 +3109,7 @@ export function createApiApp(): Express {
               console.error('Sharing info files failed:', err);
             }
           }
+          if (shouldBumpVersion) void pushLatestNotification(updated, authUser.uid);
           res.json({campaign: sanitizeCampaign(updated, authUser)});
           return;
         }
@@ -3313,6 +3457,14 @@ export function createApiApp(): Express {
         } else {
           res.status(400).json({error: 'Unsupported admin action'});
           return;
+        }
+
+        if (
+          ['toggle_lock', 'toggle_accept', 'toggle_duplicate', 'update_severity', 'set_admin_comment'].includes(
+            body.action || '',
+          )
+        ) {
+          void pushLatestNotification(record, authUser.uid);
         }
 
         const updated = recalculateAllLogs(record);
@@ -3759,6 +3911,7 @@ export function createApiApp(): Express {
             console.error('Filing evidence in company Drive failed:', err),
           );
         }
+        void pushLatestNotification(updated, authUser.uid);
 
         res.status(201).json({
           campaign: sanitizeCampaign(updated, authUser),
@@ -4497,6 +4650,7 @@ export function createApiApp(): Express {
         message: `${authUser.name} started the campaign: ${days} day${days === 1 ? '' : 's'}, ${record.startDate} to ${record.endDate}`,
       });
       await saveCampaignRecord(record);
+      void pushLatestNotification(record, authUser.uid);
       res.json({campaign: sanitizeCampaign(record, authUser)});
     },
   );
@@ -4573,6 +4727,7 @@ export function createApiApp(): Express {
         message,
       });
       await saveCampaignRecord(record);
+      void pushLatestNotification(record, authUser.uid);
       res.json({campaign: sanitizeCampaign(record, authUser)});
     },
   );

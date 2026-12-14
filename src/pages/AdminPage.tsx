@@ -40,7 +40,7 @@ import {
   getLocalDateString,
 } from '../lib/calculate.ts';
 import {getCachedCampaign} from '../lib/storage.ts';
-import {exportAllSubmissionsPdf, exportTesterPdf} from '../lib/pdfExport.ts';
+import {exportAllSubmissionsPdf, exportLogPdf, exportTesterPdf} from '../lib/pdfExport.ts';
 import {
   MAX_CAMPAIGN_USERS,
   MIN_CAMPAIGN_USERS,
@@ -405,6 +405,19 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     }
   }
 
+  async function handleExportLogPdf(log: TestLog) {
+    if (!campaign || pdfBusy) return;
+    setPdfBusy(log.id);
+    setError('');
+    try {
+      await exportLogPdf(campaign, log);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'PDF export failed');
+    } finally {
+      setPdfBusy(null);
+    }
+  }
+
   async function handleClone(e: React.FormEvent) {
     e.preventDefault();
     if (!campaign) return;
@@ -739,6 +752,34 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
             />
           </div>
 
+          {campaign.testers.length > 0 && (
+            <div className="mb-4 flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-semibold text-slate-600 mr-1">
+                Export one tester’s submissions:
+              </span>
+              {campaign.testers.map((t) => {
+                const count = campaign.logs.filter((l) => l.testerId === t.id).length;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    disabled={Boolean(pdfBusy) || count === 0}
+                    onClick={() => void handleExportTesterPdf(t.id)}
+                    title={
+                      count === 0
+                        ? `${t.name} has no submissions yet`
+                        : `Export ${t.name}’s ${count} submission${count === 1 ? '' : 's'} as PDF`
+                    }
+                    className="min-h-[34px] px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    {pdfBusy === t.id ? 'Building…' : `${t.name} (${count})`}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
             {filteredLogs.length === 0 ? (
               <div className="p-8 text-center text-sm text-slate-500">
@@ -945,6 +986,16 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                                 }`}
                               >
                                 <MessageSquare className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={Boolean(pdfBusy)}
+                                onClick={() => void handleExportLogPdf(log)}
+                                title="Export this submission as PDF"
+                                aria-label={`Export ${log.testCaseId} as PDF`}
+                                className="min-h-[36px] min-w-[36px] p-1.5 rounded-lg border border-slate-300 text-slate-700 hover:text-slate-900 hover:bg-slate-100 inline-flex items-center justify-center cursor-pointer disabled:opacity-40"
+                              >
+                                <FileText className="w-4 h-4" />
                               </button>
                               <button
                                 type="button"

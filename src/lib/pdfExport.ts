@@ -29,6 +29,7 @@ function driveUrl(fileId: string): string {
 
 class Writer {
   y = 16;
+  toc: {title: string; page: number}[] = [];
   constructor(readonly doc: JsPdfInstance) {}
 
   ensure(height: number): void {
@@ -36,6 +37,19 @@ class Writer {
       this.doc.addPage();
       this.y = 16;
     }
+  }
+
+  newPage(): void {
+    this.doc.addPage();
+    this.y = 16;
+  }
+
+  rule(): void {
+    this.ensure(4);
+    this.doc.setDrawColor(203, 213, 225);
+    this.doc.setLineWidth(0.4);
+    this.doc.line(MARGIN, this.y, PAGE_W - MARGIN, this.y);
+    this.y += 3;
   }
 
   para(
@@ -83,8 +97,10 @@ class Writer {
 
   heading(text: string): void {
     this.ensure(12);
+    this.toc.push({title: text, page: this.doc.getCurrentPageInfo().pageNumber});
     this.y += 3;
-    this.para(text, {size: 13, bold: true, color: [15, 23, 42], gap: 2});
+    this.para(text, {size: 13, bold: true, color: [15, 23, 42], gap: 1});
+    this.rule();
   }
 }
 
@@ -132,6 +148,7 @@ function writeLog(w: Writer, campaign: Campaign, log: TestLog): void {
     }${log.severity === 'Improvement' && log.accepted ? ' · Accepted' : ''} · ${log.xp} pts`,
     {size: 11, bold: true, gap: 1},
   );
+  w.rule();
   w.kv('Title', log.testTitle || log.description);
   w.kv('Date', `${log.date} (Day ${log.dayNumber})`);
   w.kv('Module / Release', `${log.moduleName || campaign.moduleName || '—'} · ${log.releaseVersion || campaign.releaseVersion || '—'}`);
@@ -221,15 +238,16 @@ function buildReport(
   campaign: Campaign,
   summary: CampaignSummary,
   onlyTesterId: string | null,
-): void {
+): Writer {
   const w = new Writer(doc);
   const money = (n: number) => fmtMoney(campaign, n);
 
-  w.para(
+  coverBand(
+    w,
     onlyTesterId
       ? `TestPool Tester Report — ${campaign.name}`
       : `TestPool Submissions Report — ${campaign.name}`,
-    {size: 17, bold: true, gap: 2},
+    `${campaign.companyName || resolveOwner(campaign)} · ${campaign.startDate} to ${campaign.endDate}`,
   );
   w.kv('Company', campaign.companyName || resolveOwner(campaign));
   w.kv('Campaign', campaign.name);
@@ -277,6 +295,7 @@ function buildReport(
     ? summary.standings.filter((s) => s.tester.id === onlyTesterId)
     : summary.standings;
   for (const s of groups) {
+    w.newPage();
     writeTesterGroup(w, campaign, s, s.tester.name, s.tester.id);
   }
   if (!onlyTesterId) {
@@ -289,6 +308,7 @@ function buildReport(
     for (const tid of orphanIds) {
       const name =
         campaign.logs.find((l) => l.testerId === tid)?.testerName || 'Unknown tester';
+      w.newPage();
       writeTesterGroup(w, campaign, null, name, tid);
     }
     if (campaign.logs.length === 0) {
@@ -297,12 +317,73 @@ function buildReport(
   } else if (groups.length === 0) {
     const name =
       campaign.testers.find((t) => t.id === onlyTesterId)?.name || 'Tester';
+    w.newPage();
     writeTesterGroup(w, campaign, null, name, onlyTesterId);
   }
+  return w;
 }
 
 function resolveOwner(campaign: Campaign): string {
   return campaign.ownerName || '—';
+}
+
+/** Dark title band at the top of page 1 (or a standalone log PDF). */
+function coverBand(w: Writer, title: string, subtitle: string): void {
+  const doc = w.doc;
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, PAGE_W, 30, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  const titleLines = doc.splitTextToSize(title, WIDTH) as string[];
+  let y = 11;
+  for (const line of titleLines.slice(0, 2)) {
+    doc.text(line, MARGIN, y);
+    y += 7;
+  }
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10);
+  doc.setTextColor(203, 213, 225);
+  doc.text(subtitle, MARGIN, Math.min(y + 2, 27));
+  doc.setTextColor(30, 41, 59);
+  w.y = 38;
+}
+
+/**
+ * Inserts a Contents page at the front with one-click links (and PDF
+ * bookmarks/outline) to every recorded section. Recorded pages shift by one
+ * because the contents page itself becomes page 1.
+ */
+function addContents(doc: JsPdfInstance, toc: {title: string; page: number}[], campaignName: string): void {
+  if (toc.length === 0) return;
+  const entries = toc.map((e) => ({title: e.title, page: e.page + 1}));
+  doc.insertPage(1);
+  doc.setPage(1);
+  const w = new Writer(doc);
+  coverBand(w, 'Contents', campaignName);
+  for (const e of entries) {
+    w.ensure(8);
+    const label = e.title.length > 72 ? `${e.title.slice(0, 72)}…` : e.title;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(11);
+    doc.setTextColor(30, 41, 59);
+    doc.text(label, MARGIN, w.y);
+    const pg = String(e.page);
+    doc.text(pg, PAGE_W - MARGIN - doc.getTextWidth(pg), w.y);
+    try {
+      doc.link(MARGIN, w.y - 3.6, WIDTH, 5, {pageNumber: e.page});
+    } catch {
+      // internal links are an enhancement; bookmarks below still navigate
+    }
+    w.y += 7;
+  }
+  for (const e of entries) {
+    try {
+      doc.outline.add(null, e.title, {pageNumber: e.page});
+    } catch {
+      // outline is progressive enhancement
+    }
+  }
 }
 
 function finish(doc: JsPdfInstance, campaignName: string, suffix: string): void {
@@ -326,7 +407,8 @@ export async function exportAllSubmissionsPdf(
 ): Promise<void> {
   const {jsPDF} = await import('jspdf');
   const doc = new jsPDF({unit: 'mm', format: 'a4'});
-  buildReport(doc, campaign, summary, null);
+  const w = buildReport(doc, campaign, summary, null);
+  addContents(doc, w.toc, campaign.name);
   finish(doc, campaign.name, 'all-submissions');
 }
 
@@ -338,10 +420,28 @@ export async function exportTesterPdf(
 ): Promise<void> {
   const {jsPDF} = await import('jspdf');
   const doc = new jsPDF({unit: 'mm', format: 'a4'});
-  buildReport(doc, campaign, summary, testerId);
+  const w = buildReport(doc, campaign, summary, testerId);
+  addContents(doc, w.toc, campaign.name);
   const tester =
     summary.standings.find((s) => s.tester.id === testerId)?.tester.name ||
     campaign.testers.find((t) => t.id === testerId)?.name ||
     'tester';
   finish(doc, campaign.name, `${slug(tester)}-submissions`);
+}
+
+/** Single submission (per-line) PDF: one log, every field, evidence links. */
+export async function exportLogPdf(campaign: Campaign, log: TestLog): Promise<void> {
+  const {jsPDF} = await import('jspdf');
+  const doc = new jsPDF({unit: 'mm', format: 'a4'});
+  const w = new Writer(doc);
+  coverBand(
+    w,
+    `${log.testCaseId} — ${campaign.name}`,
+    `${log.testerName} · ${log.date} · ${log.testResult} · ${log.severity}`,
+  );
+  // Contents links still work for a single-log file (one entry).
+  w.toc.push({title: log.testCaseId, page: 1});
+  writeLog(w, campaign, log);
+  addContents(doc, w.toc, campaign.name);
+  finish(doc, campaign.name, slug(log.testCaseId));
 }
