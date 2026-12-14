@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.23.0';
+export const PLATFORM_VERSION = 'v1.24.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,16 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.24.0',
+    title: 'PDF Reports Per Tester And For All',
+    highlights: [
+      'New All Submissions PDF export beside the CSVs: one downloadable report with campaign details, standings, shared info, and every submission grouped by tester.',
+      'Per-tester PDF button on each standings row exports just that tester’s submissions, assignment and payout breakdown.',
+      'Every log in the reports carries all its submitted fields plus clickable evidence links for every attached file.',
+      'While no money is added, the pie and bars switch to points metrics (share of points, points totals) and switch back to money once it’s set.',
+    ],
+  },
   {
     version: 'v1.23.0',
     title: 'Pagination Across Long Lists',

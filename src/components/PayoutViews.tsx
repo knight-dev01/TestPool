@@ -86,13 +86,22 @@ function Card({title, sub, children}: {title: string; sub: string; children: Rea
 
 export function PayoutPie({campaign, summary, myId}: {campaign: Campaign; summary: CampaignSummary; myId?: string}) {
   const moneyHidden = useMoneyHidden();
+  // No money added yet: the pie shows points share instead of money share.
+  const pointsMode = isMoneyUndecided(campaign) && !summary.effectiveLocked;
   const reveal =
     (!moneyHidden && !isMoneyUndecided(campaign)) || summary.effectiveLocked;
   const fmt = (n: number) =>
-    reveal ? formatCurrencyFinal(n, campaign.currency) : formatCurrency(n, campaign.currency);
+    pointsMode
+      ? `${Math.round(n).toLocaleString()} pts`
+      : reveal
+        ? formatCurrencyFinal(n, campaign.currency)
+        : formatCurrency(n, campaign.currency);
   const [hover, setHover] = useState<string | null>(null);
   const slices = useMemo(() => {
-    const paid = [...summary.standings].filter((s) => s.roundedPayout > 0).sort((a, b) => b.roundedPayout - a.roundedPayout);
+    const valueOf = (s: TesterStanding) => (pointsMode ? s.totalXp : s.roundedPayout);
+    const paid = [...summary.standings]
+      .filter((s) => valueOf(s) > 0)
+      .sort((a, b) => valueOf(b) - valueOf(a));
     const top = paid.slice(0, 5);
     // Colour follows the person (join order), not their rank.
     const order = new Map(campaign.testers.map((t, i) => [t.id, i]));
@@ -103,17 +112,19 @@ export function PayoutPie({campaign, summary, myId}: {campaign: Campaign; summar
     const out: {id: string; label: string; value: number; color: string; standing?: TesterStanding}[] = top.map((s) => ({
       id: s.tester.id,
       label: s.tester.name,
-      value: s.roundedPayout,
+      value: valueOf(s),
       color: colourOf.get(s.tester.id) ?? OTHER,
       standing: s,
     }));
-    const restTotal = rest.reduce((a, s) => a + s.roundedPayout, 0);
+    const restTotal = rest.reduce((a, s) => a + valueOf(s), 0);
     if (restTotal > 0) out.push({id: 'rest', label: `Everyone else (${rest.length})`, value: restTotal, color: OTHER});
-    const used = out.reduce((a, s) => a + s.value, 0);
-    const left = Math.max(0, campaign.totalPool - used);
-    if (left > 0) out.push({id: 'left', label: summary.effectiveLocked ? 'Not paid out' : 'Still to be won', value: left, color: 'var(--color-slate-200)'});
+    if (!pointsMode) {
+      const used = out.reduce((a, s) => a + s.value, 0);
+      const left = Math.max(0, campaign.totalPool - used);
+      if (left > 0) out.push({id: 'left', label: summary.effectiveLocked ? 'Not paid out' : 'Still to be won', value: left, color: 'var(--color-slate-200)'});
+    }
     return out;
-  }, [summary, campaign]);
+  }, [summary, campaign, pointsMode]);
 
   const total = slices.reduce((a, s) => a + s.value, 0) || 1;
   const R = 80;
@@ -138,20 +149,25 @@ export function PayoutPie({campaign, summary, myId}: {campaign: Campaign; summar
   };
   const focus = arcs.find((a) => a.id === hover);
 
-  if (!reveal) {
+  if (!reveal && !pointsMode) {
     return (
       <Card title="Share of the pool" sub="Hidden while money is hidden.">
         <p className="text-sm text-slate-500">
-          {isMoneyUndecided(campaign) && !summary.effectiveLocked
-            ? 'Money is not set yet — points decide it when the admin sets it.'
-            : 'Payout charts are revealed when the campaign ends.'}
+          Payout charts are revealed when the campaign ends.
         </p>
       </Card>
     );
   }
 
   return (
-    <Card title="Share of the pool" sub={`How the ${fmt(campaign.totalPool)} splits right now. Top 5 shown; the rest are grouped.`}>
+    <Card
+      title={pointsMode ? 'Share of points' : 'Share of the pool'}
+      sub={
+        pointsMode
+          ? "Money isn't set yet — how points split right now. Top 5 shown; the rest are grouped."
+          : `How the ${fmt(campaign.totalPool)} splits right now. Top 5 shown; the rest are grouped.`
+      }
+    >
       {summary.standings.length === 0 ? (
         <p className="text-sm text-slate-500">No testers yet.</p>
       ) : (
@@ -173,10 +189,10 @@ export function PayoutPie({campaign, summary, myId}: {campaign: Campaign; summar
               </path>
             ))}
             <text x="100" y="94" textAnchor="middle" className="fill-slate-500" style={{fontSize: 10, fontWeight: 600}}>
-              {focus ? focus.label.slice(0, 16) : 'Pool'}
+              {focus ? focus.label.slice(0, 16) : pointsMode ? 'Points' : 'Pool'}
             </text>
             <text x="100" y="114" textAnchor="middle" className="fill-slate-900" style={{fontSize: 16, fontWeight: 800}}>
-              {fmt(focus ? focus.value : campaign.totalPool)}
+              {fmt(focus ? focus.value : pointsMode ? total : campaign.totalPool)}
             </text>
           </svg>
           <ul className="w-full space-y-1.5">
@@ -211,42 +227,67 @@ export function PayoutPie({campaign, summary, myId}: {campaign: Campaign; summar
 
 export function PayoutBars({campaign, summary, myId}: {campaign: Campaign; summary: CampaignSummary; myId?: string}) {
   const moneyHidden = useMoneyHidden();
+  // No money added yet: bars rank by points instead of payout.
+  const pointsMode = isMoneyUndecided(campaign) && !summary.effectiveLocked;
   const reveal =
     (!moneyHidden && !isMoneyUndecided(campaign)) || summary.effectiveLocked;
   const fmt = (n: number) =>
     reveal ? formatCurrencyFinal(n, campaign.currency) : formatCurrency(n, campaign.currency);
-  const rows = [...summary.standings].sort((a, b) => b.roundedPayout - a.roundedPayout);
-  const max = Math.max(1, ...rows.map((s) => s.participationMoney + s.performanceShare));
-  if (!reveal) {
+  const rows = [...summary.standings].sort((a, b) =>
+    pointsMode ? b.totalXp - a.totalXp : b.roundedPayout - a.roundedPayout,
+  );
+  const max = Math.max(
+    1,
+    ...rows.map((s) =>
+      pointsMode ? s.totalXp : s.participationMoney + s.performanceShare,
+    ),
+  );
+  if (!reveal && !pointsMode) {
     return (
       <Card title="Payouts compared" sub="Hidden while money is hidden.">
         <p className="text-sm text-slate-500">
-          {isMoneyUndecided(campaign) && !summary.effectiveLocked
-            ? 'Money is not set yet — points decide it when the admin sets it.'
-            : 'Payout charts are revealed when the campaign ends.'}
+          Payout charts are revealed when the campaign ends.
         </p>
       </Card>
     );
   }
   return (
-    <Card title="Payouts compared" sub="Largest first. Each bar is daily pot money plus the bonus share.">
+    <Card
+      title={pointsMode ? 'Points compared' : 'Payouts compared'}
+      sub={
+        pointsMode
+          ? "Largest points total first. Money isn't set yet — these points decide shares when it is."
+          : 'Largest first. Each bar is daily pot money plus the bonus share.'
+      }
+    >
       <div className="flex items-center gap-4 mb-3 text-xs font-semibold text-slate-600">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-[4px]" style={{background: ALLOWANCE}} />
-          Daily pot
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-[4px]" style={{background: BONUS}} />
-          Bonus
-        </span>
+        {pointsMode ? (
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-[4px]" style={{background: ALLOWANCE}} />
+            Points
+          </span>
+        ) : (
+          <>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-[4px]" style={{background: ALLOWANCE}} />
+              Daily pot
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-[4px]" style={{background: BONUS}} />
+              Bonus
+            </span>
+          </>
+        )}
       </div>
       {rows.length === 0 ? (
         <p className="text-sm text-slate-500">No testers yet.</p>
       ) : (
         <ul className="space-y-2.5">
           {rows.map((s) => {
-            const a = (s.participationMoney / max) * 100;
-            const b = (s.performanceShare / max) * 100;
+            const a = pointsMode
+              ? (s.totalXp / max) * 100
+              : (s.participationMoney / max) * 100;
+            const b = pointsMode ? 0 : (s.performanceShare / max) * 100;
             const mine = s.tester.id === myId;
             return (
               <li key={s.tester.id} className="grid grid-cols-[minmax(0,9rem)_1fr_auto] sm:grid-cols-[minmax(0,11rem)_1fr_auto] items-center gap-3">
@@ -258,13 +299,19 @@ export function PayoutBars({campaign, summary, myId}: {campaign: Campaign; summa
                 </span>
                 <span
                   className="flex h-3.5 gap-[2px] group"
-                  title={`${s.tester.name}: daily pot ${fmt(s.participationMoney)} + bonus ${fmt(s.performanceShare)} = ${fmt(s.roundedPayout)}`}
+                  title={
+                    pointsMode
+                      ? `${s.tester.name}: ${s.totalXp} pts · ${s.casesCount} logs · ${s.daysLogged} days`
+                      : `${s.tester.name}: daily pot ${fmt(s.participationMoney)} + bonus ${fmt(s.performanceShare)} = ${fmt(s.roundedPayout)}`
+                  }
                 >
                   {a > 0 && <span className="h-full rounded-l-[4px] last:rounded-r-[4px]" style={{width: `${a}%`, background: ALLOWANCE}} />}
                   {b > 0 && <span className="h-full rounded-r-[4px] first:rounded-l-[4px]" style={{width: `${b}%`, background: BONUS}} />}
                   {a + b === 0 && <span className="h-full w-1 rounded-[4px] bg-slate-200" />}
                 </span>
-                <span className="font-mono-num text-sm font-bold text-slate-900 text-right">{fmt(s.roundedPayout)}</span>
+                <span className="font-mono-num text-sm font-bold text-slate-900 text-right">
+                  {pointsMode ? `${s.totalXp} pts` : fmt(s.roundedPayout)}
+                </span>
               </li>
             );
           })}

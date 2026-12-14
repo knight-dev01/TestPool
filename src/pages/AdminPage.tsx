@@ -8,6 +8,7 @@ import {
   Download,
   ExternalLink,
   Eye,
+  FileText,
   Lock,
   MessageSquare,
   RotateCcw,
@@ -39,6 +40,7 @@ import {
   getLocalDateString,
 } from '../lib/calculate.ts';
 import {getCachedCampaign} from '../lib/storage.ts';
+import {exportAllSubmissionsPdf, exportTesterPdf} from '../lib/pdfExport.ts';
 import {
   MAX_CAMPAIGN_USERS,
   MIN_CAMPAIGN_USERS,
@@ -375,6 +377,34 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     URL.revokeObjectURL(url);
   }
 
+  const [pdfBusy, setPdfBusy] = useState<string | null>(null);
+
+  async function handleExportAllPdf() {
+    if (!campaign || !summary || pdfBusy) return;
+    setPdfBusy('all');
+    setError('');
+    try {
+      await exportAllSubmissionsPdf(campaign, summary);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'PDF export failed');
+    } finally {
+      setPdfBusy(null);
+    }
+  }
+
+  async function handleExportTesterPdf(testerId: string) {
+    if (!campaign || !summary || pdfBusy) return;
+    setPdfBusy(testerId);
+    setError('');
+    try {
+      await exportTesterPdf(campaign, summary, testerId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'PDF export failed');
+    } finally {
+      setPdfBusy(null);
+    }
+  }
+
   async function handleClone(e: React.FormEvent) {
     e.preventDefault();
     if (!campaign) return;
@@ -542,6 +572,16 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
           >
             <Download className="w-4 h-4" />
             Cases CSV
+          </button>
+
+          <button
+            type="button"
+            disabled={Boolean(pdfBusy)}
+            onClick={() => void handleExportAllPdf()}
+            className="min-h-[40px] px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50"
+          >
+            <FileText className="w-4 h-4" />
+            {pdfBusy === 'all' ? 'Building PDF…' : 'All Submissions PDF'}
           </button>
 
           <button
@@ -1114,6 +1154,16 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                         <span className="inline-flex items-center gap-2">
                           <Avatar seed={st.tester.avatarSeed} fallback={st.tester.userId || st.tester.id} size={26} />
                           {st.tester.name}
+                          <button
+                            type="button"
+                            disabled={Boolean(pdfBusy)}
+                            onClick={() => void handleExportTesterPdf(st.tester.id)}
+                            title={`Export ${st.tester.name}'s submissions as PDF`}
+                            aria-label={`Export ${st.tester.name}'s submissions as PDF`}
+                            className="min-h-[30px] min-w-[30px] p-1 rounded-lg border border-slate-300 text-slate-600 hover:text-slate-900 hover:bg-slate-100 inline-flex items-center justify-center cursor-pointer disabled:opacity-40"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                          </button>
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right font-mono-num text-xs text-slate-600 whitespace-nowrap">
