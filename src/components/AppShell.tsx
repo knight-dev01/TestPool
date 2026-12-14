@@ -22,6 +22,7 @@ import {useMoneyHidden} from '../lib/money.ts';
 import {PLATFORM_VERSION} from '../lib/versioning.ts';
 import type {TesterRole} from '../types/testpool.ts';
 import {BrandLogo} from './BrandLogo.tsx';
+import {NotificationBell} from './NotificationBell.tsx';
 import {ThemeSwitcher} from './ThemeEffects.tsx';
 
 export type NavTab =
@@ -299,6 +300,7 @@ export function AppShell({
                 )}
               </button>
             )}
+            <NotificationBell onNavigate={onNavigate} />
             <ThemeSwitcher />
             {user && (
               <div className="flex sm:hidden items-center gap-1.5 min-w-0">

@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.24.0';
+export const PLATFORM_VERSION = 'v1.25.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.25.0',
+    title: 'Notifications Without External Tools',
+    highlights: [
+      'New bell in the header aggregates activity across all your campaigns — admin responses, duplicate flags, new logs and campaign changes — with an unread badge, no email or third-party push service involved.',
+      'Optional browser notifications (built-in Notification API + service worker): enable from the bell and new activity pops up even in background tabs. Clicking a notification opens the campaign.',
+    ],
+  },
   {
     version: 'v1.24.0',
     title: 'PDF Reports Per Tester And For All',
