@@ -393,17 +393,12 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     };
   }, [campaignId, todayStr]);
 
-  // Edit mode: prefill from the submitted log once the campaign is loaded.
-  useEffect(() => {
-    if (!editIdParam || !campaign || editPrefilled.current) return;
-    const log = campaign.logs.find((l) => l.id === editIdParam);
+  // Edit mode: prefill from the submitted log (used by ?edit= and the
+  // success screen's Edit button).
+  function applyEditLog(log: TestLog) {
     editPrefilled.current = true;
-    if (!log) {
-      setError('That submission could not be found for editing.');
-      return;
-    }
     setEditLog(log);
-    setProjectName(log.projectName || campaign.projectName || campaign.name);
+    setProjectName(log.projectName || campaign?.projectName || campaign?.name || '');
     setModuleName(log.moduleName || '');
     setReleaseVersion(log.releaseVersion || 'v1.0');
     setTestDesignedBy(log.testDesignedBy || '');
@@ -430,6 +425,18 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     if (log.screenshotUrl && !log.screenshotUrl.startsWith('data:image/')) {
       setScreenshotUrl(log.screenshotUrl);
     }
+  }
+
+  useEffect(() => {
+    if (!editIdParam || !campaign || editPrefilled.current) return;
+    const log = campaign.logs.find((l) => l.id === editIdParam);
+    editPrefilled.current = true;
+    if (!log) {
+      setError('That submission could not be found for editing.');
+      return;
+    }
+    applyEditLog(log);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [campaign, editIdParam]);
 
   const previewXp = campaign
@@ -829,7 +836,12 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
           <div className={`mt-2 grid gap-2 ${compact ? 'grid-cols-1' : 'grid-cols-2'}`}>
             <button
               type="button"
-              onClick={() => onNavigate(`/campaign/${campaign.id}/log?edit=${submitted.id}`)}
+              onClick={() => {
+                applyEditLog(submitted);
+                setSubmitted(null);
+                onNavigate(`/campaign/${campaign.id}/log?edit=${submitted.id}`);
+                window.scrollTo({top: 0, behavior: 'smooth'});
+              }}
               className="min-h-[46px] px-4 py-2 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-sm font-semibold rounded-xl cursor-pointer spring-btn"
             >
               Edit submission
@@ -958,6 +970,20 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         {campaign.appUrl && !compact && (
           <div className="mb-4">
             <AppPreviewCard url={campaign.appUrl} preview={campaign.appPreview} compact />
+          </div>
+        )}
+        {editLog && (
+          <div className="mb-4 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-sm">
+            <span className="text-amber-900">
+              Editing <strong>{editLog.testCaseId}</strong> — evidence is locked.
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigate(`/campaign/${campaign.id}`)}
+              className="text-xs font-semibold text-amber-800 hover:underline cursor-pointer shrink-0"
+            >
+              Back to Overview
+            </button>
           </div>
         )}
         {assignedTask ? (

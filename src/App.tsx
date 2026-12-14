@@ -17,30 +17,31 @@ import {RulesPage} from './pages/RulesPage.tsx';
 import {SettingsPage} from './pages/SettingsPage.tsx';
 import {UserPage} from './pages/UserPage.tsx';
 
-function getPath(): string {
-  if (typeof window === 'undefined') return '/';
-  return window.location.pathname || '/';
-}
-
 export default function App() {
   const {ready, user, pendingGoogle} = useAuth();
-  const [pathname, setPathname] = useState<string>(getPath);
+  // Full route (path + query); pathname derived below so ?edit= etc. never
+  // break route matching.
+  const [route, setRoute] = useState<string>(() =>
+    typeof window === 'undefined' ? '/' : window.location.pathname + window.location.search,
+  );
+  const pathname = route.split('?')[0];
   // Re-render every screen when amounts are shown or hidden, so the whole
   // page swaps between figures and ₦••• at once.
   useMoneyHidden();
 
   const navigate = useCallback((nextPath: string) => {
     const normalized = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;
-    if (normalized !== window.location.pathname) {
+    const current = window.location.pathname + window.location.search;
+    if (normalized !== current) {
       window.history.pushState({}, '', normalized);
-      setPathname(normalized);
+      setRoute(normalized);
       window.scrollTo({top: 0, behavior: 'instant' as ScrollBehavior});
     }
   }, []);
 
   useEffect(() => {
     const onPopState = () => {
-      setPathname(getPath());
+      setRoute(window.location.pathname + window.location.search);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);

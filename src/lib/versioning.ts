@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.27.1';
+export const PLATFORM_VERSION = 'v1.27.2';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.27.2',
+    title: 'Edit Navigation Fixed',
+    highlights: [
+      'Fixed navigation breaking on Edit links: the router now tracks the query string separately, so /log?edit=… routes correctly from My page, Overview and the success screen instead of dumping you on the wrong page.',
+      'Edit mode now has a clear banner with a Back to Overview button, and the success screen’s Edit button applies instantly in-place.',
+    ],
+  },
   {
     version: 'v1.27.1',
     title: 'Edit Submissions From Overview',
