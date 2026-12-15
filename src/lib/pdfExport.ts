@@ -4,7 +4,7 @@ import type {
   TestLog,
   TesterStanding,
 } from '../types/testpool.ts';
-import {formatCurrencyExact} from './calculate.ts';
+import {formatCurrencyExact, formatDuration} from './calculate.ts';
 
 type JsPdfInstance = InstanceType<(typeof import('jspdf'))['jsPDF']>;
 
@@ -244,6 +244,7 @@ function writeLog(w: Writer, campaign: Campaign, log: TestLog): void {
     {label: 'Post-condition', value: log.postCondition || '—'},
     {label: 'Actual Result', value: log.actualOutput},
     {label: 'Device / Browser', value: log.device || '—'},
+    {label: 'Time Taken', value: formatDuration(log.durationSec) || '—'},
     {label: 'Comments', value: log.comments || '—'},
     {label: 'Evidence Shows', value: log.evidenceNote || '—'},
   ];

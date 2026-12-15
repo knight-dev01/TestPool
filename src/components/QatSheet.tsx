@@ -1,0 +1,219 @@
+/**
+ * Admin: the daily QAT tracking sheet. Everything is worked out from
+ * assignments and approved logs; remarks and extra additions are optional.
+ */
+import {ChevronLeft, ChevronRight, Download, FileUp, Pencil} from 'lucide-react';
+import {useMemo, useState} from 'react';
+import {runAdminActionApi} from '../lib/api.ts';
+import {addDaysToDateStr, getLocalDateString} from '../lib/calculate.ts';
+import {qatRowsForDay} from '../lib/qat.ts';
+import type {Campaign} from '../types/testpool.ts';
+import {ImportCasesModal} from './ImportCasesModal.tsx';
+
+export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c: Campaign) => void}) {
+  const today = getLocalDateString();
+  const lastDay = campaign.endDate && campaign.endDate < today ? campaign.endDate : today;
+  const [day, setDay] = useState(lastDay < campaign.startDate ? campaign.startDate : lastDay);
+  const [importing, setImporting] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [remark, setRemark] = useState('');
+  const [extra, setExtra] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const showPF = campaign.qatShowPassFail !== false;
+  const rows = useMemo(() => qatRowsForDay(campaign, day), [campaign, day]);
+  const total = rows.reduce(
+    (t, r) => ({
+      qat: t.qat + r.qatCount,
+      bf: t.bf + r.broughtForward,
+      add: t.add + r.additions,
+      av: t.av + r.available,
+      done: t.done + r.done,
+      cf: t.cf + r.carriedForward,
+      pass: t.pass + r.pass,
+      fail: t.fail + r.fail,
+      pts: t.pts + r.points,
+    }),
+    {qat: 0, bf: 0, add: 0, av: 0, done: 0, cf: 0, pass: 0, fail: 0, pts: 0},
+  );
+  const assignedAll = rows.reduce((n, r) => n + r.qatCount, 0);
+
+  async function act(payload: Parameters<typeof runAdminActionApi>[1]) {
+    setBusy(true);
+    setError('');
+    try {
+      onChange(await runAdminActionApi(campaign.id, payload));
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function exportCsv() {
+    const head = ['QAT Name', 'QAT Count', 'Brought Forward', 'Additions', 'Available', 'Done', 'Carried Forward',
+      ...(showPF ? ['Pass Count', 'Fail Count / Bugs'] : []), 'Remark', 'Pts Earned', '% Completion'];
+    const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const lines = [head, ...rows.map((r) => [r.name, r.qatCount, r.broughtForward, r.additions, r.available, r.done, r.carriedForward,
+      ...(showPF ? [r.pass, r.fail] : []), r.remark, r.points, r.completion === null ? '' : `${r.completion}%`])];
+    const blob = new Blob([lines.map((l) => l.map(esc).join(',')).join('\n')], {type: 'text/csv'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${campaign.name.replace(/[^\w-]+/g, '_')}_QAT_${day}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  const th = 'py-2.5 px-3 text-right whitespace-nowrap';
+  const td = 'py-2.5 px-3 text-right font-mono-num';
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex items-center rounded-xl border border-slate-300 bg-white">
+          <button type="button" aria-label="Day before" disabled={day <= campaign.startDate} onClick={() => setDay(addDaysToDateStr(day, -1))} className="p-2 disabled:opacity-30 cursor-pointer">
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <input
+            type="date"
+            value={day}
+            min={campaign.startDate}
+            max={lastDay}
+            onChange={(e) => e.target.value && setDay(e.target.value)}
+            className="min-h-[38px] border-x border-slate-200 px-2 text-sm"
+            aria-label="Day"
+          />
+          <button type="button" aria-label="Next day" disabled={day >= lastDay} onClick={() => setDay(addDaysToDateStr(day, 1))} className="p-2 disabled:opacity-30 cursor-pointer">
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+        <button type="button" onClick={() => setImporting(true)} className="min-h-[38px] rounded-xl bg-slate-900 px-3 text-xs font-bold text-white hover:bg-slate-800 inline-flex items-center gap-1.5 cursor-pointer">
+          <FileUp className="h-4 w-4" /> Import test cases
+        </button>
+        <button type="button" onClick={exportCsv} className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+          <Download className="h-4 w-4" /> CSV
+        </button>
+        <label className="ml-auto inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
+          <input type="checkbox" className="accent-emerald-600" checked={showPF} disabled={busy} onChange={() => void act({action: 'toggle_qat_passfail'})} />
+          Pass &amp; Fail columns
+        </label>
+      </div>
+
+      {notice && <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">{notice}</p>}
+      {error && <p role="alert" className="text-sm font-semibold text-rose-600">{error}</p>}
+      {assignedAll === 0 && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          No cases assigned yet, so Available and % Completion are empty. Import your test case document, or add cases per tester under Assignments.
+        </p>
+      )}
+
+      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+        <table className="w-full text-xs sm:text-sm">
+          <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
+            <tr>
+              <th className="py-2.5 px-3 text-left">QAT Name</th>
+              <th className={th}>QAT Count</th>
+              <th className={th}>Brought Fwd</th>
+              <th className={th}>Additions</th>
+              <th className={th}>Available</th>
+              <th className={th}>Done</th>
+              <th className={th}>Carried Fwd</th>
+              {showPF && <th className={th}>Pass</th>}
+              {showPF && <th className={th}>Fail / Bugs</th>}
+              <th className="py-2.5 px-3 text-left">Remark</th>
+              <th className={th}>Pts</th>
+              <th className={th}>% Done</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map((r) => (
+              <tr key={r.testerId}>
+                <td className="py-2.5 px-3 font-semibold text-slate-900 whitespace-nowrap">{r.name}</td>
+                <td className={td}>{r.qatCount}</td>
+                <td className={td}>{r.broughtForward}</td>
+                <td className={td}>{r.additions}</td>
+                <td className={`${td} font-bold`}>{r.available}</td>
+                <td className={`${td} text-emerald-700 font-bold`}>
+                  {r.done}
+                  {r.extras ? <span className="ml-1 text-[10px] font-normal text-slate-500">+{r.extras} own</span> : null}
+                </td>
+                <td className={`${td} ${r.carriedForward ? 'text-amber-700' : ''}`}>{r.carriedForward}</td>
+                {showPF && <td className={td}>{r.pass}</td>}
+                {showPF && <td className={`${td} text-rose-700`}>{r.fail}</td>}
+                <td className="py-2.5 px-3 min-w-[160px]">
+                  {editing === r.testerId ? (
+                    <div className="flex flex-wrap items-center gap-1">
+                      <input value={remark} onChange={(e) => setRemark(e.target.value)} maxLength={300} placeholder="Remark" className="min-h-[32px] w-36 rounded-lg border border-slate-300 px-2 text-xs" />
+                      <input value={extra} onChange={(e) => setExtra(e.target.value)} inputMode="numeric" placeholder="+ cases" title="Extra cases added today, not in the assignments" className="min-h-[32px] w-16 rounded-lg border border-slate-300 px-2 text-xs" />
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          if (await act({action: 'set_qat_note', testerId: r.testerId, date: day, comment: remark, additions: Number(extra) || 0})) setEditing(null);
+                        }}
+                        className="min-h-[32px] rounded-lg bg-slate-900 px-2 text-xs font-bold text-white cursor-pointer"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditing(r.testerId);
+                        setRemark(r.remark);
+                        setExtra(String(campaign.qatNotes?.[r.testerId]?.[day]?.additions || ''));
+                      }}
+                      className="inline-flex items-center gap-1 text-left text-xs text-slate-600 hover:text-slate-900 cursor-pointer"
+                    >
+                      {r.remark || <span className="text-slate-400">Add remark</span>}
+                      <Pencil className="h-3 w-3 shrink-0" />
+                    </button>
+                  )}
+                </td>
+                <td className={td}>{r.points}</td>
+                <td className={td}>{r.completion === null ? '—' : `${r.completion}%`}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot className="bg-slate-50 font-bold">
+            <tr>
+              <td className="py-2.5 px-3">Total</td>
+              <td className={td}>{total.qat}</td>
+              <td className={td}>{total.bf}</td>
+              <td className={td}>{total.add}</td>
+              <td className={td}>{total.av}</td>
+              <td className={td}>{total.done}</td>
+              <td className={td}>{total.cf}</td>
+              {showPF && <td className={td}>{total.pass}</td>}
+              {showPF && <td className={td}>{total.fail}</td>}
+              <td />
+              <td className={td}>{total.pts}</td>
+              <td className={td}>{total.qat ? `${Math.round((rows.reduce((n, r) => n + ((r.completion ?? 0) * r.qatCount) / 100, 0) / total.qat) * 100)}%` : '—'}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <p className="text-[11px] text-slate-500">
+        Worked out for you from assigned cases and approved logs: Done counts each assigned case once, on the day it was first approved; “+N own” are cases testers added themselves. Remarks and “+ cases” are optional.
+      </p>
+
+      {importing && (
+        <ImportCasesModal
+          testers={campaign.testers}
+          onClose={() => setImporting(false)}
+          onImport={async (rowsIn) => {
+            const updated = await runAdminActionApi(campaign.id, {action: 'import_tasks', tasks: rowsIn});
+            onChange(updated);
+            setImporting(false);
+            setNotice(`${rowsIn.length} ${rowsIn.length === 1 ? 'case' : 'cases'} imported and assigned. Testers see them in their assignments.`);
+            window.setTimeout(() => setNotice(''), 6000);
+          }}
+        />
+      )}
+    </div>
+  );
+}

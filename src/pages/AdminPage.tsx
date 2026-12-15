@@ -1,4 +1,6 @@
 import {BackButton} from '../components/BackButton.tsx';
+import {QatSheet} from '../components/QatSheet.tsx';
+import {ArchiveSettings, ArchivedBanner} from '../components/ArchiveSettings.tsx';
 import {PAYOUT_METHODS} from '../lib/terms.ts';
 import {CampaignTimerCard} from '../components/LiveOps.tsx';
 import {Avatar} from '../components/Avatar.tsx';
@@ -29,6 +31,7 @@ import {GoogleSheetSyncBar} from '../components/GoogleSheetSyncBar.tsx';
 import {
   cloneCampaignApi,
   deleteCampaignApi,
+  deleteLogApi,
   fetchCampaign,
   runAdminActionApi,
   saveCampaignApi,
@@ -39,6 +42,7 @@ import {
   calculateCampaignSummary,
   formatCurrency,
   getLocalDateString,
+  formatDuration,
 } from '../lib/calculate.ts';
 import {getCachedCampaign} from '../lib/storage.ts';
 import {exportAllSubmissionsPdf, exportLogPdf, exportTesterPdf} from '../lib/pdfExport.ts';
@@ -63,8 +67,12 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     getCachedCampaign(campaignId),
   );
   const [loading, setLoading] = useState(!campaign);
-  const [activeSection, setActiveSection] = useState<'logs' | 'payouts'>('logs');
+  const [activeSection, setActiveSection] = useState<'logs' | 'qat' | 'payouts'>('logs');
   const [search, setSearch] = useState('');
+  // Review queue filter; opens on "Waiting" when anything is waiting.
+  const [reviewFilter, setReviewFilter] = useState<'auto' | 'all' | 'pending' | 'approved' | 'rejected' | 'changes'>('auto');
+  const [deleteTarget, setDeleteTarget] = useState<TestLog | null>(null);
+  const [notice, setNotice] = useState('');
   const [logsPage, setLogsPage] = useState(1);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [previewLog, setPreviewLog] = useState<TestLog | null>(null);
@@ -138,12 +146,24 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     });
   }, [campaign, sharingMode, overridesDraft]);
 
+  const reviewCounts = useMemo(() => {
+    const c = {pending: 0, approved: 0, rejected: 0, changes: 0};
+    for (const l of campaign?.logs ?? []) c[l.reviewStatus || 'approved'] += 1;
+    return c;
+  }, [campaign]);
+  const effectiveReviewFilter =
+    reviewFilter === 'auto' ? (reviewCounts.pending > 0 ? 'pending' : 'all') : reviewFilter;
+
   const filteredLogs = useMemo(() => {
     if (!campaign) return [];
     const q = search.trim().toLowerCase();
     // Newest first so the admin sees fresh activity at the top.
-    const sorted = [...campaign.logs].sort((a, b) =>
-      b.createdAt.localeCompare(a.createdAt),
+    const byReview =
+      effectiveReviewFilter === 'all'
+        ? campaign.logs
+        : campaign.logs.filter((l) => (l.reviewStatus || 'approved') === effectiveReviewFilter);
+    const sorted = [...byReview].sort((a, b) =>
+      effectiveReviewFilter === 'pending' ? a.createdAt.localeCompare(b.createdAt) : b.createdAt.localeCompare(a.createdAt),
     );
     if (!q) return sorted;
     return sorted.filter(
@@ -155,7 +175,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
         l.description.toLowerCase().includes(q) ||
         l.severity.toLowerCase().includes(q),
     );
-  }, [campaign, search]);
+  }, [campaign, search, effectiveReviewFilter]);
 
   const LOGS_PAGE_SIZE = 25;
   const logsPageCount = Math.max(1, Math.ceil(filteredLogs.length / LOGS_PAGE_SIZE));
@@ -197,6 +217,66 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Action failed');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleDeleteLog(log: TestLog) {
+    if (!campaign) return;
+    setBusyId(log.id);
+    setError('');
+    try {
+      const res = await deleteLogApi(campaign.id, log.id);
+      setCampaign(res.campaign);
+      setDeleteTarget(null);
+      if (previewLog?.id === log.id) setPreviewLog(null);
+      setNotice(
+        res.evidenceNotTrashed
+          ? `Log deleted. ${res.evidenceNotTrashed} evidence file(s) could not be moved to the Drive trash — remove them in Drive if needed.`
+          : 'Log deleted. Its evidence is in your Drive trash for 30 days.',
+      );
+      window.setTimeout(() => setNotice(''), 6000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete the log');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleReview(log: TestLog, decision: 'approve' | 'reject' | 'changes', note: string) {
+    if (!campaign) return;
+    if (decision !== 'approve' && !note.trim()) {
+      setError(decision === 'reject' ? 'Write why it is not approved in the response box first.' : 'Write what to fix in the response box first.');
+      return;
+    }
+    setBusyId(log.id);
+    setError('');
+    try {
+      const updated = await runAdminActionApi(campaign.id, {action: 'review_log', logId: log.id, decision, comment: note.trim()});
+      setCampaign(updated);
+      if (previewLog?.id === log.id) {
+        // Move to the next waiting log, or close.
+        const next = updated.logs
+          .filter((l) => l.reviewStatus === 'pending' && l.id !== log.id)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+        setPreviewLog(next ?? null);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the review');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleApproveAll() {
+    if (!campaign) return;
+    setBusyId('approve-all');
+    setError('');
+    try {
+      setCampaign(await runAdminActionApi(campaign.id, {action: 'approve_all_pending'}));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not approve');
     } finally {
       setBusyId(null);
     }
@@ -331,6 +411,8 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       'Google Drive Evidence',
       'Evidence Shows',
       'Admin Response',
+      'Review',
+      'Time Taken',
       'Log Version',
       ...customFields.map((f) => f.label),
     ];
@@ -363,6 +445,8 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       esc(l.screenshotUrl.startsWith('data:image/') ? '[Inline Image]' : l.screenshotUrl),
       esc(l.evidenceNote || ''),
       esc(l.adminComment || ''),
+      esc(l.reviewStatus ?? 'approved'),
+      esc(formatDuration(l.durationSec)),
       l.version ?? 1,
       ...customFields.map((f) => esc(l.customValues?.[f.id] ?? '')),
     ]);
@@ -706,6 +790,9 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
         </form>
       )}
 
+      <ArchivedBanner campaign={campaign} />
+      <ArchiveSettings campaign={campaign} onChange={setCampaign} />
+
       {/* Segmented Workspace Tabs: Logs Review vs Calculations & Sharing */}
       <div className="inline-flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl mb-5">
         <button
@@ -730,6 +817,17 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
         >
           Calculations &amp; Sharing ({campaign.testers.length})
         </button>
+        <button
+          type="button"
+          onClick={() => setActiveSection('qat')}
+          className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+            activeSection === 'qat'
+              ? 'bg-white text-slate-900 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          QAT Sheet
+        </button>
       </div>
 
       {error && (
@@ -741,6 +839,53 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       {/* SECTION 1: LOGS MODERATION TABLE */}
       {activeSection === 'logs' && (
         <>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            {(
+              [
+                ['pending', 'Waiting', reviewCounts.pending],
+                ['approved', 'Approved', reviewCounts.approved],
+                ['changes', 'Sent back', reviewCounts.changes],
+                ['rejected', 'Rejected', reviewCounts.rejected],
+                ['all', 'All', campaign.logs.length],
+              ] as const
+            ).map(([key, label, n]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => {
+                  setReviewFilter(key);
+                  setLogsPage(1);
+                }}
+                aria-pressed={effectiveReviewFilter === key}
+                className={`min-h-[36px] px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
+                  effectiveReviewFilter === key
+                    ? 'bg-slate-900 border-slate-900 text-white'
+                    : 'bg-white border-slate-300 text-slate-700 hover:border-slate-500'
+                }`}
+              >
+                {label} <span className="font-mono-num opacity-70">{n}</span>
+              </button>
+            ))}
+            {reviewCounts.pending > 0 && (
+              <button
+                type="button"
+                disabled={busyId === 'approve-all'}
+                onClick={() => void handleApproveAll()}
+                className="ml-auto min-h-[36px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Check className="w-3.5 h-3.5" />
+                {busyId === 'approve-all' ? 'Approving…' : `Approve all waiting (${reviewCounts.pending})`}
+              </button>
+            )}
+          </div>
+          {notice && (
+            <p className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800" role="status">
+              {notice}
+            </p>
+          )}
+          <p className="mb-3 text-[11px] text-slate-500">
+            Only approved logs count for points and payouts. Logs from before reviews were added count as approved.
+          </p>
           <div className="mb-4">
             <input
               type="search"
@@ -830,6 +975,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                               <span className="text-[11px] font-normal text-slate-500">
                                 v{log.version ?? 1}
                               </span>
+                              <ReviewBadge status={log.reviewStatus} />
                             </div>
                             {log.testTitle && (
                               <div className="text-xs font-semibold text-slate-800 truncate">
@@ -866,9 +1012,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                           <td className="py-3 px-4">
                             <button
                               type="button"
-                              disabled={
-                                busyId === log.id || log.testResult === 'Pass'
-                              }
+                              disabled={busyId === log.id}
                               onClick={() =>
                                 void handleAction('toggle_duplicate', log.id)
                               }
@@ -969,25 +1113,30 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
 
                           <td className="py-3 px-4 text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-1.5">
+                              {log.reviewStatus === 'pending' && (
+                                <button
+                                  type="button"
+                                  disabled={busyId === log.id}
+                                  onClick={() => void handleReview(log, 'approve', '')}
+                                  title="Approve: counts for points"
+                                  className="min-h-[36px] px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <Check className="w-3.5 h-3.5" /> Approve
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => setPreviewLog(log)}
-                                title="Inspect full test case"
-                                className="min-h-[36px] min-w-[36px] p-1.5 rounded-lg border border-slate-300 text-slate-700 hover:text-slate-900 hover:bg-slate-100 inline-flex items-center justify-center cursor-pointer"
+                                title="Open: full test case, evidence, response and review"
+                                className="relative min-h-[36px] px-2.5 rounded-lg border border-slate-300 text-slate-800 hover:bg-slate-100 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                               >
-                                <Eye className="w-4 h-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setPreviewLog(log)}
-                                title={log.adminComment ? 'Admin response on this submission' : 'Add admin response'}
-                                className={`min-h-[36px] min-w-[36px] p-1.5 rounded-lg border inline-flex items-center justify-center cursor-pointer ${
-                                  log.adminComment || log.testerReply
-                                    ? 'border-amber-300 bg-amber-100 text-amber-800'
-                                    : 'border-slate-300 text-slate-700 hover:text-slate-900 hover:bg-slate-100'
-                                }`}
-                              >
-                                <MessageSquare className="w-4 h-4" />
+                                <Eye className="w-4 h-4" /> Open
+                                {(log.adminComment || log.testerReply) && (
+                                  <span
+                                    className={`absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full ${log.testerReply && (!log.adminCommentAt || (log.testerReplyAt || '') > log.adminCommentAt) ? 'bg-sky-500' : 'bg-amber-400'}`}
+                                    title={log.testerReply ? 'Tester replied' : 'Has an admin response'}
+                                  />
+                                )}
                               </button>
                               <button
                                 type="button"
@@ -1002,9 +1151,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                               <button
                                 type="button"
                                 disabled={busyId === log.id}
-                                onClick={() =>
-                                  void handleAction('delete_log', log.id)
-                                }
+                                onClick={() => setDeleteTarget(log)}
                                 title="Delete log"
                                 className="min-h-[36px] min-w-[36px] p-1.5 rounded-lg border border-slate-300 text-rose-600 hover:bg-rose-50 inline-flex items-center justify-center cursor-pointer"
                               >
@@ -1052,6 +1199,9 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
           </div>
         </>
       )}
+
+      {/* QAT daily tracking sheet */}
+      {activeSection === 'qat' && <QatSheet campaign={campaign} onChange={setCampaign} />}
 
       {/* SECTION 2: AUTOMATIC OR MANUAL CALCULATIONS & SHARING */}
       {activeSection === 'payouts' && (
@@ -1374,6 +1524,55 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       )}
 
       {/* Inspect Log & Full Template Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Delete log">
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-md w-full shadow-xl spring-modal">
+            <h3 className="font-display text-lg font-bold text-slate-900">Delete {deleteTarget.testCaseId}?</h3>
+            <p className="mt-1 text-sm text-slate-600">
+              This removes {deleteTarget.testerName}&apos;s log and its points. It can&apos;t be undone.
+            </p>
+            {(() => {
+              const files = deleteTarget.evidenceFiles?.length
+                ? deleteTarget.evidenceFiles
+                : deleteTarget.evidenceFileId
+                  ? [{fileId: deleteTarget.evidenceFileId, name: 'Evidence file', mimeType: ''}]
+                  : [];
+              return files.length ? (
+                <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                  <p className="text-xs font-bold text-amber-900">
+                    {files.length} evidence {files.length === 1 ? 'file' : 'files'} will move to your Drive trash (restorable for 30 days):
+                  </p>
+                  <ul className="mt-1 list-disc pl-4 text-xs text-amber-900">
+                    {files.map((f) => (
+                      <li key={f.fileId} className="truncate">{f.name}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <p className="mt-3 text-xs text-slate-500">This log has no uploaded evidence files.</p>
+              );
+            })()}
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                disabled={busyId === deleteTarget.id}
+                onClick={() => void handleDeleteLog(deleteTarget)}
+                className="flex-1 min-h-[44px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold cursor-pointer disabled:opacity-50"
+              >
+                {busyId === deleteTarget.id ? 'Deleting…' : 'Delete log and evidence'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="min-h-[44px] px-4 rounded-xl border border-slate-300 text-sm font-semibold text-slate-800 cursor-pointer"
+              >
+                Keep
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {previewLog && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm"
@@ -1540,6 +1739,12 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                   )}
                 </div>
               )}
+              {previewLog.durationSec ? (
+                <div>
+                  <div className="text-xs font-bold text-slate-500">Time taken</div>
+                  <p>{formatDuration(previewLog.durationSec)} <span className="text-xs text-slate-500">(form opened to submitted)</span></p>
+                </div>
+              ) : null}
               {previewLog.device && (
                 <div>
                   <div className="text-xs font-bold text-slate-500">
@@ -1654,6 +1859,19 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                     <p className="whitespace-pre-wrap break-words">{previewLog.testerReply}</p>
                   </div>
                 )}
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                  <span className="text-xs font-semibold text-slate-600">Review:</span>
+                  <ReviewBadge status={previewLog.reviewStatus} />
+                  {previewLog.reviewedBy && previewLog.reviewStatus !== 'pending' && (
+                    <span className="text-[11px] text-slate-500">
+                      by {previewLog.reviewedBy}
+                      {previewLog.reviewedAt ? ` · ${new Date(previewLog.reviewedAt).toLocaleString()}` : ''}
+                    </span>
+                  )}
+                  {previewLog.reviewNote && (
+                    <span className="w-full text-xs text-slate-700">“{previewLog.reviewNote}”</span>
+                  )}
+                </div>
                 <textarea
                   rows={3}
                   value={commentDraft}
@@ -1662,6 +1880,37 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
                   maxLength={1000}
                 />
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    disabled={busyId === previewLog.id}
+                    onClick={() => void handleReview(previewLog, 'approve', commentDraft)}
+                    className="min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Check className="w-4 h-4" /> Approve
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === previewLog.id}
+                    onClick={() => void handleReview(previewLog, 'changes', commentDraft)}
+                    title="Uses the response above as what to fix"
+                    className="min-h-[42px] rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900 text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    Send back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === previewLog.id}
+                    onClick={() => void handleReview(previewLog, 'reject', commentDraft)}
+                    title="Uses the response above as the reason"
+                    className="min-h-[42px] rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    Reject
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Send back and Reject use what you wrote above as the reason. Approving moves you to the next waiting log.
+                </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -1764,4 +2013,16 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       )}
     </AppShell>
   );
+}
+
+/** Review state of a QA log (no status = from before reviews, counted as approved). */
+function ReviewBadge({status}: {status?: TestLog['reviewStatus']}) {
+  const map = {
+    pending: ['Waiting', 'bg-amber-50 text-amber-800 border-amber-200'],
+    approved: ['Approved', 'bg-emerald-50 text-emerald-800 border-emerald-200'],
+    rejected: ['Rejected', 'bg-rose-50 text-rose-700 border-rose-200'],
+    changes: ['Sent back', 'bg-sky-50 text-sky-800 border-sky-200'],
+  } as const;
+  const [label, cls] = map[status || 'approved'];
+  return <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${cls}`}>{label}</span>;
 }

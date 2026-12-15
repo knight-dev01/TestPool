@@ -23,6 +23,7 @@ function loadWebPush(): Promise<WebPushLib> {
   return webPushPromise;
 }
 import {getStorage} from './server/storage.ts';
+import {caseKeyOf, isRepeatPass, passesLeftToday} from './src/lib/qat.ts';
 import {registerWorkRoutes} from './server/workRoutes.ts';
 import {getWorkStorage} from './server/workStorage.ts';
 import {checkEmbeddable, fetchLinkPreview, normalizeAppUrl, type EmbedCheck} from './server/linkPreview.ts';
@@ -58,6 +59,8 @@ import {
   getDayNumberForDate,
   getLocalDateString,
   isAwaitingStart,
+  isCampaignArchived,
+  campaignDeleteDate,
   isCampaignExpiredByClock,
 } from './src/lib/calculate.ts';
 import {
@@ -80,6 +83,7 @@ import {
   type CampaignNotification,
   type CampaignVersionEntry,
   type CompanyContact,
+  type CompanyLine,
   type CurrencySymbol,
   type CustomFieldDefinition,
   type CustomFieldType,
@@ -220,6 +224,7 @@ function sanitizeUser(user: ServerUserRecord): AuthUser {
     pushSubscriptions: _psub,
     companyWhatsapp: _cw,
     companyWhatsappLabel: _cwl,
+    companyLines: _cl,
     ...pub
   } = user;
   return {...pub, isSuperAdmin: isSuperAdminEmail(user.email)};
@@ -503,6 +508,27 @@ export interface CampaignCleanup {
  * evidence files and its Google Sheet to the Drive trash (Google empties
  * the trash after 30 days). Never throws; reports what it could not do.
  */
+/** The company's labelled WhatsApp lines (older records: the single line). */
+function companyLinesOf(company: {companyLines?: CompanyLine[]; companyWhatsapp?: string; companyWhatsappLabel?: string; companyName?: string}): CompanyLine[] {
+  if (company.companyLines?.length) return company.companyLines;
+  return company.companyWhatsapp
+    ? [{number: company.companyWhatsapp, label: company.companyWhatsappLabel || company.companyName || 'Company'}]
+    : [];
+}
+
+/**
+ * Archived campaigns are read-only. The admin can still change the archive
+ * settings, or delete the campaign.
+ */
+function refuseIfArchived(record: ServerCampaignRecord, res: Response, action = ''): boolean {
+  if (!isCampaignArchived(record, getLocalDateString())) return false;
+  if (action === 'set_retention') return false;
+  res.status(409).json({
+    error: 'This campaign is archived, so it is read-only. To reopen it, the admin can push back the archive date in its settings.',
+  });
+  return true;
+}
+
 async function cleanUpCampaignGoogleFiles(record: ServerCampaignRecord): Promise<CampaignCleanup> {
   const out: CampaignCleanup = {
     driveFolder: 'no_drive',
@@ -1070,9 +1096,16 @@ function sanitizeCampaign(
     : ownTesterId && record.assignments?.[ownTesterId]
       ? {[ownTesterId]: record.assignments[ownTesterId]}
       : undefined;
+  // QAT remarks are private too.
+  const qatNotes = isOwner
+    ? record.qatNotes
+    : ownTesterId && record.qatNotes?.[ownTesterId]
+      ? {[ownTesterId]: record.qatNotes[ownTesterId]}
+      : undefined;
   return {
     ...publicFields,
     assignments,
+    qatNotes,
     canManage: isOwner,
     companyName: resolveCompanyName(record),
     ownerEmail: isOwner ? record.ownerEmail : undefined,
@@ -2043,7 +2076,7 @@ export function createApiApp(): Express {
         return;
       }
       const company = await getUserByUid(companyIdOfUser(authUser));
-      res.json({number: company?.companyWhatsapp || '', label: company?.companyWhatsappLabel || ''});
+      res.json({lines: company ? companyLinesOf(company) : []});
     },
   );
 
@@ -2057,29 +2090,42 @@ export function createApiApp(): Express {
           res.status(403).json({error: 'Only company admins can change this'});
           return;
         }
-        const body = (req.body || {}) as {number?: unknown; label?: unknown};
-        const number = normalizeWhatsapp(body.number);
-        if (number === null) {
-          res.status(400).json({error: WHATSAPP_FORMAT_ERROR});
-          return;
+        const body = (req.body || {}) as {lines?: unknown};
+        const raw = Array.isArray(body.lines) ? body.lines.slice(0, 5) : [];
+        const lines: CompanyLine[] = [];
+        for (const item of raw) {
+          const l = (item || {}) as {number?: unknown; label?: unknown};
+          const number = normalizeWhatsapp(l.number);
+          if (number === null) {
+            res.status(400).json({error: WHATSAPP_FORMAT_ERROR});
+            return;
+          }
+          if (!number) continue;
+          const label = String(l.label ?? '').trim().slice(0, 40);
+          if (!label) {
+            res.status(400).json({error: 'Give each number a label, e.g. “Daily reports” or “Ada (MD)”.'});
+            return;
+          }
+          if (!lines.some((x) => x.number === number)) lines.push({number, label});
         }
         const company = await getUserByUid(companyIdOfUser(authUser));
         if (!company) {
           res.status(404).json({error: 'Company not found'});
           return;
         }
-        const label = String(body.label ?? '').trim().slice(0, 40);
-        if (number) {
-          company.companyWhatsapp = number;
-          if (label) company.companyWhatsappLabel = label;
-          else delete company.companyWhatsappLabel;
+        if (lines.length) {
+          company.companyLines = lines;
+          // Keep the old single-line fields in step for older clients.
+          company.companyWhatsapp = lines[0].number;
+          company.companyWhatsappLabel = lines[0].label;
         } else {
+          delete company.companyLines;
           delete company.companyWhatsapp;
           delete company.companyWhatsappLabel;
         }
         company.updatedAt = new Date().toISOString();
         await saveUserRecord(company);
-        res.json({number: company.companyWhatsapp || '', label: company.companyWhatsappLabel || ''});
+        res.json({lines: companyLinesOf(company)});
       } catch (err) {
         console.error('PUT /api/company/whatsapp error:', err);
         res.status(500).json({error: 'Failed to save the WhatsApp line'});
@@ -2099,15 +2145,13 @@ export function createApiApp(): Express {
           return;
         }
         const company = await getUserByUid(companyId);
-        const companyLine: CompanyContact[] = company?.companyWhatsapp
-          ? [{
-              uid: 'company',
-              name: company.companyWhatsappLabel || company.companyName || 'Company',
-              whatsapp: company.companyWhatsapp,
-              isOwner: false,
-              isCompany: true,
-            }]
-          : [];
+        const companyLine: CompanyContact[] = (company ? companyLinesOf(company) : []).map((l, i) => ({
+          uid: `company-${i}`,
+          name: l.label,
+          whatsapp: l.number,
+          isOwner: false,
+          isCompany: true,
+        }));
         const people: CompanyContact[] = (await listUsers())
           .filter(
             (u) =>
@@ -2384,6 +2428,7 @@ export function createApiApp(): Express {
           res.status(404).json({error: 'Campaign not found'});
           return;
         }
+        if (refuseIfArchived(record, res)) return;
         const testerId = String(req.params.testerId || '');
         if (!record.testers.some((t) => t.id === testerId && t.role !== 'admin')) {
           res.status(404).json({error: 'Tester not found'});
@@ -2463,6 +2508,7 @@ export function createApiApp(): Express {
           res.status(404).json({error: 'Campaign not found'});
           return;
         }
+        if (refuseIfArchived(record, res)) return;
         if (!canManageCampaign(record, authUser)) {
           res.status(403).json({
             error: 'Only the campaign owner admin can add staff to this campaign',
@@ -2547,7 +2593,25 @@ export function createApiApp(): Express {
       try {
         const authUser = req.authUser!;
         const uid = authUser.uid;
-        const records = await listCampaignRecords();
+        let records = await listCampaignRecords();
+        // Admin-chosen auto-delete: campaigns past their delete date go now,
+        // Drive evidence included (to the Drive trash).
+        if (authUser.accountRole === 'admin') {
+          const today = getLocalDateString();
+          const due = records.filter((r) => {
+            const at = campaignDeleteDate(r);
+            return at && today >= at && canManageCampaign(r, authUser);
+          });
+          for (const r of due) {
+            try {
+              await cleanUpCampaignGoogleFiles(r);
+              await deleteCampaignRecord(r.id);
+            } catch (err) {
+              console.error('Auto-delete failed for campaign', r.id, err);
+            }
+          }
+          if (due.length) records = records.filter((r) => !due.includes(r));
+        }
         const visible = records.filter((r) => {
           if (authUser.accountRole === 'admin') {
             return canManageCampaign(r, authUser);
@@ -3450,6 +3514,7 @@ export function createApiApp(): Express {
           res.status(404).json({error: 'Campaign not found'});
           return;
         }
+        if (refuseIfArchived(record, res, String((req.body as {action?: unknown})?.action || ''))) return;
         if (!canManageCampaign(record, authUser)) {
           res
             .status(403)
@@ -3463,9 +3528,17 @@ export function createApiApp(): Express {
           severity?: TestSeverity;
           manualXp?: number | null;
           comment?: string;
+          decision?: string;
+          tasks?: unknown[];
+          archiveAfterDays?: number;
+          deleteAfterArchiveDays?: number;
+          testerId?: string;
+          date?: string;
+          additions?: number;
         };
 
         const nowIsoAction = new Date().toISOString();
+        let evidenceNotTrashed = 0;
         if (body.action === 'toggle_lock') {
           record.isLocked = !record.isLocked;
           record.notifications = appendNotification(record.notifications, {
@@ -3594,15 +3667,154 @@ export function createApiApp(): Express {
               message: `${target.testCaseId} admin response: ${comment.slice(0, 160)}`,
             });
           }
+        } else if (body.action === 'review_log' && body.logId) {
+          // Approve / reject / send back. Only approved logs count for points.
+          const target = record.logs.find((l) => l.id === body.logId);
+          if (!target) {
+            res.status(404).json({error: 'Log not found'});
+            return;
+          }
+          const decision = String(body.decision || '');
+          if (!['approve', 'reject', 'changes'].includes(decision)) {
+            res.status(400).json({error: 'Choose approve, reject or send back'});
+            return;
+          }
+          const note = String(body.comment || '').trim().slice(0, 1000);
+          if (decision !== 'approve' && !note) {
+            res.status(400).json({error: 'Add a short reason so the tester knows why'});
+            return;
+          }
+          const status = decision === 'approve' ? 'approved' : decision === 'reject' ? 'rejected' : 'changes';
+          record.logs = record.logs.map((l) =>
+            l.id === body.logId
+              ? {
+                  ...l,
+                  reviewStatus: status,
+                  reviewedBy: authUser.name,
+                  reviewedAt: nowIsoAction,
+                  ...(note ? {reviewNote: note} : {reviewNote: undefined}),
+                  version: (l.version ?? 1) + 1,
+                  updatedAt: nowIsoAction,
+                }
+              : l,
+          );
+          const verb = status === 'approved' ? 'approved' : status === 'rejected' ? 'not approved' : 'sent back for a fix';
+          record.notifications = appendNotification(record.notifications, {
+            type: 'log_reviewed',
+            actorName: authUser.name,
+            testCaseId: target.testCaseId,
+            message: `${target.testCaseId} (${target.testerName}) ${verb}${note ? `: ${note.slice(0, 140)}` : ''}`,
+          });
+        } else if (body.action === 'import_tasks') {
+          // Imported test cases become assigned tasks (QAT "Additions" today).
+          const rows = Array.isArray(body.tasks) ? body.tasks.slice(0, 2000) : [];
+          const today = getLocalDateString();
+          const testerIds = new Set(record.testers.filter((t) => t.role !== 'admin').map((t) => t.id));
+          const next = {...(record.assignments || {})};
+          let added = 0;
+          for (const raw of rows) {
+            const r = (raw || {}) as Record<string, unknown>;
+            const testerId = String(r.testerId || '');
+            const title = String(r.title || '').trim().slice(0, 120);
+            if (!testerIds.has(testerId) || !title) continue;
+            const clip = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n);
+            const cur = next[testerId] ?? {note: '', tasks: [], updatedAt: nowIsoAction};
+            next[testerId] = {
+              ...cur,
+              tasks: [
+                ...cur.tasks,
+                {
+                  id: generateId('task'),
+                  title,
+                  assignedOn: today,
+                  source: 'import' as const,
+                  ...(clip(r.caseId, 60) ? {caseId: clip(r.caseId, 60)} : {}),
+                  ...(clip(r.module, 80) ? {module: clip(r.module, 80)} : {}),
+                  ...(clip(r.steps, 1200) ? {steps: clip(r.steps, 1200)} : {}),
+                  ...(clip(r.expected, 600) ? {expected: clip(r.expected, 600)} : {}),
+                  ...(clip(r.priority, 20) ? {priority: clip(r.priority, 20)} : {}),
+                  ...(clip(r.details, 600) ? {details: clip(r.details, 600)} : {}),
+                },
+              ].slice(0, 2000),
+              updatedAt: nowIsoAction,
+            };
+            added++;
+          }
+          if (!added) {
+            res.status(400).json({error: 'Nothing to import: give each case a title and a tester'});
+            return;
+          }
+          record.assignments = next;
+        } else if (body.action === 'set_qat_note') {
+          const testerId = String(body.testerId || '');
+          const day = String(body.date || '');
+          if (!record.testers.some((t) => t.id === testerId) || !/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+            res.status(400).json({error: 'Pick a tester and a day'});
+            return;
+          }
+          const remark = String(body.comment || '').trim().slice(0, 300);
+          const additions = Math.max(-500, Math.min(500, Math.round(Number(body.additions) || 0)));
+          const notes = {...(record.qatNotes || {})};
+          const mine = {...(notes[testerId] || {})};
+          if (!remark && !additions) delete mine[day];
+          else mine[day] = {...(remark ? {remark} : {}), ...(additions ? {additions} : {})};
+          notes[testerId] = mine;
+          record.qatNotes = notes;
+        } else if (body.action === 'set_retention') {
+          // Archive N days after it ends (7 at least); delete only if the admin asks.
+          const days = Math.round(Number(body.archiveAfterDays));
+          record.archiveAfterDays = Number.isFinite(days) ? Math.min(365, Math.max(7, days)) : 7;
+          const del = Math.round(Number(body.deleteAfterArchiveDays));
+          if (Number.isFinite(del) && del > 0) record.deleteAfterArchiveDays = Math.min(3650, Math.max(7, del));
+          else delete record.deleteAfterArchiveDays;
+        } else if (body.action === 'toggle_qat_passfail') {
+          record.qatShowPassFail = record.qatShowPassFail === false;
+        } else if (body.action === 'approve_all_pending') {
+          const waiting = record.logs.filter((l) => l.reviewStatus === 'pending');
+          record.logs = record.logs.map((l) =>
+            l.reviewStatus === 'pending'
+              ? {...l, reviewStatus: 'approved', reviewedBy: authUser.name, reviewedAt: nowIsoAction, version: (l.version ?? 1) + 1, updatedAt: nowIsoAction}
+              : l,
+          );
+          if (waiting.length) {
+            record.notifications = appendNotification(record.notifications, {
+              type: 'log_reviewed',
+              actorName: authUser.name,
+              message: `${waiting.length} ${waiting.length === 1 ? 'log' : 'logs'} approved`,
+            });
+          }
         } else if (body.action === 'delete_log' && body.logId) {
+          // Remove the log and move its evidence to the company Drive trash
+          // (restorable there for 30 days).
+          const target = record.logs.find((l) => l.id === body.logId);
           record.logs = record.logs.filter((l) => l.id !== body.logId);
+          const fileIds = [
+            ...new Set([...(target?.evidenceFiles ?? []).map((f) => f.fileId), target?.evidenceFileId].filter(Boolean) as string[]),
+          ];
+          if (fileIds.length) {
+            const kept: string[] = [];
+            try {
+              const drive = await companyDriveFor(campaignCompanyId(record));
+              if (!drive) throw new Error('no drive');
+              for (const id of fileIds) {
+                try {
+                  await drive.client.trashFile(id);
+                } catch {
+                  kept.push(id);
+                }
+              }
+            } catch {
+              kept.push(...fileIds);
+            }
+            evidenceNotTrashed = kept.length;
+          }
         } else {
           res.status(400).json({error: 'Unsupported admin action'});
           return;
         }
 
         if (
-          ['toggle_lock', 'toggle_accept', 'toggle_duplicate', 'update_severity', 'set_admin_comment'].includes(
+          ['toggle_lock', 'toggle_accept', 'toggle_duplicate', 'update_severity', 'set_admin_comment', 'review_log', 'approve_all_pending'].includes(
             body.action || '',
           )
         ) {
@@ -3611,7 +3823,10 @@ export function createApiApp(): Express {
 
         const updated = recalculateAllLogs(record);
         await saveCampaignRecord(updated);
-        res.json({campaign: sanitizeCampaign(updated, authUser)});
+        res.json({
+          campaign: sanitizeCampaign(updated, authUser),
+          ...(evidenceNotTrashed ? {evidenceNotTrashed} : {}),
+        });
       } catch (err) {
         console.error('POST /api/campaign/:id/admin-action error:', err);
         res.status(500).json({error: 'Failed to run admin action'});
@@ -3725,6 +3940,7 @@ export function createApiApp(): Express {
           res.status(404).json({error: 'Campaign not found'});
           return;
         }
+        if (refuseIfArchived(record, res)) return;
 
         const isOwner = record.ownerId === authUser.uid;
         if (authUser.accountRole === 'admin' || isOwner) {
@@ -4020,9 +4236,39 @@ export function createApiApp(): Express {
           ...(Object.keys(customValues).length > 0 ? {customValues} : {}),
           version: 1,
           xp,
+          ...(Number.isFinite(Number(body.durationSec)) &&
+          Number(body.durationSec) > 0 &&
+          Number(body.durationSec) <= 8 * 3600
+            ? {durationSec: Math.round(Number(body.durationSec))}
+            : {}),
+          // Waits for an admin; an admin's own log counts straight away.
+          reviewStatus: !tester || tester.role === 'admin' ? 'approved' : 'pending',
           createdAt: nowLogIso,
           updatedAt: nowLogIso,
         };
+
+        // Pass-spam guard: a repeat pass of the same case is a duplicate
+        // (0 points, admin can override); passes per day are capped by the
+        // cases available that day when the tester has assignments.
+        if (testResult === 'Pass') {
+          const myTasks = record.assignments?.[authorId]?.tasks ?? [];
+          const linked = myTasks.find((t) => t.id === String(body.assignmentTaskId || ''));
+          const caseRef = {assignmentTaskId: linked?.id, testTitle: newLog.testTitle};
+          if (isRepeatPass(record.logs, authorId, caseRef, myTasks)) {
+            newLog.isDuplicate = true;
+          } else if (!caseKeyOf(caseRef, myTasks).startsWith('task:')) {
+            // Assigned cases count once each anyway; the cap stops a flood
+            // of passes on the tester's own extra cases.
+            const left = passesLeftToday(record, authorId, logDate);
+            if (left !== null && left <= 0) {
+              res.status(400).json({
+                error:
+                  'Today’s limit for passes on your own cases is reached (one per case available today). Your assigned cases can still be logged; new cases carry over to tomorrow.',
+              });
+              return;
+            }
+          }
+        }
 
         const taskId = String(body.assignmentTaskId || '');
         const myAssignment = record.assignments?.[authorId];
@@ -4078,13 +4324,14 @@ export function createApiApp(): Express {
           res.status(404).json({error: 'Campaign not found'});
           return;
         }
+        if (refuseIfArchived(record, res)) return;
         const tester = record.testers.find((t) => t.userId === authUser.uid);
         const log = record.logs.find((l) => l.id === String(req.params.logId || ''));
         if (!tester || !log || log.testerId !== tester.id) {
           res.status(403).json({error: 'You can only reply on your own submissions'});
           return;
         }
-        if (!log.adminComment) {
+        if (!log.adminComment && !log.reviewNote) {
           res.status(400).json({error: 'The admin has not responded to this submission yet'});
           return;
         }
@@ -4100,6 +4347,8 @@ export function createApiApp(): Express {
                 ...l,
                 testerReply: reply,
                 testerReplyAt: nowIsoReply,
+                // Replying to "please fix" puts it back in the admin's queue.
+                ...(l.reviewStatus === 'changes' ? {reviewStatus: 'pending' as const} : {}),
                 version: (l.version ?? 1) + 1,
                 updatedAt: nowIsoReply,
               }
@@ -4691,6 +4940,7 @@ export function createApiApp(): Express {
         res.status(404).json({error: 'Campaign not found'});
         return;
       }
+      if (refuseIfArchived(record, res)) return;
       const testerId = String(req.params.testerId || '');
       if (!record.testers.some((t) => t.id === testerId)) {
         res.status(404).json({error: 'Tester not found'});
@@ -4757,6 +5007,14 @@ export function createApiApp(): Express {
             ...(details ? {details} : {}),
             ...(files ? {files} : {}),
             ...(done?.logId ? {logId: done.logId, testCaseId: done.testCaseId} : {}),
+            // QAT: keep when it was assigned and any imported case fields.
+            assignedOn: done?.assignedOn || getLocalDateString(),
+            ...(done?.source ? {source: done.source} : {}),
+            ...(done?.caseId ? {caseId: done.caseId} : {}),
+            ...(done?.module ? {module: done.module} : {}),
+            ...(done?.steps ? {steps: done.steps} : {}),
+            ...(done?.expected ? {expected: done.expected} : {}),
+            ...(done?.priority ? {priority: done.priority} : {}),
           };
         })
         .filter((t): t is NonNullable<typeof t> => Boolean(t));
@@ -4834,6 +5092,7 @@ export function createApiApp(): Express {
         res.status(404).json({error: 'Campaign not found'});
         return;
       }
+      if (refuseIfArchived(record, res)) return;
       if (!isAwaitingStart(record)) {
         res.status(409).json({error: 'Campaign has already started'});
         return;
@@ -4865,6 +5124,7 @@ export function createApiApp(): Express {
         res.status(404).json({error: 'Campaign not found'});
         return;
       }
+      if (refuseIfArchived(record, res)) return;
       const body = (req.body || {}) as {action?: string; confirm?: string};
       const today = getLocalDateString();
       let message = '';

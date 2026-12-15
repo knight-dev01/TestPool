@@ -118,7 +118,14 @@ export function AppShell({
   }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Mobile bottom nav: always exactly 3, primary action in the middle.
-  const mobileTabs: MobileTab[] = campaignId
+  const inWork = activeTab === 'work';
+  const mobileTabs: MobileTab[] = inWork
+    ? [
+        {key: 'home', label: 'Company', path: isAdminAccount ? '/?view=work' : '/my', icon: <Home className={icon} />, active: false},
+        {key: 'boards', label: 'Boards', path: '/work', icon: <ClipboardCheck className={icon} />, primary: true, active: false},
+        {key: 'guide', label: 'Guide', path: '/guide?product=work', icon: <BookOpen className={icon} />, active: false},
+      ]
+    : campaignId
     ? isCampaignAdmin
       ? [
           {key: 'dashboard', label: 'Overview', path: basePath, icon: <LayoutDashboard className={icon} />},
@@ -140,10 +147,10 @@ export function AppShell({
       ? [
           {key: 'campaigns', label: 'Campaigns', path: '/', icon: <Home className={icon} />, active: activeTab === 'campaigns'},
           {key: 'new', label: 'New', path: '/campaign/new', icon: <Plus className={icon} />, primary: true, active: false},
-          {key: 'work', label: 'Team Work', path: '/work', icon: <ClipboardCheck className={icon} />, active: activeTab === 'work'},
+          {key: 'guide', label: 'Guide', path: '/guide', icon: <BookOpen className={icon} />, active: activeTab === 'guide'},
         ]
       : [
-          {key: 'user', label: 'My Page', path: '/my', icon: <User className={icon} />, active: activeTab !== 'guide' && activeTab !== 'work'},
+          {key: 'user', label: 'My Page', path: '/my', icon: <User className={icon} />, active: activeTab !== 'guide'},
           {
             key: 'log',
             label: 'Log test',
@@ -153,7 +160,7 @@ export function AppShell({
             active: false,
             disabled: !logTarget,
           },
-          {key: 'work', label: 'Team Work', path: '/work', icon: <ClipboardCheck className={icon} />, active: activeTab === 'work'},
+          {key: 'guide', label: 'Guide', path: '/guide', icon: <BookOpen className={icon} />, active: activeTab === 'guide'},
         ];
 
   // Desktop campaign switcher: same position on every page, so switching
@@ -248,7 +255,27 @@ export function AppShell({
           </button>
 
           {/* Zone 2: Concise single-line nav links (desktop, separated by role) */}
-          {campaignId ? (
+          {inWork ? (
+            <nav aria-label="Team Work Navigation" className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-500">
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-sm font-semibold text-emerald-800">
+                <ClipboardCheck className="w-4 h-4" /> Team Work
+              </span>
+              <button
+                type="button"
+                onClick={() => onNavigate('/work')}
+                className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-slate-900 hover:border-slate-300 transition-colors cursor-pointer"
+              >
+                All boards
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate(isAdminAccount ? '/?view=work' : '/my')}
+                className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-slate-900 hover:border-slate-300 transition-colors cursor-pointer"
+              >
+                Company home
+              </button>
+            </nav>
+          ) : campaignId ? (
             <nav
               aria-label="Campaign Navigation"
               className="hidden md:flex items-center gap-5 text-sm font-medium text-slate-500"
@@ -325,7 +352,7 @@ export function AppShell({
                   type="button"
                   onClick={() => onNavigate('/')}
                   className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                    activeTab !== 'user' && activeTab !== 'guide' && activeTab !== 'work'
+                    activeTab !== 'user' && activeTab !== 'guide'
                       ? 'text-slate-900 font-semibold border-slate-900'
                       : 'border-transparent hover:text-slate-900 hover:border-slate-300'
                   }`}
@@ -337,7 +364,7 @@ export function AppShell({
                   type="button"
                   onClick={() => onNavigate('/my')}
                   className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                    activeTab !== 'guide' && activeTab !== 'work'
+                    activeTab !== 'guide'
                       ? 'text-slate-900 font-semibold border-slate-900'
                       : 'border-transparent hover:text-slate-900 hover:border-slate-300'
                   }`}
@@ -360,17 +387,6 @@ export function AppShell({
                   Open my workspace
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => onNavigate('/work')}
-                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                  activeTab === 'work'
-                    ? 'text-slate-900 font-semibold border-slate-900'
-                    : 'border-transparent hover:text-slate-900 hover:border-slate-300'
-                }`}
-              >
-                Team Work
-              </button>
               <button
                 type="button"
                 onClick={() => onNavigate('/guide')}
@@ -544,7 +560,7 @@ export function AppShell({
                   Admin Console
                 </button>
               )
-            ) : isAdminAccount ? (
+            ) : isAdminAccount && !inWork ? (
               <button
                 type="button"
                 onClick={() => onNavigate('/campaign/new')}

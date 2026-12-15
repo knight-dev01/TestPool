@@ -27,6 +27,13 @@ export interface AuthUser {
 }
 
 /** An admin the team can reach on WhatsApp. */
+export interface CompanyLine {
+  /** International format with +, e.g. +2348031234567. */
+  number: string;
+  /** Who answers it, e.g. "Ada (MD)", "Daily reports", "IT support". */
+  label: string;
+}
+
 export interface CompanyContact {
   /** Account uid, or 'company' for the company line. */
   uid: string;
@@ -117,6 +124,8 @@ export interface CampaignVersionEntry {
   summary: string;
 }
 
+export type LogReviewStatus = 'pending' | 'approved' | 'rejected' | 'changes';
+
 export interface CampaignNotification {
   id: string;
   type:
@@ -125,6 +134,7 @@ export interface CampaignNotification {
     | 'duplicate_flagged'
     | 'admin_comment'
     | 'tester_reply'
+    | 'log_reviewed'
     | 'pool_updated';
   actorName: string;
   message: string;
@@ -154,6 +164,8 @@ export interface Tester {
 }
 
 export interface TestLog {
+  /** Seconds from opening the log form to submitting (automatic; reports only). */
+  durationSec?: number;
   id: string;
   campaignId: string;
   testerId: string;
@@ -189,6 +201,15 @@ export interface TestLog {
   evidenceFiles?: {fileId: string; name: string; mimeType: string; size?: number}[];
   /** Admin accepted this improvement as substantial (counts for the rules). */
   accepted?: boolean;
+  /**
+   * Review state. Only approved logs count for points, days and payouts.
+   * Missing = logged before reviews existed, treated as approved.
+   * 'changes' = sent back to the tester with reviewNote; their reply re-opens it.
+   */
+  reviewStatus?: LogReviewStatus;
+  reviewNote?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
   /** Admin response/comment on this submission (shown to the tester). */
   adminComment?: string;
   adminCommentBy?: string;
@@ -251,6 +272,16 @@ export interface AssignedTask {
   /** Set when the tester logs it. */
   logId?: string;
   testCaseId?: string;
+  /** Day it was assigned (QAT "Additions"). Older tasks: the campaign start. */
+  assignedOn?: string;
+  /** 'import' when it came from an imported document. */
+  source?: 'import' | 'manual';
+  /** Imported case fields. */
+  caseId?: string;
+  module?: string;
+  steps?: string;
+  expected?: string;
+  priority?: string;
 }
 
 /** Private per-tester assignment: a note (e.g. their login) + tasks. */
@@ -283,6 +314,14 @@ export interface Campaign {
   strictLogs?: boolean;
   /** Keyed by tester id. Testers only receive their own. */
   assignments?: Record<string, Assignment>;
+  /** QAT sheet: optional admin remarks / extra additions, by tester then day. */
+  qatNotes?: Record<string, Record<string, {remark?: string; additions?: number}>>;
+  /** QAT sheet shows Pass and Fail/Bug columns (default true). */
+  qatShowPassFail?: boolean;
+  /** Days after the end date before it is archived (read-only). 7 at least. */
+  archiveAfterDays?: number;
+  /** Delete this many days after archiving. Unset: never (admin deletes by hand). */
+  deleteAfterArchiveDays?: number;
   /** When true the campaign waits for the admin to click Start. */
   manualStart?: boolean;
   /** Set when the admin clicks Start (dates then begin that day). */
@@ -413,6 +452,8 @@ export interface ServerUserRecord extends AuthUser {
   /** Company WhatsApp line, on the primary admin's record; any company admin can set it. */
   companyWhatsapp?: string;
   companyWhatsappLabel?: string;
+  /** Labelled company lines for reporting work (up to 5); the first mirrors companyWhatsapp. */
+  companyLines?: CompanyLine[];
   /** Web Push subscriptions for closed-tab notifications (server-only). */
   pushSubscriptions?: {endpoint: string; keys: {p256dh: string; auth: string}}[];
   /** Admin's connected company Drive (server-only; refresh token encrypted). */

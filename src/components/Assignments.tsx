@@ -101,9 +101,18 @@ export function MyAssignmentCard({
             >
               <div className="min-w-0">
                 <div className={`text-sm font-semibold ${t.logId ? 'text-emerald-900' : 'text-slate-900'}`}>
+                  {t.caseId && <span className="font-mono-num mr-1.5 text-xs text-slate-500">{t.caseId}</span>}
                   {t.title}
+                  {t.module && <span className="ml-1.5 text-xs font-normal text-slate-500">· {t.module}</span>}
                 </div>
                 {t.details && <div className="text-xs text-slate-600 mt-0.5 whitespace-pre-wrap">{t.details}</div>}
+                {(t.steps || t.expected) && (
+                  <details className="mt-1 text-xs text-slate-600">
+                    <summary className="cursor-pointer font-semibold text-slate-700">Steps &amp; expected result</summary>
+                    {t.steps && <p className="mt-1 whitespace-pre-wrap">{t.steps}</p>}
+                    {t.expected && <p className="mt-1 whitespace-pre-wrap"><strong>Expected:</strong> {t.expected}</p>}
+                  </details>
+                )}
                 {t.files && t.files.length > 0 && (
                   <ul className="mt-1.5 space-y-1">
                     {t.files.map((f) => (

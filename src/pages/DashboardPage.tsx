@@ -1,5 +1,6 @@
+import {qatRowsForDay} from '../lib/qat.ts';
+import {ArchivedBanner} from '../components/ArchiveSettings.tsx';
 import {BackButton} from '../components/BackButton.tsx';
-import {WhatsAppContactCard} from '../components/WhatsAppContactCard.tsx';
 import {payoutMethodLabel} from '../lib/terms.ts';
 import {SideBySideBar} from '../components/SideBySideBar.tsx';
 import {Avatar} from '../components/Avatar.tsx';
@@ -53,6 +54,7 @@ import {
   getInitials,
   dailyAllowanceText,
   isAwaitingStart,
+  getLocalDateString,
 } from '../lib/calculate.ts';
 import {useMoneyHidden} from '../lib/money.ts';
 import {getQuickLinkPath, getQuickLinkUrl} from '../lib/quickLink.ts';
@@ -334,12 +336,6 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
         )}
       </div>
 
-      {/* Testers can follow up with their admin on WhatsApp (hidden if no admin shared a number). */}
-      {!isAdmin && (
-        <div className="mb-5">
-          <WhatsAppContactCard context={campaign.name} />
-        </div>
-      )}
 
       {/* Team Minimum/Maximum Status Notice */}
       {needsMoreUsers && (
@@ -626,10 +622,58 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
             todayLogged={summary.todayLogged}
             onLog={() => onNavigate(`/campaign/${campaign.id}/log`)}
           />
-          {/* Admin responses on this tester's own submissions. */}
+          <ArchivedBanner campaign={campaign} />
+          {/* The tester's own QAT numbers for today (when cases are assigned). */}
+          {myStanding &&
+            (() => {
+              const row = qatRowsForDay(campaign, getLocalDateString()).find((r) => r.testerId === myStanding.tester.id);
+              if (!row || row.qatCount === 0) return null;
+              const stat = (label: string, value: string | number, cls = 'text-slate-900') => (
+                <div className="rounded-xl bg-white px-3 py-2 text-center">
+                  <p className={`font-mono-num text-lg font-bold ${cls}`}>{value}</p>
+                  <p className="text-[11px] text-slate-500">{label}</p>
+                </div>
+              );
+              return (
+                <section className="mb-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <h2 className="font-display text-base font-bold text-slate-900">My test cases today</h2>
+                    <span className="font-mono-num text-sm font-bold text-emerald-700">{row.completion ?? 0}% done</span>
+                  </div>
+                  <div className="mb-2 h-2 overflow-hidden rounded-full bg-slate-200">
+                    <div className="h-full rounded-full bg-emerald-500" style={{width: `${row.completion ?? 0}%`}} />
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    {stat('Brought fwd', row.broughtForward)}
+                    {stat('Available', row.available)}
+                    {stat('Done', row.done, 'text-emerald-700')}
+                    {stat('Carry fwd', row.carriedForward, row.carriedForward ? 'text-amber-700' : 'text-slate-900')}
+                  </div>
+                  {row.remark && <p className="mt-2 text-xs text-slate-700"><strong>Admin:</strong> {row.remark}</p>}
+                  <p className="mt-2 text-[11px] text-slate-500">
+                    Done counts each assigned case once, when your admin approves it.
+                    {row.extras ? ` Plus ${row.extras} of your own ${row.extras === 1 ? 'case' : 'cases'} today.` : ''}
+                  </p>
+                </section>
+              );
+            })()}
+          {/* Logs waiting for review: explains why points haven't moved yet. */}
+          {myStanding &&
+            (() => {
+              const waiting = campaign.logs.filter(
+                (l) => l.testerId === myStanding.tester.id && l.reviewStatus === 'pending',
+              ).length;
+              return waiting > 0 ? (
+                <p className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                  <strong>{waiting}</strong> of your {waiting === 1 ? 'log is' : 'logs are'} waiting for your admin&apos;s
+                  review. Points count once approved.
+                </p>
+              ) : null;
+            })()}
+          {/* Admin responses and review decisions on this tester's own submissions. */}
           {myStanding &&
             campaign.logs.some(
-              (l) => l.testerId === myStanding.tester.id && l.adminComment,
+              (l) => l.testerId === myStanding.tester.id && hasFeedback(l),
             ) && (
               <div className="mb-4 bg-amber-50 border border-amber-200 rounded-2xl p-4 sm:p-5 space-y-2.5">
                 <div className="flex items-center gap-2">
@@ -640,7 +684,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                 </div>
                 <ul className="space-y-2">
                   {campaign.logs
-                    .filter((l) => l.testerId === myStanding.tester.id && l.adminComment)
+                    .filter((l) => l.testerId === myStanding.tester.id && hasFeedback(l))
                     .slice(0, responsesVisible)
                     .map((l) => (
                       <li
@@ -660,12 +704,36 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                           >
                             {l.isDuplicate ? 'Duplicate' : 'Original'}
                           </span>
+                          {l.reviewStatus && l.reviewStatus !== 'pending' && (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                l.reviewStatus === 'approved'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : l.reviewStatus === 'rejected'
+                                    ? 'bg-rose-100 text-rose-700'
+                                    : 'bg-sky-100 text-sky-800'
+                              }`}
+                            >
+                              {l.reviewStatus === 'approved' ? 'Approved' : l.reviewStatus === 'rejected' ? 'Not approved' : 'Please fix'}
+                            </span>
+                          )}
                           {l.severity === 'Improvement' && l.accepted && (
                             <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
                               ✓ Accepted
                             </span>
                           )}
                         </div>
+                        {l.reviewNote && l.reviewNote !== l.adminComment && (
+                          <p className="text-slate-800 whitespace-pre-wrap break-words">
+                            {l.reviewNote}
+                            <span className="block text-[11px] text-slate-500 mt-0.5">— {l.reviewedBy || 'Admin'}</span>
+                          </p>
+                        )}
+                        {l.reviewStatus === 'changes' && (
+                          <p className="text-[11px] font-semibold text-sky-800">Reply below once fixed — it goes back to your admin.</p>
+                        )}
+                        {l.adminComment && (
+                        <>
                         <p className="text-slate-800 whitespace-pre-wrap break-words">
                           {l.adminComment}
                         </p>
@@ -675,6 +743,8 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                             ? ` · ${new Date(l.adminCommentAt).toLocaleString()}`
                             : ''}
                         </p>
+                        </>
+                        )}
                         {l.testerReply && (
                           <p className="mt-2 text-xs text-slate-700 bg-sky-50 border border-sky-200 rounded-lg px-2.5 py-1.5">
                             <strong>Your reply:</strong> {l.testerReply}
@@ -710,7 +780,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                     ))}
                 </ul>
                 {campaign.logs.filter(
-                  (l) => l.testerId === myStanding.tester.id && l.adminComment,
+                  (l) => l.testerId === myStanding.tester.id && hasFeedback(l),
                 ).length > responsesVisible && (
                   <button
                     type="button"
@@ -1247,4 +1317,9 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
       )}
     </AppShell>
   );
+}
+
+/** A log the tester should hear about: an admin response, or a reject / send-back. */
+function hasFeedback(l: TestLog): boolean {
+  return Boolean(l.adminComment || l.reviewNote || l.reviewStatus === 'rejected' || l.reviewStatus === 'changes');
 }

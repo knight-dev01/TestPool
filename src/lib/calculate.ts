@@ -148,7 +148,8 @@ export function calculateLogXp(
     return Math.round(manualXp);
   }
   if (testResult === 'Pass') {
-    return pointsConfig.pass;
+    // A repeat pass of the same case is a duplicate and earns nothing.
+    return isDuplicate ? 0 : pointsConfig.pass;
   }
   switch (severity) {
     case 'Minor':
@@ -338,10 +339,56 @@ export function getActiveDays(c: {startDate: string; endDate: string; pausedDate
   return Math.max(1, getCampaignTotalDays(c.startDate, c.endDate) - (c.pausedDates?.length ?? 0));
 }
 
+/** Only approved logs count (logs from before reviews existed have no status and count). */
+/** "1h 05m", "12m 30s", "45s" for report columns. */
+export function formatDuration(sec?: number): string {
+  if (!sec || sec <= 0) return '';
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h) return `${h}h ${String(m).padStart(2, '0')}m`;
+  if (m) return `${m}m ${String(s).padStart(2, '0')}s`;
+  return `${s}s`;
+}
+
+export const MIN_ARCHIVE_DAYS = 7;
+
+type ArchiveFields = {
+  endDate: string;
+  archiveAfterDays?: number;
+  deleteAfterArchiveDays?: number;
+  manualStart?: boolean;
+  startedAt?: string;
+};
+
+/** The day a campaign becomes archived (read-only). */
+export function campaignArchiveDate(c: ArchiveFields): string {
+  const days = Math.max(MIN_ARCHIVE_DAYS, Math.round(c.archiveAfterDays ?? MIN_ARCHIVE_DAYS));
+  return addDaysToDateStr(c.endDate, days);
+}
+
+export function isCampaignArchived(c: ArchiveFields, today: string = getLocalDateString()): boolean {
+  if (isAwaitingStart(c)) return false;
+  return today >= campaignArchiveDate(c);
+}
+
+/** The day an archived campaign is deleted, or null when the admin deletes it by hand. */
+export function campaignDeleteDate(c: ArchiveFields): string | null {
+  return c.deleteAfterArchiveDays && c.deleteAfterArchiveDays > 0
+    ? addDaysToDateStr(campaignArchiveDate(c), c.deleteAfterArchiveDays)
+    : null;
+}
+
+export function isLogCounted(log: Pick<TestLog, 'reviewStatus'>): boolean {
+  return !log.reviewStatus || log.reviewStatus === 'approved';
+}
+
 export function calculateCampaignSummary(
-  campaign: Campaign,
+  rawCampaign: Campaign,
   now: Date = new Date(),
 ): CampaignSummary {
+  // Points, days and payouts come from approved logs only.
+  const campaign: Campaign = {...rawCampaign, logs: rawCampaign.logs.filter(isLogCounted)};
   const todayStr = getLocalDateString(now);
   const totalDays = getActiveDays(campaign);
   const effectiveLocked =

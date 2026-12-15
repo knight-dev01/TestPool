@@ -48,6 +48,14 @@ Google Drive & Google Sheets integration.
 | --- | --- |
 | ![Tester home with WhatsApp follow-up](docs/screenshots/tester-home.png) | ![Campaign rules walkthrough](docs/screenshots/tester-log.png) |
 
+| QAT sheet | Importing test cases from Word |
+| --- | --- |
+| ![Daily QAT sheet](docs/screenshots/qat-sheet.png) | ![Import test cases](docs/screenshots/import-cases.png) |
+
+| Reviewing logs | Tester: today's cases (phone) |
+| --- | --- |
+| ![Log review](docs/screenshots/log-review.png) | ![Tester QAT card](docs/screenshots/tester-qat.png) |
+
 *Screenshots use a demo company with made-up people.*
 
 ---
@@ -60,10 +68,41 @@ Google Drive & Google Sheets integration.
 | QA campaigns | `src/pages/*`, `server.ts`, payout maths in `src/lib/calculate.ts` |
 | Team Work API | `server/workRoutes.ts`, storage in `server/workStorage.ts` |
 | Team Work logic (shared by server and browser) | `src/lib/work.ts`, templates in `src/lib/workTemplates.ts`, client in `src/lib/workApi.ts` |
-| WhatsApp follow-up | `src/components/WhatsAppContactCard.tsx`, `GET /api/company/contacts` |
+| WhatsApp numbers | `src/components/WhatsAppContactCard.tsx`, `CompanyWhatsAppCard.tsx`, `GET /api/company/contacts` |
+| Log review, QAT sheet, pass guard | `src/pages/AdminPage.tsx`, `src/components/QatSheet.tsx`, maths in `src/lib/qat.ts` |
+| Test case import (Word, Excel, CSV, AI JSON) | `src/components/ImportCasesModal.tsx`, parser in `src/lib/docImport.ts` (no libraries) |
+| Archive | `src/components/ArchiveSettings.tsx`, dates in `src/lib/calculate.ts` |
 | Illustrations | `public/illustrations/*.svg`, built by `scripts/compose-illustrations.py` |
 
 Every page is loaded on demand (`src/App.tsx`), so phones only download the screen they open.
+
+---
+
+## QA review, QAT sheet and import
+
+- **Log review.** Each new log waits for the admin: *Approve*, *Send back* (the tester fixes it and
+  replies, which puts it back in the queue) or *Reject*. A reason is required to send back or reject,
+  and the tester is notified with it. Only approved logs count for points, days and payouts; logs from
+  before review existed count as approved, and an admin's own logs are approved straight away.
+  *Approve all waiting* clears a quiet day. Deleting a log (admins only) lists its evidence files
+  first and moves them to the Drive trash.
+- **QAT sheet** (*Admin Console → QAT Sheet*). One sheet per day, worked out for you from assigned
+  cases and approved logs: QAT count, brought forward, additions, available, done, carried forward,
+  pass, fail/bugs, remark, points and % completion, with totals and CSV export. Admins can add a
+  remark or extra cases, and hide the pass/fail columns. Testers see their own numbers.
+- **Import.** Upload a Word (.docx), Excel (.xlsx) or CSV file with a test case table, match the
+  columns, and share the cases out evenly, all to one tester, or per case. For documents without a
+  table, copy the ready-made prompt into any AI with the document and paste back the JSON it returns.
+  Imported cases become the testers' assigned cases (with ID, steps and expected result filled in).
+  Testers can still log their own extra cases.
+- **Pass guard.** A second pass of the same case by the same tester is a duplicate worth 0 points
+  (admins can switch it back). Passes on a tester's own extra cases are capped each day by the
+  cases available that day; assigned cases are never blocked.
+- **Time taken.** Each log records the time from opening the form to submitting. Testers can't see
+  or control it; it shows in the opened log, the CSV and the PDF.
+- **Archive.** A campaign becomes read-only a set number of days after it ends (7 at least, the
+  default) and moves to *Archived campaigns*. It is only deleted automatically if the admin picks a
+  delete time; then its Drive evidence goes to the Drive trash.
 
 ---
 
@@ -114,16 +153,15 @@ Versions live in `src/lib/versioning.ts`; release notes in `src/lib/changelog.ts
 
 ---
 
-## WhatsApp follow-up
+## WhatsApp numbers
 
-Two ways to share a number (always with the country code):
+Numbers are for reporting work, so they show on **Team Work boards and the staff home page**, not on
+QA campaign pages. Always include the country code.
 
-- **Company line** – any admin sets one company WhatsApp number (the boss, an HR or support desk)
-  on the admin home, under *Company WhatsApp*. It is shown first.
+- **Company numbers** – any admin adds up to 5 labelled numbers (e.g. *Daily reports*, *IT support*,
+  *Ada (MD)*) on the admin home under *Team Work → Company WhatsApp numbers*. Each gets its own
+  **Chat with …** button that opens a chat with that number.
 - **Personal** – each admin can add their own number under **My page → Settings**.
-
-The team then sees **Chat on WhatsApp** buttons on their home page and campaign dashboard, which
-open a chat with a first line already typed. Leave a number empty to hide it.
 
 ---
 

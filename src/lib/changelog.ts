@@ -10,6 +10,21 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.31.0',
+    title: 'Log review, QAT sheet, document import, archive',
+    highlights: [
+      'Log review: approve, send back or reject each log (a reason is required to send back or reject). Only approved logs earn points; logs from before this update count as approved. Testers are told the decision and why.',
+      'One “Open” button per log replaces View and Comment; “Approve all waiting” for quick days.',
+      'Deleting a log (admins only) lists its evidence files first and moves them to the Drive trash.',
+      'QAT Sheet: a daily tracking sheet worked out for you: QAT count, brought forward, additions, available, done, carried forward, pass, fail/bugs, remark, points and % completion, with totals and CSV. Testers see their own numbers.',
+      'Import test cases from a Word document, Excel or CSV, or paste JSON made by any AI, then share them out evenly, all to one tester, or per case.',
+      'Repeat passes of the same case are duplicates worth 0 points (admins can change it), and passes on testers’ own extra cases are capped each day by the cases available that day.',
+      'Each log records how long it took, from opening the form to submitting. Testers can’t see or control it; it shows in the opened log, CSV and PDF.',
+      'Campaigns archive a week (or longer, your choice) after they end: read-only and moved to an Archived list. Automatic deletion is off unless you choose it.',
+      'Company WhatsApp numbers now live with Team Work, not on campaign pages.',
+    ],
+  },
+  {
     version: 'v1.30.0',
     title: 'New website, faster loading, WhatsApp follow-up',
     highlights: [
@@ -517,6 +532,16 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
 
 /** Team Work (daily task boards) release history, newest first. */
 export const TEAM_WORK_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.1.0',
+    title: 'Team Work on the company home',
+    highlights: [
+      'The admin home has a “Campaigns | Team Work” switch: every board as a card with dates, people and how many logs wait for review, plus Open, Review and Copy invite.',
+      'Staff see “My Team Work” on their home: points, rank and streak for each board.',
+      'Team Work is its own section with its own menu, reached from the website and the company home.',
+      'Labelled company WhatsApp numbers (up to 5, e.g. “Daily reports”, “IT support”): staff chat with the right number straight from their board and home.',
+    ],
+  },
   {
     version: 'v1.0.0',
     title: 'Team Work launches',

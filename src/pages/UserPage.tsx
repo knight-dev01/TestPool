@@ -1,4 +1,5 @@
 import {WhatsAppContactCard} from '../components/WhatsAppContactCard.tsx';
+import {MyBoardsCard} from '../components/work/TeamWorkHomeCards.tsx';
 import {Avatar, randomAvatarSeed} from '../components/Avatar.tsx';
 import {WaitingArt} from '../components/Illustrations.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
@@ -247,8 +248,9 @@ export function UserPage({onNavigate}: UserPageProps) {
   return (
     <AppShell activeTab="user" onNavigate={onNavigate}>
       {user?.accountRole === 'user' && (
-        <div className="mb-4">
+        <div className="mb-4 space-y-4">
           <WhatsAppContactCard />
+          <MyBoardsCard onNavigate={onNavigate} />
         </div>
       )}
       {!loading && user?.accountRole === 'user' && (

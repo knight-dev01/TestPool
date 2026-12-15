@@ -20,6 +20,7 @@ import {DeleteCampaignModal} from '../components/DeleteCampaignModal.tsx';
 import {GettingStarted} from '../components/GettingStarted.tsx';
 import {CompanyAdminsCard} from '../components/CompanyAdminsCard.tsx';
 import {CompanyWhatsAppCard} from '../components/CompanyWhatsAppCard.tsx';
+import {AdminBoardsPanel} from '../components/work/TeamWorkHomeCards.tsx';
 import {CompanyDriveCard} from '../components/CompanyDriveCard.tsx';
 import {GoogleConnectControl} from '../components/GoogleSignInButton.tsx';
 import {QuickLinkModal} from '../components/QuickLinkModal.tsx';
@@ -40,6 +41,8 @@ import {
   getCampaignTotalDays,
   getLocalDateString,
   isMoneyUndecided,
+  isCampaignArchived,
+  campaignDeleteDate,
 } from '../lib/calculate.ts';
 import {
   type DriveFileItem,
@@ -135,6 +138,10 @@ export function LandingPage({onNavigate}: LandingPageProps) {
     }
   }
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  // Campaigns or Team Work boards (?view=work opens the Team Work tab).
+  const [homeView, setHomeView] = useState<'campaigns' | 'work'>(() =>
+    new URLSearchParams(window.location.search).get('view') === 'work' ? 'work' : 'campaigns',
+  );
   const [deleteTarget, setDeleteTarget] = useState<Campaign | null>(null);
   const [deleteLeftovers, setDeleteLeftovers] = useState<string[]>([]);
   const [deleting, setDeleting] = useState(false);
@@ -195,6 +202,8 @@ export function LandingPage({onNavigate}: LandingPageProps) {
   );
 
   const firstOwnedCampaign = myOwnedCampaigns[0] ?? null;
+  const activeOwnedCampaigns = useMemo(() => myOwnedCampaigns.filter((c) => !isCampaignArchived(c)), [myOwnedCampaigns]);
+  const archivedOwnedCampaigns = useMemo(() => myOwnedCampaigns.filter((c) => isCampaignArchived(c)), [myOwnedCampaigns]);
   const hasInvitedTesters = myOwnedCampaigns.some((c) =>
     c.testers.some((t) => t.role !== 'admin'),
   );
@@ -514,8 +523,42 @@ export function LandingPage({onNavigate}: LandingPageProps) {
         </div>
       </section>
 
-      {/* My Admin Campaigns List */}
+      {/* Company products: QA campaigns and Team Work boards, side by side */}
       <section>
+        <div role="tablist" aria-label="Products" className="mb-4 inline-flex gap-1 rounded-xl bg-slate-100 p-1">
+          {(
+            [
+              ['campaigns', 'Campaigns'],
+              ['work', 'Team Work'],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={homeView === key}
+              onClick={() => {
+                setHomeView(key);
+                window.history.replaceState(window.history.state, '', key === 'work' ? '/?view=work' : '/');
+              }}
+              className={`min-h-[40px] rounded-lg px-4 text-sm font-semibold cursor-pointer ${
+                homeView === key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {homeView === 'work' ? (
+          <>
+            <AdminBoardsPanel onNavigate={onNavigate} />
+            <div className="mt-5">
+              <CompanyWhatsAppCard />
+            </div>
+          </>
+        ) : (
+        <>
         <div className="flex items-center justify-between mb-4">
           <div>
             <h2 className="font-display text-xl font-bold text-slate-900">
@@ -546,8 +589,9 @@ export function LandingPage({onNavigate}: LandingPageProps) {
             </button>
           </div>
         ) : (
+          <>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {myOwnedCampaigns.map((camp) => {
+            {activeOwnedCampaigns.map((camp) => {
               const days = getCampaignTotalDays(camp.startDate, camp.endDate);
               const isCopied = copiedId === camp.id;
               const testerCount = camp.testers.filter(
@@ -660,13 +704,45 @@ export function LandingPage({onNavigate}: LandingPageProps) {
               );
             })}
           </div>
+          {archivedOwnedCampaigns.length > 0 && (
+            <details className="mt-4 rounded-2xl border border-slate-200 bg-white">
+              <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-700">
+                Archived campaigns ({archivedOwnedCampaigns.length}) · read-only
+              </summary>
+              <ul className="divide-y divide-slate-100">
+                {archivedOwnedCampaigns.map((camp) => {
+                  const delAt = campaignDeleteDate(camp);
+                  return (
+                    <li key={camp.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-slate-900">{camp.name}</p>
+                        <p className="text-xs text-slate-500">
+                          Ended {camp.endDate} · {camp.logs.length} logs
+                          {delAt ? ` · deletes ${delAt}` : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate(`/campaign/${camp.id}/admin`)}
+                        className="min-h-[38px] rounded-xl border border-slate-300 px-3 text-xs font-semibold cursor-pointer"
+                      >
+                        Open
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </details>
+          )}
+          </>
+        )}
+        </>
         )}
       </section>
 
       {/* Admin Staff Accounts Section */}
       <section className="mt-10 space-y-4">
         <CompanyAdminsCard />
-        <CompanyWhatsAppCard />
       </section>
 
       <section className="mt-10">

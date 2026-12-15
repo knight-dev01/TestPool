@@ -6,6 +6,7 @@ import type {
   Campaign,
   CampaignJoinPreview,
   CompanyContact,
+  CompanyLine,
   LinkPreview,
   PublicInvitePreview,
   TestLog,
@@ -121,6 +122,20 @@ export async function saveCampaignApi(
   return data;
 }
 
+/** Delete a log; its evidence goes to the company Drive trash. */
+export async function deleteLogApi(
+  campaignId: string,
+  logId: string,
+): Promise<{campaign: Campaign; evidenceNotTrashed?: number}> {
+  const res = await fetch(`/api/campaign/${encodeURIComponent(campaignId)}/admin-action`, {
+    method: 'POST',
+    headers: await authHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify({action: 'delete_log', logId}),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Could not delete the log'));
+  return (await res.json()) as {campaign: Campaign; evidenceNotTrashed?: number};
+}
+
 export async function runAdminActionApi(
   campaignId: string,
   payload: {
@@ -131,11 +146,24 @@ export async function runAdminActionApi(
       | 'toggle_lock'
       | 'delete_log'
       | 'set_admin_comment'
-      | 'set_manual_xp';
+      | 'set_manual_xp'
+      | 'review_log'
+      | 'approve_all_pending'
+      | 'import_tasks'
+      | 'set_qat_note'
+      | 'toggle_qat_passfail'
+      | 'set_retention';
     logId?: string;
     severity?: TestSeverity;
     manualXp?: number | null;
     comment?: string;
+    decision?: 'approve' | 'reject' | 'changes';
+    tasks?: unknown[];
+    archiveAfterDays?: number;
+    deleteAfterArchiveDays?: number;
+    testerId?: string;
+    date?: string;
+    additions?: number;
   },
 ): Promise<Campaign> {
   const res = await fetch(
@@ -361,21 +389,21 @@ export async function fetchCompanyContactsApi(): Promise<CompanyContact[]> {
 }
 
 /** The company WhatsApp line (admins). */
-export async function getCompanyWhatsappApi(): Promise<{number: string; label: string}> {
+export async function getCompanyLinesApi(): Promise<CompanyLine[]> {
   const res = await fetch('/api/company/whatsapp', {headers: await authHeaders()});
-  if (!res.ok) throw new Error(await parseError(res, 'Failed to load the WhatsApp line'));
-  return (await res.json()) as {number: string; label: string};
+  if (!res.ok) throw new Error(await parseError(res, 'Failed to load the WhatsApp numbers'));
+  return ((await res.json()) as {lines: CompanyLine[]}).lines;
 }
 
-/** Save or clear ('' number) the company WhatsApp line (admins). */
-export async function setCompanyWhatsappApi(number: string, label: string): Promise<{number: string; label: string}> {
+/** Save the company's labelled WhatsApp numbers (admins); an empty list removes them. */
+export async function setCompanyLinesApi(lines: CompanyLine[]): Promise<CompanyLine[]> {
   const res = await fetch('/api/company/whatsapp', {
     method: 'PUT',
     headers: await authHeaders({'Content-Type': 'application/json'}),
-    body: JSON.stringify({number, label}),
+    body: JSON.stringify({lines}),
   });
-  if (!res.ok) throw new Error(await parseError(res, 'Failed to save the WhatsApp line'));
-  return (await res.json()) as {number: string; label: string};
+  if (!res.ok) throw new Error(await parseError(res, 'Failed to save the WhatsApp numbers'));
+  return ((await res.json()) as {lines: CompanyLine[]}).lines;
 }
 
 export async function fetchMeApi(): Promise<AuthUser> {

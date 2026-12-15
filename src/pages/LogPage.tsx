@@ -113,6 +113,14 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     if (assignedTask) {
       setTestTitle((prev) => prev || assignedTask.title);
       setDescription((prev) => prev || assignedTask.details || assignedTask.title);
+      // Imported cases carry their own ID, steps and expected result.
+      if (assignedTask.caseId) setTestCaseId((prev) => prev || assignedTask.caseId || '');
+      if (assignedTask.steps) setSteps((prev) => prev || assignedTask.steps || '');
+      if (assignedTask.expected) setExpectedOutput((prev) => prev || assignedTask.expected || '');
+      if (assignedTask.module) setModuleName((prev) => prev || assignedTask.module || '');
+      const p = (assignedTask.priority || '').toLowerCase();
+      if (p.startsWith('h')) setPriority('High' as TestPriority);
+      else if (p.startsWith('l')) setPriority('Low' as TestPriority);
     }
   }, [assignedTask]);
   const [steps, setSteps] = useState('');
@@ -129,6 +137,13 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     DriveVisibility | 'checking' | null
   >(null);
   const [submitted, setSubmitted] = useState<TestLog | null>(null);
+  // Automatic timer: starts when the form opens, stops on submit. Testers
+  // can't see or control it; admins see it in reports only. Kept per tab so
+  // a refresh doesn't restart it.
+  const timerKey = `tp-log-start:${campaignId}`;
+  useEffect(() => {
+    if (!sessionStorage.getItem(timerKey)) sessionStorage.setItem(timerKey, String(Date.now()));
+  }, [timerKey]);
   // Company Drive: evidence uploads straight into the admin's Drive.
   // Testers can attach several files to one log.
   const [evidenceMode, setEvidenceMode] = useState<'company' | 'link' | null>(null);
@@ -590,6 +605,12 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         severity,
         device: device.trim(),
         ...(assignedTask ? {assignmentTaskId: assignedTask.id} : {}),
+        ...(() => {
+          const started = Number(sessionStorage.getItem(timerKey));
+          const sec = started ? Math.round((Date.now() - started) / 1000) : 0;
+          // Over 8 hours means the tab was left open: don't report a time.
+          return sec > 0 && sec <= 8 * 3600 ? {durationSec: sec} : {};
+        })(),
         ...(useCompanyDrive
           ? {
               evidenceFileId: evidenceFiles[0].fileId,
@@ -618,6 +639,8 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
       setAttempted(false);
       setSubmitted(result.log);
       clearLogDraft();
+      // The next case starts timing now.
+      sessionStorage.setItem(timerKey, String(Date.now()));
       window.scrollTo({top: 0, behavior: 'smooth'});
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to submit test log');

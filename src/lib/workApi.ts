@@ -46,6 +46,8 @@ export interface BoardListRow {
   board: WorkSprint;
   summary: Pick<WorkSprintSummary, 'status' | 'from' | 'to' | 'totalPoints' | 'totalPending' | 'activeToday'> & {
     members: number;
+    /** Admins only: logs waiting for review. */
+    toReview?: number;
   };
   /** The viewer's own standing, when they're a member. */
   mine?: WorkStanding;

@@ -343,6 +343,8 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
             totalPending: summary.totalPending,
             activeToday: summary.activeToday,
             members: summary.standings.length,
+            // Admins: logs waiting for them (stats also count ones sent back for a fix).
+            ...(admin ? {toReview: (await db.listItems(b.id, {status: 'pending', limit: 1000})).length} : {}),
           },
           ...(mine ? {mine} : {}),
         };

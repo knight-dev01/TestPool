@@ -90,6 +90,12 @@ function AppRoutes() {
         const to = `/w/${encodeURIComponent(pendingInvite)}`;
         window.history.replaceState({}, '', to);
         setRoute(to);
+      } else if (sessionStorage.getItem('tp-after-signin')) {
+        // e.g. "Open Team Work" on the website: land there after signing in.
+        const to = sessionStorage.getItem('tp-after-signin') || '/';
+        sessionStorage.removeItem('tp-after-signin');
+        window.history.replaceState({}, '', to);
+        setRoute(to);
       } else if (cleanPath === '/signin') {
         window.history.replaceState({}, '', '/');
         setRoute('/');
