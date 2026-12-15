@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.29.4';
+export const PLATFORM_VERSION = 'v1.29.5';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,13 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.29.5',
+    title: 'Summarised Top Bar, Visible Sign-Out',
+    highlights: [
+      'The crowded right side of the top bar (version pill, name link, role text, lone sign-out icon) is now one avatar dropdown: identity/role/company, My Page or Admin campaigns, How It Works, Sign out, and the version — so sign-out is always one tap away and never squeezed out.',
+    ],
+  },
   {
     version: 'v1.29.4',
     title: 'Studio Bar Cleaned Up',

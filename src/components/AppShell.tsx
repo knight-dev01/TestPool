@@ -96,6 +96,7 @@ export function AppShell({
   const [workspaceTarget, setWorkspaceTarget] = useState<string | null>(null);
   const [switcherCampaigns, setSwitcherCampaigns] = useState<{id: string; name: string}[]>([]);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [avatarOpen, setAvatarOpen] = useState(false);
   useEffect(() => {
     if (!user) return;
     let active = true;
@@ -441,37 +442,82 @@ export function AppShell({
               </div>
             )}
             {user && (
-              <div className="hidden sm:flex items-center gap-2 text-xs text-slate-600 pr-1">
+              <div className="hidden sm:block relative shrink-0">
                 <button
                   type="button"
-                  onClick={() => onNavigate('/guide')}
-                  className="font-mono-num text-[11px] font-semibold text-slate-500 hover:text-slate-900 px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 cursor-pointer transition-colors"
-                  title="Platform narrative & version changelog"
-                >
-                  {PLATFORM_VERSION}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate(isAdminAccount ? '/' : '/my')}
-                  className="inline-flex items-center gap-2 font-semibold text-slate-900 hover:underline truncate max-w-[170px] cursor-pointer"
+                  onClick={() => setAvatarOpen((o) => !o)}
+                  aria-haspopup="menu"
+                  aria-expanded={avatarOpen}
                   title={`${user.name} (${user.email})`}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] pl-1 pr-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer"
                 >
                   <Avatar seed={user.avatarSeed} fallback={user.uid} size={28} />
-                  <span className="truncate">{user.name}</span>
+                  <span className="hidden lg:inline text-xs font-semibold text-slate-900 max-w-[120px] truncate">
+                    {user.name}
+                  </span>
+                  <ChevronDown className={`w-3.5 h-3.5 text-slate-500 transition-transform ${avatarOpen ? 'rotate-180' : ''}`} />
                 </button>
-                <span className="text-slate-400">
-                  · {user.accountRole === 'admin' ? 'Admin' : 'Tester'}
-                  {user.companyName ? ` (${user.companyName})` : ''}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void signOutAccount()}
-                  title="Sign out"
-                  aria-label="Sign out"
-                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer transition-colors"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                </button>
+                {avatarOpen && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Close account menu"
+                      className="fixed inset-0 z-40 cursor-default"
+                      onClick={() => setAvatarOpen(false)}
+                    />
+                    <div
+                      role="menu"
+                      className="absolute right-0 top-full mt-2 z-50 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl p-2 spring-enter"
+                    >
+                      <div className="px-3 py-2">
+                        <p className="text-sm font-bold text-slate-900 truncate">{user.name}</p>
+                        <p className="text-xs text-slate-500 truncate">{user.email}</p>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          {user.accountRole === 'admin' ? 'Admin' : 'Tester'}
+                          {user.companyName ? ` · ${user.companyName}` : ''}
+                        </p>
+                      </div>
+                      <div className="border-t border-slate-100 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAvatarOpen(false);
+                            onNavigate(isAdminAccount ? '/' : '/my');
+                          }}
+                          className="w-full text-left px-3 py-2 rounded-xl text-sm text-slate-800 hover:bg-slate-100 cursor-pointer"
+                        >
+                          {isAdminAccount ? 'Admin campaigns' : 'My Page'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAvatarOpen(false);
+                            onNavigate('/guide');
+                          }}
+                          className="w-full text-left px-3 py-2 rounded-xl text-sm text-slate-800 hover:bg-slate-100 cursor-pointer"
+                        >
+                          How It Works
+                        </button>
+                      </div>
+                      <div className="border-t border-slate-100 pt-1 mt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAvatarOpen(false);
+                            void signOutAccount();
+                          }}
+                          className="w-full text-left px-3 py-2 rounded-xl text-sm font-semibold text-rose-600 hover:bg-rose-50 inline-flex items-center gap-2 cursor-pointer"
+                        >
+                          <LogOut className="w-4 h-4" />
+                          Sign out
+                        </button>
+                      </div>
+                      <p className="font-mono-num text-[10px] text-slate-400 px-3 pt-1.5 pb-1">
+                        TestPool {PLATFORM_VERSION}
+                      </p>
+                    </div>
+                  </>
+                )}
               </div>
             )}
 
