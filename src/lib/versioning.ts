@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.29.0';
+export const PLATFORM_VERSION = 'v1.29.1';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.29.1',
+    title: 'Proper Desktop Nav Bars Restored',
+    highlights: [
+      'Desktop campaign nav is back in full — Overview, Payouts, Rules, Admin/Settings (or My Page for testers), plus How It Works — while the logo still returns testers to My Page.',
+      'Mobile keeps the stripped 3-tab bar with Log test in the middle.',
+    ],
+  },
   {
     version: 'v1.29.0',
     title: 'Consistent Nav, Properly Boxed PDFs',

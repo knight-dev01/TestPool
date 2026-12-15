@@ -172,8 +172,75 @@ export function AppShell({
           {campaignId ? (
             <nav
               aria-label="Campaign Navigation"
-              className="hidden md:flex items-center text-sm font-medium text-slate-500"
+              className="hidden md:flex items-center gap-5 text-sm font-medium text-slate-500"
             >
+              <button
+                type="button"
+                onClick={() => onNavigate(basePath)}
+                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                  activeTab === 'dashboard'
+                    ? 'text-slate-900 border-slate-900 font-semibold'
+                    : 'border-transparent hover:text-slate-900 hover:border-slate-300'
+                }`}
+              >
+                Overview
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate(`${basePath}/leaderboard`)}
+                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                  activeTab === 'leaderboard'
+                    ? 'text-slate-900 border-slate-900 font-semibold'
+                    : 'border-transparent hover:text-slate-900 hover:border-slate-300'
+                }`}
+              >
+                Payouts
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate(`${basePath}/rules`)}
+                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                  activeTab === 'rules'
+                    ? 'text-slate-900 border-slate-900 font-semibold'
+                    : 'border-transparent hover:text-slate-900 hover:border-slate-300'
+                }`}
+              >
+                Rules
+              </button>
+              {isCampaignAdmin ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(`${basePath}/admin`)}
+                    className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                      activeTab === 'admin'
+                        ? 'text-slate-900 border-slate-900 font-semibold'
+                        : 'border-transparent hover:text-slate-900 hover:border-slate-300'
+                    }`}
+                  >
+                    Admin
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(`${basePath}/settings`)}
+                    className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                      activeTab === 'settings'
+                        ? 'text-slate-900 border-slate-900 font-semibold'
+                        : 'border-transparent hover:text-slate-900 hover:border-slate-300'
+                    }`}
+                  >
+                    Settings
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/my')}
+                  className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-slate-900 hover:border-slate-300 transition-colors cursor-pointer"
+                >
+                  My Page
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onNavigate('/guide')}
