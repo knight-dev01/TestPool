@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.29.2';
+export const PLATFORM_VERSION = 'v1.29.3';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,14 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.29.3',
+    title: 'Consistent Desktop Nav With Campaign Switcher',
+    highlights: [
+      'The desktop nav now stays in the same shape everywhere: a campaign switcher dropdown sits at the left of the section links on every page, so switching campaigns never needs a trip home.',
+      'Section links are unchanged (Overview/Payouts/Rules/Admin/Settings or My Page, plus How It Works); mobile keeps its 3-tab bar.',
+    ],
+  },
   {
     version: 'v1.29.2',
     title: 'Open My Workspace From My Page Nav',

@@ -3,6 +3,7 @@ import {Avatar} from './Avatar.tsx';
 import {CampaignClockStrip} from './LiveOps.tsx';
 import {
   BookOpen,
+  ChevronDown,
   Eye,
   EyeOff,
   Home,
@@ -90,14 +91,19 @@ export function AppShell({
 
   const icon = 'w-5 h-5';
   // Mobile Log test on My Page jumps to the most recent campaign's log form.
+  // The same fetch feeds the desktop campaign switcher dropdown.
   const [logTarget, setLogTarget] = useState<string | null>(null);
   const [workspaceTarget, setWorkspaceTarget] = useState<string | null>(null);
+  const [switcherCampaigns, setSwitcherCampaigns] = useState<{id: string; name: string}[]>([]);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   useEffect(() => {
-    if (campaignId || isAdminAccount || !user) return;
+    if (!user) return;
     let active = true;
     fetchCampaigns()
       .then((cs) => {
-        if (active && cs[0]) {
+        if (!active) return;
+        setSwitcherCampaigns(cs.map((c) => ({id: c.id, name: c.name})));
+        if (cs[0]) {
           setLogTarget(`/campaign/${cs[0].id}/log`);
           setWorkspaceTarget(`/campaign/${cs[0].id}`);
         }
@@ -106,7 +112,7 @@ export function AppShell({
     return () => {
       active = false;
     };
-  }, [campaignId, isAdminAccount, user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Mobile bottom nav: always exactly 3, primary action in the middle.
   const mobileTabs: MobileTab[] = campaignId
@@ -147,6 +153,63 @@ export function AppShell({
           {key: 'guide', label: 'Guide', path: '/guide', icon: <BookOpen className={icon} />, active: activeTab === 'guide'},
         ];
 
+  // Desktop campaign switcher: same position on every page, so switching
+  // campaigns never depends on going home first.
+  const currentCampaignName = campaignId
+    ? switcherCampaigns.find((c) => c.id === campaignId)?.name || 'Campaign'
+    : 'Campaigns';
+  const campaignSwitcher = (
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setSwitcherOpen((o) => !o)}
+        aria-haspopup="menu"
+        aria-expanded={switcherOpen}
+        title="Switch campaign"
+        className="inline-flex items-center gap-1 max-w-[180px] px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-semibold cursor-pointer"
+      >
+        <span className="truncate">{currentCampaignName}</span>
+        <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${switcherOpen ? 'rotate-180' : ''}`} />
+      </button>
+      {switcherOpen && (
+        <>
+          <button
+            type="button"
+            aria-label="Close campaign switcher"
+            className="fixed inset-0 z-40 cursor-default"
+            onClick={() => setSwitcherOpen(false)}
+          />
+          <div
+            role="menu"
+            className="absolute left-0 top-full mt-2 z-50 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl p-2 max-h-72 overflow-y-auto spring-enter"
+          >
+            {switcherCampaigns.length === 0 ? (
+              <p className="text-xs text-slate-500 px-2 py-2">No campaigns yet.</p>
+            ) : (
+              switcherCampaigns.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setSwitcherOpen(false);
+                    onNavigate(`/campaign/${c.id}`);
+                  }}
+                  className={`w-full text-left px-3 py-2 rounded-xl text-sm cursor-pointer hover:bg-slate-100 ${
+                    c.id === campaignId ? 'font-bold text-slate-900 bg-slate-100' : 'text-slate-700'
+                  }`}
+                >
+                  {c.name}
+                  {c.id === campaignId ? ' · current' : ''}
+                </button>
+              ))
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+
   // Mini log window (side-by-side testing): content only, plus the live clock.
   if (isCompactWindow()) {
     return (
@@ -178,6 +241,7 @@ export function AppShell({
               aria-label="Campaign Navigation"
               className="hidden md:flex items-center gap-5 text-sm font-medium text-slate-500"
             >
+              {campaignSwitcher}
               <button
                 type="button"
                 onClick={() => onNavigate(basePath)}
@@ -262,6 +326,7 @@ export function AppShell({
               aria-label="Global Navigation"
               className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-500"
             >
+              {campaignSwitcher}
               {isAdminAccount ? (
                 <button
                   type="button"
