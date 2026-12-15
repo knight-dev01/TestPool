@@ -1,4 +1,4 @@
-import {AppWindow, ArrowLeft, Columns2, ExternalLink, PictureInPicture2, RotateCw, User} from 'lucide-react';
+import {AppWindow, ArrowLeft, Columns2, ExternalLink, PictureInPicture2, RotateCw} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 import {CampaignClockStrip} from '../components/LiveOps.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
@@ -125,15 +125,6 @@ export function TestStudioPage({campaignId, onNavigate}: {campaignId: string; on
         <button type="button" onClick={() => onNavigate(`/campaign/${campaign.id}`)} className={`${tool} inline-flex`}>
           <ArrowLeft className="w-4 h-4" />
           <span className="hidden sm:inline">Overview</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onNavigate('/my')}
-          title="My Page — your campaigns, submissions and profile"
-          className={`${tool} inline-flex`}
-        >
-          <User className="w-4 h-4" />
-          <span className="hidden sm:inline">My Page</span>
         </button>
         <div className="min-w-0 flex-1 flex items-center gap-2 px-1">
           <Columns2 className="w-4 h-4 text-emerald-600 shrink-0" />

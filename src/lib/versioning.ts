@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.29.3';
+export const PLATFORM_VERSION = 'v1.29.4';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,13 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.29.4',
+    title: 'Studio Bar Cleaned Up',
+    highlights: [
+      'Removed the My Page button from the test studio bar — it keeps only Overview back, the title, pane switcher and tools.',
+    ],
+  },
   {
     version: 'v1.29.3',
     title: 'Consistent Desktop Nav With Campaign Switcher',
