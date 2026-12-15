@@ -126,13 +126,13 @@ export function AppShell({
       : isAdminAccount
         ? [
             {key: 'dashboard', label: 'Overview', path: basePath, icon: <LayoutDashboard className={icon} />},
-            {key: 'campaigns', label: 'Campaigns', path: '/', icon: <Home className={icon} />, primary: true},
-            {key: 'leaderboard', label: 'Payouts', path: `${basePath}/leaderboard`, icon: <Trophy className={icon} />},
+            {key: 'leaderboard', label: 'Payouts', path: `${basePath}/leaderboard`, icon: <Trophy className={icon} />, primary: true},
+            {key: 'rules', label: 'Rules', path: `${basePath}/rules`, icon: <BookOpen className={icon} />},
           ].map((t) => ({...t, active: activeTab === t.key}))
         : [
             {key: 'dashboard', label: 'Overview', path: basePath, icon: <LayoutDashboard className={icon} />},
             {key: 'log', label: 'Log test', path: `${basePath}/log`, icon: <Plus className={icon} />, primary: true},
-            {key: 'user', label: 'My Page', path: '/my', icon: <User className={icon} />},
+            {key: 'leaderboard', label: 'Payouts', path: `${basePath}/leaderboard`, icon: <Trophy className={icon} />},
           ].map((t) => ({...t, active: activeTab === t.key}))
     : isAdminAccount
       ? [
@@ -276,7 +276,7 @@ export function AppShell({
               >
                 Rules
               </button>
-              {isCampaignAdmin ? (
+              {isCampaignAdmin && (
                 <>
                   <button
                     type="button"
@@ -301,26 +301,7 @@ export function AppShell({
                     Settings
                   </button>
                 </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('/my')}
-                  className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-slate-900 hover:border-slate-300 transition-colors cursor-pointer"
-                >
-                  My Page
-                </button>
               )}
-              <button
-                type="button"
-                onClick={() => onNavigate('/guide')}
-                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                  activeTab === 'guide'
-                    ? 'text-slate-900 border-slate-900 font-semibold'
-                    : 'border-transparent hover:text-slate-900 hover:border-slate-300'
-                }`}
-              >
-                How It Works
-              </button>
             </nav>
           ) : (
             <nav

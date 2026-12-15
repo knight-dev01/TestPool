@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.29.5';
+export const PLATFORM_VERSION = 'v1.29.6';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,15 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.29.6',
+    title: 'Nav Sides Separated: Global vs Campaign',
+    highlights: [
+      'Campaign nav now links only within the campaign (Overview/Payouts/Rules/Admin/Settings); general pages (My Page, How It Works, Open my workspace) live on the global side only.',
+      'The only bridges between sides are the logo (home), the campaign switcher dropdown, and the account menu — section navs no longer cross-link.',
+      'Mobile campaign tabs are campaign-only too: Overview · Log test · Payouts for testers.',
+    ],
+  },
   {
     version: 'v1.29.5',
     title: 'Summarised Top Bar, Visible Sign-Out',
