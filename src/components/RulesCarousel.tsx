@@ -1,5 +1,5 @@
 import {ArrowLeft, ArrowRight, CheckCircle2} from 'lucide-react';
-import {useEffect, useRef, useState, type ReactNode} from 'react';
+import {useState, type ReactNode} from 'react';
 import {formatCurrency, getCampaignTotalDays, isMoneyUndecided} from '../lib/calculate.ts';
 import {DEFAULT_POINTS_CONFIG} from '../lib/seed.ts';
 import {
@@ -29,7 +29,6 @@ export function RulesCarousel({
   finishLabel?: string;
   onFinish?: () => void;
 }) {
-  const track = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
   const c = campaign;
   const currency = c?.currency ?? '₦';
@@ -216,22 +215,13 @@ export function RulesCarousel({
         .filter((s): s is Slide => Boolean(s))
     : slides;
 
-  useEffect(() => {
-    const el = track.current;
-    if (!el) return;
-    const onScroll = () => setIndex(Math.round(el.scrollLeft / Math.max(1, el.clientWidth)));
-    el.addEventListener('scroll', onScroll, {passive: true});
-    return () => el.removeEventListener('scroll', onScroll);
-  }, []);
-
+  // One card at a time (no horizontal scroll track): Next/Prev swap the
+  // slide in place, so the page never needs scrolling between slides.
   const go = (i: number) => {
-    const el = track.current;
-    if (!el) return;
-    const next = Math.max(0, Math.min(orderedSlides.length - 1, i));
-    el.scrollTo({left: next * el.clientWidth, behavior: 'smooth'});
-    setIndex(next);
+    setIndex(Math.max(0, Math.min(orderedSlides.length - 1, i)));
   };
   const last = index >= orderedSlides.length - 1;
+  const slide = orderedSlides[Math.min(index, orderedSlides.length - 1)];
 
   return (
     <div
@@ -244,31 +234,33 @@ export function RulesCarousel({
         if (e.key === 'ArrowLeft') go(index - 1);
       }}
     >
-      <div ref={track} className="tp-snap flex overflow-x-auto snap-x snap-mandatory">
-        {orderedSlides.map((s, i) => (
-          <section
-            key={s.key}
-            aria-roledescription="slide"
-            aria-label={`${i + 1} of ${orderedSlides.length}: ${s.kicker}`}
-            className="snap-center shrink-0 w-full px-0.5"
+      {slide && (
+        <section
+          key={slide.key}
+          aria-roledescription="slide"
+          aria-label={`${Math.min(index, orderedSlides.length - 1) + 1} of ${orderedSlides.length}: ${slide.kicker}`}
+          className="spring-enter"
+        >
+          <div
+            className={`h-[440px] sm:h-[400px] flex flex-col rounded-2xl border bg-gradient-to-br ${slide.tint} p-5 sm:p-6`}
           >
-            <div className={`h-full rounded-2xl border bg-gradient-to-br ${s.tint} p-5 sm:p-6`}>
-              <div className="flex justify-center mb-2">{s.art('h-24 sm:h-28 w-auto')}</div>
-              <div className="mb-3">
-                <div>
-                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                    {i + 1}/{orderedSlides.length} · {s.kicker}
-                  </div>
-                  <h3 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight mt-1">
-                    {s.title}
-                  </h3>
+            <div className="flex justify-center mb-2 shrink-0">{slide.art('h-16 sm:h-20 w-auto')}</div>
+            <div className="mb-3 shrink-0">
+              <div>
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                  {Math.min(index, orderedSlides.length - 1) + 1}/{orderedSlides.length} · {slide.kicker}
                 </div>
+                <h3 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight mt-1">
+                  {slide.title}
+                </h3>
               </div>
-              <div className="text-sm text-slate-700 leading-relaxed">{s.body}</div>
             </div>
-          </section>
-        ))}
-      </div>
+            <div className="text-sm text-slate-700 leading-relaxed min-h-0 flex-1 overflow-y-auto pr-1">
+              {slide.body}
+            </div>
+          </div>
+        </section>
+      )}
 
       <div className="flex items-center justify-between gap-3 mt-4">
         <button

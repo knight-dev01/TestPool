@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.29.6';
+export const PLATFORM_VERSION = 'v1.29.7';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,13 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.29.7',
+    title: 'Rules Cards No Longer Make You Scroll',
+    highlights: [
+      'The rules carousel now shows one fixed-height card at a time (smaller artwork, body scrolls inside the card only) — Next/Previous/dots swap slides in place without scrolling the page.',
+    ],
+  },
   {
     version: 'v1.29.6',
     title: 'Nav Sides Separated: Global vs Campaign',
