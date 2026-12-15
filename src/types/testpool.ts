@@ -22,6 +22,21 @@ export interface AuthUser {
   isSuperAdmin?: boolean;
   /** Company-wide: admins hide every money amount for everyone in the company. */
   hideMoney?: boolean;
+  /** Admins: WhatsApp number (international, e.g. +2348031234567) the team can follow up on. */
+  whatsapp?: string;
+}
+
+/** An admin the team can reach on WhatsApp. */
+export interface CompanyContact {
+  /** Account uid, or 'company' for the company line. */
+  uid: string;
+  name: string;
+  /** The company's shared line (e.g. the boss or an HR desk), set by any admin. */
+  isCompany?: boolean;
+  /** International format with +, e.g. +2348031234567. */
+  whatsapp: string;
+  /** The company's primary admin (the owner/boss). */
+  isOwner: boolean;
 }
 
 export type TestPriority = 'High' | 'Medium' | 'Low';
@@ -395,6 +410,9 @@ export interface ServerUserRecord extends AuthUser {
   /** The company's single shared Google Sheet (server-only), if created. */
   companySheetId?: string;
   companySheetUrl?: string;
+  /** Company WhatsApp line, on the primary admin's record; any company admin can set it. */
+  companyWhatsapp?: string;
+  companyWhatsappLabel?: string;
   /** Web Push subscriptions for closed-tab notifications (server-only). */
   pushSubscriptions?: {endpoint: string; keys: {p256dh: string; auth: string}}[];
   /** Admin's connected company Drive (server-only; refresh token encrypted). */

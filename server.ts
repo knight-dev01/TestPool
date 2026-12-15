@@ -23,6 +23,8 @@ function loadWebPush(): Promise<WebPushLib> {
   return webPushPromise;
 }
 import {getStorage} from './server/storage.ts';
+import {registerWorkRoutes} from './server/workRoutes.ts';
+import {getWorkStorage} from './server/workStorage.ts';
 import {checkEmbeddable, fetchLinkPreview, normalizeAppUrl, type EmbedCheck} from './server/linkPreview.ts';
 import {cleanPastedUrl, normalizeAppLink} from './src/lib/url.ts';
 import {
@@ -77,6 +79,7 @@ import {
   type CampaignJoinPreview,
   type CampaignNotification,
   type CampaignVersionEntry,
+  type CompanyContact,
   type CurrencySymbol,
   type CustomFieldDefinition,
   type CustomFieldType,
@@ -146,6 +149,17 @@ const SUPER_ADMIN_EMAILS = new Set(
     .filter(Boolean),
 );
 
+const WHATSAPP_FORMAT_ERROR =
+  'Enter the WhatsApp number with its country code, e.g. +234 803 123 4567';
+
+/** '' = cleared, null = invalid, else +digits in international format. */
+function normalizeWhatsapp(raw: unknown): string | null {
+  const text = String(raw ?? '').trim();
+  if (!text) return '';
+  const compact = text.replace(/[\s().-]/g, '');
+  return /^\+[1-9]\d{6,14}$/.test(compact) ? compact : null;
+}
+
 function isSuperAdminEmail(email: string | undefined): boolean {
   return Boolean(email && SUPER_ADMIN_EMAILS.has(email.toLowerCase()));
 }
@@ -204,6 +218,8 @@ function sanitizeUser(user: ServerUserRecord): AuthUser {
     companySheetId: _csid,
     companySheetUrl: _csurl,
     pushSubscriptions: _psub,
+    companyWhatsapp: _cw,
+    companyWhatsappLabel: _cwl,
     ...pub
   } = user;
   return {...pub, isSuperAdmin: isSuperAdminEmail(user.email)};
@@ -1962,11 +1978,22 @@ export function createApiApp(): Express {
           name?: string;
           companyName?: string;
           avatarSeed?: string;
+          whatsapp?: string;
         };
         const user = await getUserByUid(authUser.uid);
         if (!user) {
           res.status(404).json({error: 'User not found'});
           return;
+        }
+        // Admins can share a WhatsApp number so their team can follow up there.
+        if (body.whatsapp !== undefined && user.accountRole === 'admin') {
+          const number = normalizeWhatsapp(body.whatsapp);
+          if (number === null) {
+            res.status(400).json({error: WHATSAPP_FORMAT_ERROR});
+            return;
+          }
+          if (number) user.whatsapp = number;
+          else delete user.whatsapp;
         }
         if (body.name !== undefined) {
           user.name = String(body.name || '').trim().slice(0, 60) || user.name;
@@ -2001,6 +2028,104 @@ export function createApiApp(): Express {
       } catch (err) {
         console.error('PUT /api/auth/profile error:', err);
         res.status(500).json({error: 'Failed to update profile'});
+      }
+    },
+  );
+
+  // The company WhatsApp line (boss, HR desk...). Any admin in the company can set it.
+  app.get(
+    '/api/company/whatsapp',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const authUser = req.authUser!;
+      if (authUser.accountRole !== 'admin') {
+        res.status(403).json({error: 'Only company admins can see this'});
+        return;
+      }
+      const company = await getUserByUid(companyIdOfUser(authUser));
+      res.json({number: company?.companyWhatsapp || '', label: company?.companyWhatsappLabel || ''});
+    },
+  );
+
+  app.put(
+    '/api/company/whatsapp',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const authUser = req.authUser!;
+        if (authUser.accountRole !== 'admin') {
+          res.status(403).json({error: 'Only company admins can change this'});
+          return;
+        }
+        const body = (req.body || {}) as {number?: unknown; label?: unknown};
+        const number = normalizeWhatsapp(body.number);
+        if (number === null) {
+          res.status(400).json({error: WHATSAPP_FORMAT_ERROR});
+          return;
+        }
+        const company = await getUserByUid(companyIdOfUser(authUser));
+        if (!company) {
+          res.status(404).json({error: 'Company not found'});
+          return;
+        }
+        const label = String(body.label ?? '').trim().slice(0, 40);
+        if (number) {
+          company.companyWhatsapp = number;
+          if (label) company.companyWhatsappLabel = label;
+          else delete company.companyWhatsappLabel;
+        } else {
+          delete company.companyWhatsapp;
+          delete company.companyWhatsappLabel;
+        }
+        company.updatedAt = new Date().toISOString();
+        await saveUserRecord(company);
+        res.json({number: company.companyWhatsapp || '', label: company.companyWhatsappLabel || ''});
+      } catch (err) {
+        console.error('PUT /api/company/whatsapp error:', err);
+        res.status(500).json({error: 'Failed to save the WhatsApp line'});
+      }
+    },
+  );
+
+  // Admins in the viewer's company who shared a WhatsApp number, owner first.
+  app.get(
+    '/api/company/contacts',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const companyId = companyIdOfUser(req.authUser!);
+        if (!companyId) {
+          res.json({contacts: []});
+          return;
+        }
+        const company = await getUserByUid(companyId);
+        const companyLine: CompanyContact[] = company?.companyWhatsapp
+          ? [{
+              uid: 'company',
+              name: company.companyWhatsappLabel || company.companyName || 'Company',
+              whatsapp: company.companyWhatsapp,
+              isOwner: false,
+              isCompany: true,
+            }]
+          : [];
+        const people: CompanyContact[] = (await listUsers())
+          .filter(
+            (u) =>
+              u.accountRole === 'admin' &&
+              u.whatsapp &&
+              (u.uid === companyId || u.companyOwnerId === companyId),
+          )
+          .map((u) => ({uid: u.uid, name: u.name, whatsapp: u.whatsapp!, isOwner: u.uid === companyId}))
+          .sort((a, b) => Number(b.isOwner) - Number(a.isOwner) || a.name.localeCompare(b.name));
+        // The company line first; skip a person whose number is the same line.
+        const contacts = [
+          ...companyLine,
+          ...people.filter((p) => !companyLine.some((c) => c.whatsapp === p.whatsapp)),
+        ];
+        res.json({contacts});
+      } catch (err) {
+        console.error('GET /api/company/contacts error:', err);
+        res.status(500).json({error: 'Failed to load contacts'});
       }
     },
   );
@@ -4916,6 +5041,53 @@ export function createApiApp(): Express {
           description,
           image: `${origin}/og-invite.png`,
           imageAlt: "TestPool: you're invited to test with your team",
+          url: `${origin}${req.path}`,
+        }),
+      );
+  });
+
+  // ---------- TEAM WORK (points-based boards; see server/workRoutes.ts) ----------
+  registerWorkRoutes(app, {
+    projectId: FIREBASE_PROJECT_ID,
+    requireAuth,
+    getUser: getUserByUid,
+    saveUser: saveUserRecord,
+    companyIdOfUser,
+    companyMembers: companyMemberAccounts,
+  });
+
+  // Team Work invite links (/w/<code>) get their own preview card.
+  app.get('/w/:code', async (req: Request, res: Response, next: NextFunction) => {
+    if (!IS_PRODUCTION) return next(); // dev: Vite serves the page
+    const html = await loadIndexHtml(req);
+    if (!html) return next();
+    const origin = publicOrigin(req);
+    let title = "You're invited to a Team Work board";
+    let description = 'Log your tasks, earn points and climb the board with your team.';
+    try {
+      const code = String(req.params.code || '').trim();
+      const board = code ? await (await getWorkStorage(FIREBASE_PROJECT_ID)).findSprintByInvite(code) : null;
+      if (board && !board.archived) {
+        const company = board.companyName ? ` at ${board.companyName}` : '';
+        title = `Join ${board.name} on TestPool Team Work`;
+        description =
+          board.cadence === 'ongoing'
+            ? `${board.ownerName} invited you${company}. Log your tasks every day and earn points; totals are counted every ${board.period === 'week' ? 'week' : 'month'}.`
+            : `${board.ownerName} invited you${company}. Log your tasks from ${board.startDate} to ${board.endDate} and earn points.`;
+      }
+    } catch (err) {
+      console.error('Work invite preview lookup failed:', err);
+    }
+    res
+      .status(200)
+      .set('Content-Type', 'text/html; charset=utf-8')
+      .set('Cache-Control', 'public, max-age=0, s-maxage=300')
+      .send(
+        withPreviewMeta(html, {
+          title,
+          description,
+          image: `${origin}/og-invite.png`,
+          imageAlt: "TestPool Team Work: you're invited",
           url: `${origin}${req.path}`,
         }),
       );

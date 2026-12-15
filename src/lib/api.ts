@@ -5,6 +5,7 @@ import type {
   AuthUser,
   Campaign,
   CampaignJoinPreview,
+  CompanyContact,
   LinkPreview,
   PublicInvitePreview,
   TestLog,
@@ -336,6 +337,8 @@ export async function updateProfileApi(payload: {
   name?: string;
   companyName?: string;
   avatarSeed?: string;
+  /** Admins only; '' removes it. */
+  whatsapp?: string;
 }): Promise<AuthUser> {
   const res = await fetch('/api/auth/profile', {
     method: 'PUT',
@@ -350,6 +353,31 @@ export async function updateProfileApi(payload: {
 }
 
 /** Fresh signed-in user, including the company's hide-money setting. */
+/** Admins in my company who shared a WhatsApp number (owner first). */
+export async function fetchCompanyContactsApi(): Promise<CompanyContact[]> {
+  const res = await fetch('/api/company/contacts', {headers: await authHeaders()});
+  if (!res.ok) throw new Error(await parseError(res, 'Failed to load contacts'));
+  return ((await res.json()) as {contacts: CompanyContact[]}).contacts;
+}
+
+/** The company WhatsApp line (admins). */
+export async function getCompanyWhatsappApi(): Promise<{number: string; label: string}> {
+  const res = await fetch('/api/company/whatsapp', {headers: await authHeaders()});
+  if (!res.ok) throw new Error(await parseError(res, 'Failed to load the WhatsApp line'));
+  return (await res.json()) as {number: string; label: string};
+}
+
+/** Save or clear ('' number) the company WhatsApp line (admins). */
+export async function setCompanyWhatsappApi(number: string, label: string): Promise<{number: string; label: string}> {
+  const res = await fetch('/api/company/whatsapp', {
+    method: 'PUT',
+    headers: await authHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify({number, label}),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Failed to save the WhatsApp line'));
+  return (await res.json()) as {number: string; label: string};
+}
+
 export async function fetchMeApi(): Promise<AuthUser> {
   const res = await fetch('/api/auth/me', {
     credentials: 'same-origin',

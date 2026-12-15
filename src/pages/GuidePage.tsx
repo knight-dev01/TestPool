@@ -11,7 +11,8 @@ import {
 import {AppShell} from '../components/AppShell.tsx';
 import {BrandLogo} from '../components/BrandLogo.tsx';
 import {useAuth} from '../lib/auth.ts';
-import {PLATFORM_CHANGELOG, PLATFORM_VERSION} from '../lib/versioning.ts';
+import {PLATFORM_CHANGELOG} from '../lib/changelog.ts';
+import {PLATFORM_VERSION} from '../lib/versioning.ts';
 
 interface GuidePageProps {
   onNavigate: (path: string) => void;

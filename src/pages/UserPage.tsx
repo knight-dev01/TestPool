@@ -1,3 +1,4 @@
+import {WhatsAppContactCard} from '../components/WhatsAppContactCard.tsx';
 import {Avatar, randomAvatarSeed} from '../components/Avatar.tsx';
 import {WaitingArt} from '../components/Illustrations.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
@@ -24,7 +25,6 @@ import {
   fetchCampaigns,
   fetchSuperAdminOverview,
   superAdminDeleteCampaign,
-  updateProfileApi,
 } from '../lib/api.ts';
 import {signOutAccount, updateProfile, useAuth} from '../lib/auth.ts';
 import {
@@ -65,6 +65,7 @@ export function UserPage({onNavigate}: UserPageProps) {
   const [newCompanyName, setNewCompanyName] = useState(
     () => user?.companyName || '',
   );
+  const [newWhatsapp, setNewWhatsapp] = useState(() => user?.whatsapp || '');
   const [updating, setUpdating] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [profileMsg, setProfileMsg] = useState('');
@@ -127,9 +128,10 @@ export function UserPage({onNavigate}: UserPageProps) {
     setError('');
     setProfileMsg('');
     try {
-      await updateProfileApi({
+      await updateProfile({
         name: newName.trim(),
         companyName: newCompanyName.trim() || undefined,
+        ...(user?.accountRole === 'admin' ? {whatsapp: newWhatsapp.trim()} : {}),
       });
       setProfileMsg('Profile updated successfully.');
       window.setTimeout(() => {
@@ -244,6 +246,11 @@ export function UserPage({onNavigate}: UserPageProps) {
 
   return (
     <AppShell activeTab="user" onNavigate={onNavigate}>
+      {user?.accountRole === 'user' && (
+        <div className="mb-4">
+          <WhatsAppContactCard />
+        </div>
+      )}
       {!loading && user?.accountRole === 'user' && (
         <GettingStarted
           storageKey={`testpool:onboarding-dismissed:${user.uid}`}
@@ -340,6 +347,7 @@ export function UserPage({onNavigate}: UserPageProps) {
               onClick={() => {
                 setNewName(user?.name || '');
                 setNewCompanyName(user?.companyName || '');
+                setNewWhatsapp(user?.whatsapp || '');
                 setShowSettingsModal(true);
               }}
               className="min-h-[40px] px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs sm:text-sm font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer spring-btn"
@@ -809,6 +817,27 @@ export function UserPage({onNavigate}: UserPageProps) {
                     placeholder="e.g. Acme Internal QA"
                     className="w-full min-h-[42px] px-3.5 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-sm focus:outline-none focus:border-slate-900"
                   />
+                </div>
+              )}
+
+              {user?.accountRole === 'admin' && (
+                <div>
+                  <label htmlFor="admin-whatsapp" className="block text-xs font-semibold text-slate-600 mb-1">
+                    WhatsApp number (optional)
+                  </label>
+                  <input
+                    id="admin-whatsapp"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    value={newWhatsapp}
+                    onChange={(e) => setNewWhatsapp(e.target.value)}
+                    placeholder="+234 803 123 4567"
+                    className="w-full min-h-[42px] px-3.5 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-sm focus:outline-none focus:border-slate-900"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Your team gets a “Chat on WhatsApp” button to follow up with you. Include the country code. Leave empty to hide it.
+                  </p>
                 </div>
               )}
 

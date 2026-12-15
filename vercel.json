@@ -21,6 +21,10 @@
       "destination": "/api"
     },
     {
+      "source": "/w/(.*)",
+      "destination": "/api"
+    },
+    {
       "source": "/(.*)",
       "destination": "/"
     }

@@ -1,6 +1,6 @@
 // server.ts
 import crypto2 from "node:crypto";
-import path2 from "node:path";
+import path3 from "node:path";
 import dotenv from "dotenv";
 import express from "express";
 
@@ -187,6 +187,1835 @@ function getStorage(projectId) {
     });
   }
   return storagePromise;
+}
+
+// src/lib/money.ts
+import { useEffect, useState } from "react";
+
+// src/lib/calculate.ts
+var LEVELS = [
+  { name: "Newbie", minXp: 0, badge: "L1" },
+  { name: "Scout", minXp: 100, badge: "L2" },
+  { name: "Hunter", minXp: 250, badge: "L3" },
+  { name: "Guardian", minXp: 400, badge: "L4" },
+  { name: "Champion", minXp: 600, badge: "L5" }
+];
+var LEAGUE_ORDER = [
+  "Bronze",
+  "Silver",
+  "Gold",
+  "Diamond"
+];
+function getLocalDateString(date = /* @__PURE__ */ new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+function parseDateUtc(dateStr) {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  if (!y || !m || !d) return NaN;
+  return Date.UTC(y, m - 1, d);
+}
+function addDaysToDateStr(dateStr, offsetDays) {
+  const ms = parseDateUtc(dateStr);
+  if (Number.isNaN(ms)) return dateStr;
+  const next = new Date(ms + offsetDays * 864e5);
+  const y = next.getUTCFullYear();
+  const m = String(next.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(next.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+function getCampaignTotalDays(startDate, endDate) {
+  const startMs = parseDateUtc(startDate);
+  const endMs = parseDateUtc(endDate);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) {
+    return 1;
+  }
+  return Math.floor((endMs - startMs) / 864e5) + 1;
+}
+function getDayNumberForDate(startDate, logDate) {
+  const startMs = parseDateUtc(startDate);
+  const logMs = parseDateUtc(logDate);
+  if (Number.isNaN(startMs) || Number.isNaN(logMs)) return 1;
+  const diff = Math.floor((logMs - startMs) / 864e5) + 1;
+  return Math.max(1, diff);
+}
+function calculateLogXp(testResult, severity, isDuplicate, pointsConfig, manualXp) {
+  if (typeof manualXp === "number" && Number.isFinite(manualXp) && manualXp >= 0) {
+    return Math.round(manualXp);
+  }
+  if (testResult === "Pass") {
+    return pointsConfig.pass;
+  }
+  switch (severity) {
+    case "Minor":
+      return isDuplicate ? pointsConfig.minorDup : pointsConfig.minorFull;
+    case "Major":
+      return isDuplicate ? pointsConfig.majorDup : pointsConfig.majorFull;
+    case "Critical":
+      return isDuplicate ? pointsConfig.criticalDup : pointsConfig.criticalFull;
+    case "Improvement":
+      return isDuplicate ? pointsConfig.improvementDup : pointsConfig.improvementFull;
+    case "None":
+    default:
+      return pointsConfig.pass;
+  }
+}
+function mround(value, step) {
+  if (!Number.isFinite(value)) return 0;
+  if (!step || step <= 0) return Math.round(value);
+  return Math.round(value / step) * step;
+}
+function calculateLevel(totalXp) {
+  let currentIndex = 0;
+  for (let i = 0; i < LEVELS.length; i += 1) {
+    if (totalXp >= LEVELS[i].minXp) {
+      currentIndex = i;
+    }
+  }
+  const current = LEVELS[currentIndex];
+  const next = currentIndex < LEVELS.length - 1 ? LEVELS[currentIndex + 1] : null;
+  if (!next) {
+    return {
+      current,
+      next: null,
+      progress: 1,
+      xpToNext: 0,
+      isMax: true
+    };
+  }
+  const span = Math.max(1, next.minXp - current.minXp);
+  const progress = Math.min(1, Math.max(0, (totalXp - current.minXp) / span));
+  return {
+    current,
+    next,
+    progress,
+    xpToNext: Math.max(0, next.minXp - totalXp),
+    isMax: false
+  };
+}
+function calculateBadges(testerLogs, daysLogged, totalDays) {
+  const badges = [];
+  const bugLogs = testerLogs.filter((l) => l.testResult === "Fail");
+  if (bugLogs.length > 0) {
+    badges.push("first-bug");
+  }
+  if (bugLogs.some((l) => l.severity === "Critical")) {
+    badges.push("critical-hunter");
+  }
+  if (daysLogged >= Math.min(7, totalDays) && daysLogged >= totalDays) {
+    badges.push("7-day-warrior");
+  }
+  const uniqueFindings = bugLogs.filter(
+    (l) => !l.isDuplicate && l.severity !== "None"
+  );
+  if (uniqueFindings.length >= 3) {
+    badges.push("duplicate-slayer");
+  }
+  if (testerLogs.some((l) => l.severity === "Improvement")) {
+    badges.push("improvement-star");
+  }
+  return badges;
+}
+function calculateStreakState(uniqueDates, campaignStart, campaignEnd, todayStr) {
+  const dateSet = new Set(uniqueDates);
+  const loggedToday = dateSet.has(todayStr);
+  const inSprint = todayStr >= campaignStart && todayStr <= campaignEnd;
+  const afterSprint = todayStr > campaignEnd;
+  let anchor = todayStr;
+  if (afterSprint) {
+    anchor = campaignEnd;
+  }
+  const countBackwards = (startDay) => {
+    let count = 0;
+    let cursor = startDay;
+    while (dateSet.has(cursor)) {
+      count += 1;
+      cursor = addDaysToDateStr(cursor, -1);
+    }
+    return count;
+  };
+  if (dateSet.has(anchor)) {
+    return {
+      streak: countBackwards(anchor),
+      loggedToday,
+      needsLogToday: inSprint && !loggedToday,
+      streakBroken: false
+    };
+  }
+  const yesterday = addDaysToDateStr(anchor, -1);
+  if (dateSet.has(yesterday) && !afterSprint) {
+    return {
+      streak: countBackwards(yesterday),
+      loggedToday,
+      needsLogToday: inSprint && !loggedToday,
+      streakBroken: false
+    };
+  }
+  if (todayStr <= campaignStart) {
+    const sorted = [...dateSet].sort();
+    const latest = sorted[sorted.length - 1];
+    if (latest && (latest === todayStr || latest === yesterday)) {
+      return {
+        streak: countBackwards(latest),
+        loggedToday,
+        needsLogToday: !loggedToday,
+        streakBroken: false
+      };
+    }
+    return {
+      streak: 0,
+      loggedToday,
+      needsLogToday: todayStr === campaignStart && !loggedToday,
+      streakBroken: false
+    };
+  }
+  return {
+    streak: 0,
+    loggedToday,
+    needsLogToday: inSprint && !loggedToday,
+    streakBroken: uniqueDates.length > 0
+  };
+}
+function promoteLeague(current) {
+  const idx = LEAGUE_ORDER.indexOf(current);
+  if (idx < 0 || idx >= LEAGUE_ORDER.length - 1) return current;
+  return LEAGUE_ORDER[idx + 1];
+}
+function isAwaitingStart(c) {
+  return Boolean(c.manualStart && !c.startedAt);
+}
+function isCampaignExpiredByClock(campaign, now = /* @__PURE__ */ new Date()) {
+  if (campaign.pausedAt) return false;
+  const todayStr = getLocalDateString(now);
+  return todayStr > campaign.endDate;
+}
+function getActiveDays(c) {
+  return Math.max(1, getCampaignTotalDays(c.startDate, c.endDate) - (c.pausedDates?.length ?? 0));
+}
+function calculateCampaignSummary(campaign, now = /* @__PURE__ */ new Date()) {
+  const todayStr = getLocalDateString(now);
+  const totalDays = getActiveDays(campaign);
+  const effectiveLocked = campaign.isLocked || isCampaignExpiredByClock(campaign, now);
+  const logsByTester = /* @__PURE__ */ new Map();
+  for (const tester of campaign.testers) {
+    logsByTester.set(tester.id, []);
+  }
+  for (const log of campaign.logs) {
+    const arr = logsByTester.get(log.testerId);
+    if (arr) {
+      arr.push(log);
+    } else {
+      logsByTester.set(log.testerId, [log]);
+    }
+  }
+  const sharingMode = campaign.sharingMode || "auto";
+  const overrides = campaign.manualOverrides || {};
+  const sharedAllowance = usesSharedAllowance(campaign);
+  const testerIds = new Set(campaign.testers.map((t) => t.id));
+  const loggersByDate = /* @__PURE__ */ new Map();
+  for (const log of campaign.logs) {
+    if (!testerIds.has(log.testerId)) continue;
+    const set = loggersByDate.get(log.date) ?? /* @__PURE__ */ new Set();
+    set.add(log.testerId);
+    loggersByDate.set(log.date, set);
+  }
+  const prelim = campaign.testers.map((tester) => {
+    const override = overrides[tester.id];
+    const testerLogs = (logsByTester.get(tester.id) ?? []).map((log) => ({
+      ...log,
+      xp: calculateLogXp(
+        log.testResult,
+        log.severity,
+        log.isDuplicate,
+        campaign.pointsConfig,
+        log.manualXp
+      )
+    }));
+    const uniqueDates = Array.from(new Set(testerLogs.map((l) => l.date)));
+    const daysLogged = uniqueDates.length;
+    const baseXp = testerLogs.reduce((sum, l) => sum + l.xp, 0);
+    const streakBonusApplied = daysLogged >= totalDays ? campaign.streakBonus : 0;
+    const autoTotalXp = baseXp + streakBonusApplied;
+    const totalXp = typeof override?.manualXp === "number" && Number.isFinite(override.manualXp) && override.manualXp >= 0 ? Math.round(override.manualXp) : autoTotalXp;
+    const autoParticipation = sharedAllowance ? uniqueDates.reduce(
+      (sum, d) => sum + (campaign.dailyPot ?? 0) / Math.max(1, loggersByDate.get(d)?.size ?? 1),
+      0
+    ) : daysLogged >= totalDays ? campaign.maxParticipation : daysLogged * campaign.dailyRate;
+    let lockedAuto = 0;
+    let todayAuto = 0;
+    if (sharedAllowance) {
+      for (const d of uniqueDates) {
+        const slice = (campaign.dailyPot ?? 0) / Math.max(1, loggersByDate.get(d)?.size ?? 1);
+        if (!effectiveLocked && d >= todayStr) todayAuto += slice;
+        else lockedAuto += slice;
+      }
+    } else {
+      lockedAuto = autoParticipation;
+    }
+    const participationMoney = sharingMode === "manual_percent" ? 0 : sharingMode === "manual_amount" && typeof override?.participationAmount === "number" && Number.isFinite(override.participationAmount) ? Math.max(0, override.participationAmount) : autoParticipation;
+    const lockedParticipation = sharingMode === "manual_percent" ? 0 : sharingMode === "manual_amount" ? participationMoney : lockedAuto;
+    const todayParticipation = sharingMode === "auto" ? todayAuto : 0;
+    const streakState = calculateStreakState(
+      uniqueDates,
+      campaign.startDate,
+      campaign.endDate,
+      todayStr
+    );
+    const perDay = /* @__PURE__ */ new Map();
+    for (const l of testerLogs) perDay.set(l.date, (perDay.get(l.date) ?? 0) + 1);
+    const minPerDay = Math.max(1, campaign.minLogsPerDay ?? 1);
+    const fullDays = [...perDay.values()].filter((n) => n >= minPerDay).length;
+    const bugsCount = testerLogs.filter(
+      (l) => l.testResult === "Fail" && !l.isDuplicate && l.severity !== "Improvement"
+    ).length;
+    const acceptedImprovements = testerLogs.filter(
+      (l) => l.severity === "Improvement" && l.accepted && !l.isDuplicate
+    ).length;
+    const ruleChecks = [
+      {
+        key: "days",
+        label: minPerDay > 1 ? `Days with ${minPerDay}+ logs` : "Days logged",
+        have: fullDays,
+        need: campaign.minDaysToQualify,
+        ok: fullDays >= campaign.minDaysToQualify
+      }
+    ];
+    if ((campaign.minBugsToQualify ?? 0) > 0) {
+      ruleChecks.push({
+        key: "bugs",
+        label: "Bugs",
+        have: bugsCount,
+        need: campaign.minBugsToQualify,
+        ok: bugsCount >= campaign.minBugsToQualify
+      });
+    }
+    if ((campaign.minImprovementsToQualify ?? 0) > 0) {
+      ruleChecks.push({
+        key: "improvements",
+        label: "Accepted ideas",
+        have: acceptedImprovements,
+        need: campaign.minImprovementsToQualify,
+        ok: acceptedImprovements >= campaign.minImprovementsToQualify
+      });
+    }
+    const qualifiesForPerformance = ruleChecks.every((r) => r.ok);
+    const levelInfo = calculateLevel(totalXp);
+    const badges = calculateBadges(testerLogs, daysLogged, totalDays);
+    return {
+      tester,
+      override,
+      logs: testerLogs,
+      casesCount: testerLogs.length,
+      bugsCount,
+      acceptedImprovements,
+      fullDays,
+      ruleChecks,
+      daysLogged,
+      streak: streakState.streak,
+      loggedToday: streakState.loggedToday,
+      needsLogToday: streakState.needsLogToday,
+      streakBroken: streakState.streakBroken,
+      baseXp,
+      streakBonusApplied,
+      totalXp,
+      participationMoney,
+      lockedParticipation,
+      todayParticipation,
+      qualifiesForPerformance,
+      levelInfo,
+      badges
+    };
+  });
+  const totalParticipation = prelim.reduce(
+    (sum, item) => sum + item.participationMoney,
+    0
+  );
+  const performancePot = Math.max(0, campaign.totalPool - totalParticipation);
+  let qualifiers = prelim.filter((p) => p.qualifiesForPerformance);
+  const potSharedWithoutQualifiers = effectiveLocked && qualifiers.length === 0 && campaign.unclaimedPot !== "keep" && prelim.some((p) => p.totalXp > 0);
+  if (potSharedWithoutQualifiers) qualifiers = prelim.filter((p) => p.totalXp > 0);
+  const sharesPot = new Set(qualifiers.map((q2) => q2.tester.id));
+  const totalQualifierXp = qualifiers.reduce((sum, p) => sum + p.totalXp, 0);
+  const withEarnings = prelim.map((item) => {
+    const ov = item.override;
+    let performanceShare = 0;
+    let totalEarnings = 0;
+    let roundedPayout = 0;
+    let isManualPayout = false;
+    let manualSharePercent;
+    if (sharingMode === "manual_percent") {
+      const pct = Math.max(0, ov?.sharePercent ?? 0);
+      manualSharePercent = pct;
+      performanceShare = campaign.totalPool * pct / 100;
+      totalEarnings = performanceShare;
+      roundedPayout = mround(totalEarnings, campaign.roundingStep);
+      isManualPayout = true;
+    } else if (sharingMode === "manual_amount") {
+      performanceShare = Math.max(0, ov?.performanceAmount ?? 0);
+      if (typeof ov?.finalPayout === "number" && Number.isFinite(ov.finalPayout)) {
+        totalEarnings = Math.max(0, ov.finalPayout);
+        roundedPayout = Math.round(totalEarnings);
+      } else {
+        totalEarnings = item.participationMoney + performanceShare;
+        roundedPayout = mround(totalEarnings, campaign.roundingStep);
+      }
+      isManualPayout = true;
+    } else {
+      performanceShare = !sharesPot.has(item.tester.id) || totalQualifierXp <= 0 ? 0 : item.totalXp / totalQualifierXp * performancePot;
+      totalEarnings = item.participationMoney + performanceShare;
+      roundedPayout = mround(totalEarnings, campaign.roundingStep);
+    }
+    return {
+      ...item,
+      performanceShare,
+      totalEarnings,
+      roundedPayout,
+      isManualPayout,
+      manualSharePercent
+    };
+  });
+  if (sharingMode === "auto") {
+    const total = withEarnings.reduce((sum, i) => sum + i.roundedPayout, 0);
+    if (total > campaign.totalPool) {
+      const step = campaign.roundingStep > 0 ? campaign.roundingStep : 1;
+      for (const i of withEarnings) i.roundedPayout = Math.floor(i.totalEarnings / step) * step;
+    }
+  }
+  withEarnings.sort((a, b) => {
+    if (b.totalXp !== a.totalXp) return b.totalXp - a.totalXp;
+    if (b.roundedPayout !== a.roundedPayout)
+      return b.roundedPayout - a.roundedPayout;
+    if (b.daysLogged !== a.daysLogged) return b.daysLogged - a.daysLogged;
+    if (b.casesCount !== a.casesCount) return b.casesCount - a.casesCount;
+    return a.tester.name.localeCompare(b.tester.name);
+  });
+  const standings = withEarnings.map((item, idx) => {
+    const rank = idx + 1;
+    const effectiveLeague = effectiveLocked && rank <= 3 && item.totalXp > 0 ? promoteLeague(item.tester.league) : item.tester.league;
+    return {
+      rank,
+      tester: item.tester,
+      logs: item.logs,
+      casesCount: item.casesCount,
+      daysLogged: item.daysLogged,
+      streak: item.streak,
+      loggedToday: item.loggedToday,
+      needsLogToday: item.needsLogToday,
+      streakBroken: item.streakBroken,
+      baseXp: item.baseXp,
+      streakBonusApplied: item.streakBonusApplied,
+      totalXp: item.totalXp,
+      participationMoney: item.participationMoney,
+      lockedParticipation: item.lockedParticipation,
+      todayParticipation: item.todayParticipation,
+      qualifiesForPerformance: item.qualifiesForPerformance,
+      bugsCount: item.bugsCount,
+      acceptedImprovements: item.acceptedImprovements,
+      fullDays: item.fullDays,
+      ruleChecks: item.ruleChecks,
+      performanceShare: item.performanceShare,
+      totalEarnings: item.totalEarnings,
+      roundedPayout: item.roundedPayout,
+      levelInfo: item.levelInfo,
+      badges: item.badges,
+      effectiveLeague,
+      isManualPayout: item.isManualPayout,
+      manualSharePercent: item.manualSharePercent
+    };
+  });
+  const unclaimed = sharingMode === "auto" && effectiveLocked && qualifiers.length === 0 ? Math.round(performancePot) : 0;
+  return {
+    unclaimed,
+    potSharedWithoutQualifiers,
+    totalDays,
+    totalParticipation,
+    performancePot,
+    totalQualifierXp,
+    qualifiersCount: qualifiers.length,
+    todayLogged: loggersByDate.get(todayStr)?.size ?? 0,
+    todayOpen: !effectiveLocked,
+    standings,
+    effectiveLocked
+  };
+}
+function formatCurrencyExact(amount, currency) {
+  const rounded = Math.round(amount);
+  return `${currency}${rounded.toLocaleString("en-US")}`;
+}
+function usesSharedAllowance(c) {
+  return c.allowanceMode === "shared" && (c.dailyPot ?? 0) > 0;
+}
+function getLogFieldRules(c) {
+  const rules = [{ key: "description", label: "Test summary", min: 10 }];
+  if (c.strictLogs === false) return rules;
+  const vf = c.visibleFields;
+  if (vf.testTitle !== false) rules.unshift({ key: "testTitle", label: "Test title", min: 5 });
+  if (vf.steps) rules.push({ key: "steps", label: "Test steps", min: 10 });
+  if (vf.expectedOutput) rules.push({ key: "expectedOutput", label: "Expected result", min: 3 });
+  if (vf.actualOutput) rules.push({ key: "actualOutput", label: "Actual result", min: 3 });
+  if (vf.device) rules.push({ key: "device", label: "Device / browser", min: 2 });
+  rules.push({ key: "evidenceNote", label: "What the evidence shows", min: 10 });
+  return rules;
+}
+function findMissingLogField(rules, values) {
+  for (const rule of rules) {
+    const v = (values[rule.key] || "").trim();
+    if (!v) return { rule, message: `${rule.label} is required` };
+    if (v.length < rule.min) {
+      return { rule, message: `${rule.label}: add a bit more detail (at least ${rule.min} characters)` };
+    }
+  }
+  return null;
+}
+
+// src/lib/seed.ts
+var DEFAULT_POINTS_CONFIG = {
+  minorFull: 10,
+  minorDup: 5,
+  majorFull: 40,
+  majorDup: 20,
+  criticalFull: 100,
+  criticalDup: 50,
+  improvementFull: 20,
+  improvementDup: 10,
+  pass: 0
+};
+var DEFAULT_VISIBLE_FIELDS = {
+  scenarioId: true,
+  priority: true,
+  prerequisite: true,
+  steps: true,
+  inputs: true,
+  expectedOutput: true,
+  actualOutput: true,
+  device: true,
+  screenshot: true,
+  comments: true,
+  moduleName: true,
+  releaseVersion: true,
+  designedMeta: true,
+  dependencies: true,
+  testTitle: true,
+  postCondition: true
+};
+var CODE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+function randomSegment(length) {
+  let out = "";
+  for (let i = 0; i < length; i += 1) {
+    out += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+  }
+  return out;
+}
+function generateInviteCode(_seedName) {
+  return `${randomSegment(3)}-${randomSegment(4)}-${randomSegment(3)}`;
+}
+function generateId(prefix) {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}-${Date.now().toString(36)}-${rand}`;
+}
+
+// src/lib/work.ts
+var WORK_LIMITS = {
+  maxMembers: 200,
+  maxWorkTypes: 20,
+  maxSprintDays: 92,
+  maxTitle: 140,
+  maxNote: 2e3,
+  maxQuantity: 999,
+  maxEvidence: 5,
+  defaultMaxPerDay: 50,
+  /** Per-day history kept in stats; older days only live in all-time totals. */
+  historyDays: 400
+};
+var WORK_LEVELS = [
+  { name: "Starter", minPoints: 0 },
+  { name: "Contributor", minPoints: 100 },
+  { name: "Achiever", minPoints: 300 },
+  { name: "Star", minPoints: 600 },
+  { name: "Legend", minPoints: 1e3 },
+  { name: "Icon", minPoints: 2500 },
+  { name: "Hall of Fame", minPoints: 5e3 }
+];
+function emptyStats(memberId) {
+  return {
+    memberId,
+    approvedPoints: 0,
+    approvedCount: 0,
+    pendingCount: 0,
+    rejectedCount: 0,
+    days: {},
+    dayPoints: {},
+    dayApproved: {},
+    byType: {}
+  };
+}
+function normalizeStats(s) {
+  return { ...emptyStats(s.memberId), ...s };
+}
+function applyItemToStats(stats, item, sign, today = getLocalDateString()) {
+  const base = normalizeStats(stats);
+  const next = {
+    ...base,
+    days: { ...base.days },
+    dayPoints: { ...base.dayPoints },
+    dayApproved: { ...base.dayApproved },
+    byType: { ...base.byType }
+  };
+  const bump = (rec, key, by) => {
+    const v = (rec[key] || 0) + by;
+    if (v > 0) rec[key] = v;
+    else delete rec[key];
+  };
+  if (item.status === "approved") {
+    next.approvedPoints = Math.max(0, next.approvedPoints + sign * item.points);
+    next.approvedCount = Math.max(0, next.approvedCount + sign);
+    bump(next.byType, item.workTypeId, sign * item.quantity);
+    bump(next.dayPoints, item.date, sign * item.points);
+    bump(next.dayApproved, item.date, sign);
+  } else if (item.status === "pending" || item.status === "changes") {
+    next.pendingCount = Math.max(0, next.pendingCount + sign);
+  } else if (item.status === "rejected") {
+    next.rejectedCount = Math.max(0, next.rejectedCount + sign);
+  }
+  if (item.status !== "rejected") bump(next.days, item.date, sign);
+  if (sign === 1) next.lastActivityAt = item.updatedAt;
+  const cutoff = addDaysToDateStr(today, -WORK_LIMITS.historyDays);
+  for (const rec of [next.days, next.dayPoints, next.dayApproved]) {
+    for (const d of Object.keys(rec)) if (d < cutoff) delete rec[d];
+  }
+  return next;
+}
+function statsFromItems(memberId, items, today) {
+  return items.filter((i) => i.memberId === memberId).reduce((s, i) => applyItemToStats(s, i, 1, today), emptyStats(memberId));
+}
+function workLevel(points) {
+  let idx = 0;
+  WORK_LEVELS.forEach((l, i) => {
+    if (points >= l.minPoints) idx = i;
+  });
+  const current = WORK_LEVELS[idx];
+  const next = WORK_LEVELS[idx + 1] ?? null;
+  const progress = next ? Math.min(1, Math.max(0, (points - current.minPoints) / (next.minPoints - current.minPoints))) : 1;
+  return { current, next, progress };
+}
+function workStreak(days, today) {
+  let day = days[today] ? today : addDaysToDateStr(today, -1);
+  let streak = 0;
+  while (days[day]) {
+    streak += 1;
+    day = addDaysToDateStr(day, -1);
+  }
+  return streak;
+}
+function weekStart(date) {
+  const ms = parseDateUtc(date);
+  if (Number.isNaN(ms)) return date;
+  const dow = new Date(ms).getUTCDay();
+  return addDaysToDateStr(date, -((dow + 6) % 7));
+}
+function monthEnd(date) {
+  const [y, m] = date.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${date.slice(0, 7)}-${String(last).padStart(2, "0")}`;
+}
+function boardWindow(s, today) {
+  if (s.cadence !== "ongoing") return { from: s.startDate, to: s.endDate };
+  const from = s.period === "month" ? `${today.slice(0, 7)}-01` : weekStart(today);
+  const to = s.period === "month" ? monthEnd(today) : addDaysToDateStr(from, 6);
+  return { from: from < s.startDate ? s.startDate : from, to };
+}
+function sprintStatus(s, today) {
+  if (today < s.startDate) return "upcoming";
+  if (s.cadence === "ongoing") return s.archived ? "ended" : "active";
+  if (today > s.endDate) return "ended";
+  return "active";
+}
+function sumRange(rec, from, to) {
+  let n = 0;
+  for (const [d, v] of Object.entries(rec)) if (d >= from && d <= to) n += v;
+  return n;
+}
+function countRange(rec, from, to) {
+  let n = 0;
+  for (const [d, v] of Object.entries(rec)) if (d >= from && d <= to && v > 0) n += 1;
+  return n;
+}
+function summarizeSprint(sprint, allStats, today = getLocalDateString(), windowOverride) {
+  const status = sprintStatus(sprint, today);
+  const { from, to } = windowOverride ?? boardWindow(sprint, today);
+  const totalDays = getCampaignTotalDays(from, to);
+  const lastDay = windowOverride || status === "ended" && sprint.cadence !== "ongoing" ? to : today;
+  const dayNumber = status === "upcoming" ? 0 : Math.min(totalDays, getDayNumberForDate(from, lastDay));
+  const byId = new Map(allStats.map((s) => [s.memberId, normalizeStats(s)]));
+  const rules = sprint.rules || {};
+  const rows = sprint.members.filter((m) => m.role === "member").map((member) => {
+    const st = byId.get(member.id) ?? emptyStats(member.id);
+    const points = sumRange(st.dayPoints, from, to);
+    const approvedCount = sumRange(st.dayApproved, from, to);
+    const activeDays = countRange(st.days, from, to);
+    const streak = workStreak(st.days, lastDay);
+    const qualifies = activeDays >= (rules.minActiveDays || 0) && approvedCount >= (rules.minApproved || 0);
+    const badges = [];
+    if (st.approvedCount > 0) badges.push("first-approval");
+    if (streak >= 3) badges.push("on-a-roll");
+    if (dayNumber >= 3 && activeDays >= dayNumber) badges.push("full-sprint");
+    if (Object.keys(st.byType).length >= 3) badges.push("all-rounder");
+    const row = {
+      member,
+      rank: 0,
+      points,
+      allTimePoints: st.approvedPoints,
+      pendingCount: st.pendingCount,
+      approvedCount,
+      activeDays,
+      streak,
+      loggedToday: Boolean(st.days[today]),
+      qualifies,
+      level: workLevel(st.approvedPoints),
+      badges
+    };
+    return row;
+  });
+  rows.sort(
+    (a, b) => Number(b.qualifies) - Number(a.qualifies) || b.points - a.points || b.approvedCount - a.approvedCount || a.member.name.localeCompare(b.member.name)
+  );
+  let prev = null;
+  rows.forEach((r, i) => {
+    r.rank = prev && prev.points === r.points && prev.qualifies === r.qualifies ? prev.rank : i + 1;
+    if (r.rank <= 3 && r.points > 0 && r.qualifies) r.badges.push("top-three");
+    prev = r;
+  });
+  const teamMap = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    if (!r.member.team) continue;
+    const t = teamMap.get(r.member.team) ?? { points: 0, members: 0 };
+    t.points += r.points;
+    t.members += 1;
+    teamMap.set(r.member.team, t);
+  }
+  return {
+    from,
+    to,
+    totalDays,
+    dayNumber,
+    status,
+    totalPoints: rows.reduce((n, r) => n + r.points, 0),
+    totalApproved: rows.reduce((n, r) => n + r.approvedCount, 0),
+    totalPending: rows.reduce((n, r) => n + r.pendingCount, 0),
+    activeToday: rows.filter((r) => r.loggedToday).length,
+    standings: rows,
+    teams: [...teamMap.entries()].map(([team, t]) => ({ team, ...t })).sort((a, b) => b.points - a.points)
+  };
+}
+var DEFAULT_CLOSE_GRACE_DAYS = 3;
+function periodKey(s, date) {
+  if (s.cadence !== "ongoing") return "sprint";
+  return s.period === "month" ? date.slice(0, 7) : `w-${weekStart(date)}`;
+}
+function periodsDueToClose(s, today, closedKeys) {
+  const grace = s.rules?.closeGraceDays ?? DEFAULT_CLOSE_GRACE_DAYS;
+  const settled = (to) => addDaysToDateStr(to, grace) < today;
+  if (s.cadence !== "ongoing") {
+    return !closedKeys.has("sprint") && s.endDate && settled(s.endDate) ? [{ key: "sprint", from: s.startDate, to: s.endDate }] : [];
+  }
+  const due = [];
+  let cursor = addDaysToDateStr(boardWindow({ ...s, cadence: "ongoing" }, today).from, -1);
+  for (let i = 0; i < 12 && cursor >= s.startDate; i += 1) {
+    const w = boardWindow({ ...s, cadence: "ongoing" }, cursor);
+    const key = periodKey(s, cursor);
+    if (!closedKeys.has(key) && settled(w.to)) due.push({ key, ...w });
+    cursor = addDaysToDateStr(w.from, -1);
+  }
+  return due.reverse();
+}
+function isDateOpen(s, date, closedKeys) {
+  return !closedKeys.has(periodKey(s, date));
+}
+function buildPeriodRecord(sprint, allStats, window2, closedBy, today = getLocalDateString()) {
+  const summary = summarizeSprint(sprint, allStats, today, window2);
+  return {
+    key: window2.key,
+    from: window2.from,
+    to: window2.to,
+    closedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    closedBy,
+    totalPoints: summary.totalPoints,
+    totalApproved: summary.totalApproved,
+    pendingAtClose: summary.totalPending,
+    results: summary.standings.map((r) => ({
+      memberId: r.member.id,
+      name: r.member.name,
+      ...r.member.team ? { team: r.member.team } : {},
+      rank: r.rank,
+      points: r.points,
+      approvedCount: r.approvedCount,
+      activeDays: r.activeDays,
+      qualifies: r.qualifies,
+      allTimePoints: r.allTimePoints
+    }))
+  };
+}
+function isAssignedTo(task, memberId) {
+  return Boolean(task.forEveryone) || task.assigneeIds.includes(memberId);
+}
+function taskOccurrence(task, date) {
+  switch (task.repeat) {
+    case "daily":
+      return date;
+    case "weekdays": {
+      const dow = new Date(parseDateUtc(date)).getUTCDay();
+      return dow === 0 || dow === 6 ? null : date;
+    }
+    case "weekly":
+      return `w-${weekStart(date)}`;
+    default:
+      return "once";
+  }
+}
+function taskItemId(taskId, memberId, occurrence) {
+  return `t_${taskId}_${memberId}_${occurrence}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 300);
+}
+function isTaskOverdue(task, today) {
+  return task.repeat === "none" && Boolean(task.dueDate) && today > task.dueDate;
+}
+
+// src/lib/workTemplates.ts
+var WORK_TEMPLATES = [
+  {
+    id: "support",
+    name: "Customer support",
+    blurb: "Tickets, calls and happy customers.",
+    art: "headset",
+    workTypes: [
+      { label: "Ticket resolved", points: 10, hint: "Paste the ticket link", icon: "ticket" },
+      { label: "Call handled", points: 8, icon: "phone" },
+      { label: "Escalation solved", points: 25, hint: "What was the issue?", requiresEvidence: true, icon: "flame" },
+      { label: "5-star rating", points: 15, requiresEvidence: true, icon: "star" },
+      { label: "Help article written", points: 30, icon: "book" }
+    ],
+    rules: { minActiveDays: 0, minApproved: 0 }
+  },
+  {
+    id: "sales",
+    name: "Sales & outreach",
+    blurb: "Calls, meetings, demos and deals.",
+    art: "handshake",
+    workTypes: [
+      { label: "Prospect call", points: 5, icon: "phone" },
+      { label: "Meeting booked", points: 20, icon: "calendar" },
+      { label: "Demo given", points: 30, icon: "presentation" },
+      { label: "Deal closed", points: 100, requiresEvidence: true, icon: "trophy" },
+      { label: "Referral brought in", points: 40, icon: "users" }
+    ],
+    rules: { minActiveDays: 0, minApproved: 0 }
+  },
+  {
+    id: "content",
+    name: "Content & social",
+    blurb: "Posts, videos, designs and articles.",
+    art: "megaphone",
+    workTypes: [
+      { label: "Post published", points: 10, hint: "Link the post", requiresEvidence: true, icon: "send" },
+      { label: "Design made", points: 15, requiresEvidence: true, icon: "palette" },
+      { label: "Video made", points: 40, requiresEvidence: true, icon: "video" },
+      { label: "Article written", points: 35, requiresEvidence: true, icon: "book" },
+      { label: "Idea pitched", points: 5, icon: "lightbulb" }
+    ],
+    rules: { minActiveDays: 0, minApproved: 0 }
+  },
+  {
+    id: "interns",
+    name: "Interns & trainees",
+    blurb: "Tasks, learning and showing up.",
+    art: "graduate",
+    workTypes: [
+      { label: "Task completed", points: 10, icon: "check" },
+      { label: "Course or module done", points: 20, requiresEvidence: true, icon: "graduation" },
+      { label: "Presentation given", points: 30, icon: "presentation" },
+      { label: "Helped a teammate", points: 5, icon: "heart" },
+      { label: "Daily report sent", points: 3, icon: "clipboard" }
+    ],
+    rules: { minActiveDays: 0, minApproved: 0 }
+  },
+  {
+    id: "operations",
+    name: "Operations",
+    blurb: "Orders, deliveries, checks and fixes.",
+    art: "boxes",
+    workTypes: [
+      { label: "Order processed", points: 5, icon: "package" },
+      { label: "Delivery completed", points: 10, icon: "truck" },
+      { label: "Quality check done", points: 8, icon: "check" },
+      { label: "Problem fixed", points: 25, hint: "What did you fix?", icon: "wrench" },
+      { label: "Process improved", points: 40, icon: "lightbulb" }
+    ],
+    rules: { minActiveDays: 0, minApproved: 0 }
+  },
+  {
+    id: "blank",
+    name: "Start from scratch",
+    blurb: "Make your own work types.",
+    art: "sparkle",
+    workTypes: [{ label: "Task completed", points: 10, icon: "check" }],
+    rules: { minActiveDays: 0, minApproved: 0 }
+  }
+];
+function findWorkTemplate(id) {
+  return WORK_TEMPLATES.find((t) => t.id === id);
+}
+
+// server/workStorage.ts
+import fs2 from "node:fs";
+import path2 from "node:path";
+var WorkError = class extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+};
+var clean = (value) => JSON.parse(JSON.stringify(value));
+var byNewest = (a, b) => b.createdAt.localeCompare(a.createdAt);
+function matchesFilter(item, f) {
+  if (f.memberId && item.memberId !== f.memberId) return false;
+  if (f.status && item.status !== f.status) return false;
+  if (f.taskId && item.taskId !== f.taskId) return false;
+  if (f.from && item.date < f.from) return false;
+  if (f.to && item.date > f.to) return false;
+  return true;
+}
+var MAX_LIST = 1e3;
+var SPRINTS = "workSprints";
+function createFirestoreWorkStorage(db) {
+  const sprintRef = (id) => db.collection(SPRINTS).doc(id);
+  const sub = (id, name) => sprintRef(id).collection(name);
+  const toSprintDoc = (s) => clean({ ...s, canManage: void 0, inviteKey: normalizeInviteCode(s.inviteCode) });
+  const fromSprintDoc = (d) => {
+    if (!d.exists) return null;
+    const { inviteKey: _k, ...rest } = d.data();
+    return rest;
+  };
+  return {
+    kind: "firestore",
+    async getSprint(id) {
+      return fromSprintDoc(await sprintRef(id).get());
+    },
+    async findSprintByInvite(code) {
+      const key = normalizeInviteCode(code);
+      if (!key) return null;
+      const snap = await db.collection(SPRINTS).where("inviteKey", "==", key).limit(1).get();
+      return snap.empty ? null : fromSprintDoc(snap.docs[0]);
+    },
+    async listSprintsByCompany(companyId) {
+      const snap = await db.collection(SPRINTS).where("companyId", "==", companyId).get();
+      return snap.docs.map((d) => fromSprintDoc(d)).sort(byNewest);
+    },
+    async listSprintsByMember(uid) {
+      const snap = await db.collection(SPRINTS).where("memberIds", "array-contains", uid).get();
+      return snap.docs.map((d) => fromSprintDoc(d)).sort(byNewest);
+    },
+    async createSprint(sprint) {
+      await sprintRef(sprint.id).create(toSprintDoc(sprint));
+    },
+    async updateSprint(id, fn) {
+      return db.runTransaction(async (tx) => {
+        const current = fromSprintDoc(await tx.get(sprintRef(id)));
+        if (!current) return null;
+        const next = fn(current);
+        if (!next) return current;
+        tx.set(sprintRef(id), toSprintDoc(next));
+        return next;
+      });
+    },
+    async deleteSprint(id) {
+      const ref = sprintRef(id);
+      if (!(await ref.get()).exists) return false;
+      await db.recursiveDelete(ref);
+      return true;
+    },
+    async getItem(sprintId, itemId) {
+      const d = await sub(sprintId, "items").doc(itemId).get();
+      return d.exists ? d.data() : null;
+    },
+    async listItems(sprintId, f = {}) {
+      let q2 = sub(sprintId, "items");
+      if (f.memberId) q2 = q2.where("memberId", "==", f.memberId);
+      if (f.status) q2 = q2.where("status", "==", f.status);
+      if (f.taskId) q2 = q2.where("taskId", "==", f.taskId);
+      const snap = await q2.get();
+      const out = snap.docs.map((d) => d.data()).filter((i) => matchesFilter(i, f)).sort(byNewest);
+      return f.limit ? out.slice(0, Math.min(f.limit, MAX_LIST)) : out;
+    },
+    async mutateItem(sprintId, itemId, memberId, fn, applyStats) {
+      const itemRef = sub(sprintId, "items").doc(itemId);
+      const statsRef = sub(sprintId, "stats").doc(memberId);
+      return db.runTransaction(async (tx) => {
+        const [iSnap, sSnap] = await tx.getAll(itemRef, statsRef);
+        const before = iSnap.exists ? iSnap.data() : null;
+        const stats = sSnap.exists ? normalizeStats(sSnap.data()) : emptyStats(memberId);
+        const after = fn(before, stats);
+        if (after) tx.set(itemRef, clean(after));
+        else if (before) tx.delete(itemRef);
+        tx.set(statsRef, clean(applyStats(stats, before, after)));
+        return after;
+      });
+    },
+    async listStats(sprintId) {
+      const snap = await sub(sprintId, "stats").get();
+      return snap.docs.map((d) => normalizeStats(d.data()));
+    },
+    async getStats(sprintId, memberId) {
+      const d = await sub(sprintId, "stats").doc(memberId).get();
+      return d.exists ? normalizeStats(d.data()) : emptyStats(memberId);
+    },
+    async replaceStats(sprintId, stats) {
+      const existing = await sub(sprintId, "stats").get();
+      const batch = db.batch();
+      const keep = new Set(stats.map((s) => s.memberId));
+      existing.docs.forEach((d) => {
+        if (!keep.has(d.id)) batch.delete(d.ref);
+      });
+      stats.forEach((s) => batch.set(sub(sprintId, "stats").doc(s.memberId), clean(s)));
+      await batch.commit();
+    },
+    async listTasks(sprintId) {
+      const snap = await sub(sprintId, "tasks").get();
+      return snap.docs.map((d) => d.data()).sort(byNewest);
+    },
+    async getTask(sprintId, taskId) {
+      const d = await sub(sprintId, "tasks").doc(taskId).get();
+      return d.exists ? d.data() : null;
+    },
+    async saveTask(task) {
+      await sub(task.sprintId, "tasks").doc(task.id).set(clean(task));
+    },
+    async deleteTask(sprintId, taskId) {
+      const ref = sub(sprintId, "tasks").doc(taskId);
+      if (!(await ref.get()).exists) return false;
+      await ref.delete();
+      return true;
+    },
+    async listPeriods(sprintId) {
+      const snap = await sub(sprintId, "periods").get();
+      return snap.docs.map((d) => d.data()).sort((a, b) => b.from.localeCompare(a.from));
+    },
+    async savePeriod(sprintId, record, overwrite = false) {
+      const ref = sub(sprintId, "periods").doc(record.key);
+      if (overwrite) {
+        await ref.set(clean(record));
+        return true;
+      }
+      try {
+        await ref.create(clean(record));
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  };
+}
+function createLocalWorkStorage(file) {
+  const read = () => {
+    try {
+      return fs2.existsSync(file) ? JSON.parse(fs2.readFileSync(file, "utf-8")) : {};
+    } catch {
+      return {};
+    }
+  };
+  const write = (all) => fs2.writeFileSync(file, JSON.stringify(all, null, 2), "utf-8");
+  const edit = (fn) => {
+    const all = read();
+    const out = fn(all);
+    write(all);
+    return out;
+  };
+  const sprints = () => Object.values(read()).map((b) => b.sprint);
+  const board = (all, id) => {
+    const b = all[id];
+    if (!b) throw new WorkError(404, "Board not found");
+    return b;
+  };
+  return {
+    kind: "local-file",
+    async getSprint(id) {
+      return read()[id]?.sprint ?? null;
+    },
+    async findSprintByInvite(code) {
+      const key = normalizeInviteCode(code);
+      return sprints().find((s) => key && normalizeInviteCode(s.inviteCode) === key) ?? null;
+    },
+    async listSprintsByCompany(companyId) {
+      return sprints().filter((s) => s.companyId === companyId).sort(byNewest);
+    },
+    async listSprintsByMember(uid) {
+      return sprints().filter((s) => s.memberIds.includes(uid)).sort(byNewest);
+    },
+    async createSprint(sprint) {
+      edit((all) => {
+        if (all[sprint.id]) throw new WorkError(409, "Board already exists");
+        all[sprint.id] = { sprint: clean(sprint), items: {}, stats: {}, tasks: {}, periods: {} };
+      });
+    },
+    async updateSprint(id, fn) {
+      return edit((all) => {
+        const b = all[id];
+        if (!b) return null;
+        const next = fn(b.sprint);
+        if (next) b.sprint = clean({ ...next, canManage: void 0 });
+        return next ?? b.sprint;
+      });
+    },
+    async deleteSprint(id) {
+      return edit((all) => {
+        if (!all[id]) return false;
+        delete all[id];
+        return true;
+      });
+    },
+    async getItem(sprintId, itemId) {
+      return read()[sprintId]?.items[itemId] ?? null;
+    },
+    async listItems(sprintId, f = {}) {
+      const out = Object.values(read()[sprintId]?.items ?? {}).filter((i) => matchesFilter(i, f)).sort(byNewest);
+      return f.limit ? out.slice(0, Math.min(f.limit, MAX_LIST)) : out;
+    },
+    async mutateItem(sprintId, itemId, memberId, fn, applyStats) {
+      return edit((all) => {
+        const b = board(all, sprintId);
+        const before = b.items[itemId] ?? null;
+        const stats = b.stats[memberId] ? normalizeStats(b.stats[memberId]) : emptyStats(memberId);
+        const after = fn(before, stats);
+        if (after) b.items[itemId] = clean(after);
+        else delete b.items[itemId];
+        b.stats[memberId] = applyStats(stats, before, after);
+        return after;
+      });
+    },
+    async listStats(sprintId) {
+      return Object.values(read()[sprintId]?.stats ?? {}).map(normalizeStats);
+    },
+    async getStats(sprintId, memberId) {
+      const s = read()[sprintId]?.stats[memberId];
+      return s ? normalizeStats(s) : emptyStats(memberId);
+    },
+    async replaceStats(sprintId, stats) {
+      edit((all) => {
+        board(all, sprintId).stats = Object.fromEntries(stats.map((s) => [s.memberId, s]));
+      });
+    },
+    async listTasks(sprintId) {
+      return Object.values(read()[sprintId]?.tasks ?? {}).sort(byNewest);
+    },
+    async getTask(sprintId, taskId) {
+      return read()[sprintId]?.tasks[taskId] ?? null;
+    },
+    async saveTask(task) {
+      edit((all) => {
+        board(all, task.sprintId).tasks[task.id] = clean(task);
+      });
+    },
+    async deleteTask(sprintId, taskId) {
+      return edit((all) => {
+        const b = all[sprintId];
+        if (!b?.tasks[taskId]) return false;
+        delete b.tasks[taskId];
+        return true;
+      });
+    },
+    async listPeriods(sprintId) {
+      return Object.values(read()[sprintId]?.periods ?? {}).sort(
+        (a, b) => b.from.localeCompare(a.from)
+      );
+    },
+    async savePeriod(sprintId, record, overwrite = false) {
+      return edit((all) => {
+        const b = board(all, sprintId);
+        if (b.periods[record.key] && !overwrite) return false;
+        b.periods[record.key] = clean(record);
+        return true;
+      });
+    }
+  };
+}
+var workStoragePromise = null;
+function getWorkStorage(projectId) {
+  if (!workStoragePromise) {
+    workStoragePromise = (async () => {
+      const base = await getStorage(projectId);
+      if (base.kind === "firestore") {
+        const { getApp } = await import("firebase-admin/app");
+        const { getFirestore } = await import("firebase-admin/firestore");
+        return createFirestoreWorkStorage(getFirestore(getApp("testpool-server")));
+      }
+      return createLocalWorkStorage(path2.resolve(process.cwd(), ".testpool-work.json"));
+    })();
+    workStoragePromise.catch(() => {
+      workStoragePromise = null;
+    });
+  }
+  return workStoragePromise;
+}
+
+// server/workRoutes.ts
+var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+var str = (v, max) => String(v ?? "").trim().slice(0, max);
+var int = (v, min, max, fallback) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+};
+var isDate = (v) => typeof v === "string" && DATE_RE.test(v);
+function readWorkTypes(raw, existing = []) {
+  if (!Array.isArray(raw)) throw new WorkError(400, "Add at least one work type");
+  const types = raw.slice(0, WORK_LIMITS.maxWorkTypes).map((t) => {
+    const label = str(t?.label, 60);
+    if (!label) throw new WorkError(400, "Every work type needs a name");
+    const keep = existing.find((e) => e.id === t?.id);
+    return {
+      id: keep?.id || generateId("wt"),
+      label,
+      points: int(t?.points, 0, 1e4, 10),
+      ...str(t?.hint, 120) ? { hint: str(t?.hint, 120) } : {},
+      ...t?.requiresEvidence ? { requiresEvidence: true } : {},
+      ...str(t?.icon, 30) ? { icon: str(t?.icon, 30) } : {}
+    };
+  });
+  if (types.length === 0) throw new WorkError(400, "Add at least one work type");
+  return types;
+}
+function readRules(raw, base = {}) {
+  const r = raw ?? {};
+  return {
+    minActiveDays: int(r.minActiveDays ?? base.minActiveDays, 0, 366, 0),
+    minApproved: int(r.minApproved ?? base.minApproved, 0, 1e4, 0),
+    maxPerDay: int(r.maxPerDay ?? base.maxPerDay, 1, 500, WORK_LIMITS.defaultMaxPerDay),
+    closeGraceDays: int(r.closeGraceDays ?? base.closeGraceDays, 0, 14, 3),
+    allowOtherWork: (r.allowOtherWork ?? base.allowOtherWork) !== false
+  };
+}
+function readSchedule(body, current) {
+  const cadence = (body.cadence ?? current?.cadence ?? "ongoing") === "sprint" ? "sprint" : "ongoing";
+  const period = (body.period ?? current?.period ?? "month") === "week" ? "week" : "month";
+  const startDate = body.startDate ?? current?.startDate ?? getLocalDateString();
+  if (!isDate(startDate)) throw new WorkError(400, "Pick a start date");
+  let endDate = "";
+  if (cadence === "sprint") {
+    endDate = body.endDate ?? current?.endDate;
+    if (!isDate(endDate) || endDate < startDate) throw new WorkError(400, "Pick an end date after the start");
+    if (getCampaignTotalDays(startDate, endDate) > WORK_LIMITS.maxSprintDays) {
+      throw new WorkError(400, `A sprint can be at most ${WORK_LIMITS.maxSprintDays} days. Use an everyday board for longer.`);
+    }
+  }
+  return { cadence, ...cadence === "ongoing" ? { period } : {}, startDate, endDate };
+}
+function readEvidence(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, WORK_LIMITS.maxEvidence).flatMap((e) => {
+    const url = str(e?.url, 2e3);
+    if (!/^https:\/\//i.test(url)) return [];
+    return [
+      {
+        url,
+        ...str(e?.label, 120) ? { label: str(e?.label, 120) } : {},
+        ...str(e?.fileId, 200) ? { fileId: str(e?.fileId, 200) } : {},
+        ...str(e?.mimeType, 100) ? { mimeType: str(e?.mimeType, 100) } : {}
+      }
+    ];
+  });
+}
+function readTask(body, board, base) {
+  const title = str(body.title ?? base?.title, WORK_LIMITS.maxTitle);
+  if (!title) throw new WorkError(400, "Give the task a title");
+  const repeats = ["none", "daily", "weekdays", "weekly"];
+  const repeat = repeats.includes(body.repeat) ? body.repeat : base?.repeat ?? "none";
+  const forEveryone = Boolean(body.forEveryone ?? base?.forEveryone);
+  const memberIds = new Set(board.members.filter((m) => m.role === "member").map((m) => m.id));
+  const assigneeIds = forEveryone ? [] : (Array.isArray(body.assigneeIds) ? body.assigneeIds : base?.assigneeIds ?? []).map((v) => String(v)).filter((id) => memberIds.has(id));
+  if (!forEveryone && assigneeIds.length === 0) throw new WorkError(400, "Assign the task to someone");
+  const workTypeId = str(body.workTypeId ?? base?.workTypeId, 60);
+  const dueDate = body.dueDate ?? base?.dueDate;
+  const details = str(body.details ?? base?.details, WORK_LIMITS.maxNote);
+  return {
+    title,
+    ...details ? { details } : {},
+    ...workTypeId && board.workTypes.some((t) => t.id === workTypeId) ? { workTypeId } : {},
+    points: int(body.points ?? base?.points, 0, 1e4, 10),
+    assigneeIds,
+    ...forEveryone ? { forEveryone: true } : {},
+    repeat,
+    ...repeat === "none" && isDate(dueDate) ? { dueDate } : {},
+    ...body.requiresEvidence ?? base?.requiresEvidence ? { requiresEvidence: true } : {},
+    ...base?.files ? { files: base.files } : {},
+    ...body.archived ?? base?.archived ? { archived: true } : {}
+  };
+}
+function statsDelta(stats, before, after) {
+  let s = stats;
+  if (before) s = applyItemToStats(s, before, -1);
+  if (after) s = applyItemToStats(s, after, 1);
+  return s;
+}
+function registerWorkRoutes(app, deps) {
+  const store = () => getWorkStorage(deps.projectId);
+  const handle = (fn) => async (req, res) => {
+    try {
+      await fn(req, res, await store());
+    } catch (err) {
+      if (err instanceof WorkError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      console.error(`${req.method} ${req.path} error:`, err);
+      res.status(500).json({ error: "Something went wrong. Please try again." });
+    }
+  };
+  const canManage = (board, user) => Boolean(user.isSuperAdmin) || user.accountRole === "admin" && deps.companyIdOfUser(user) === board.companyId;
+  const isMember = (board, uid) => board.members.some((m) => m.id === uid && m.role === "member");
+  async function loadBoard(db, req, manage = false) {
+    const user = req.authUser;
+    const board = await db.getSprint(String(req.params.id));
+    if (!board) throw new WorkError(404, "Board not found");
+    const admin = canManage(board, user);
+    if (manage && !admin) throw new WorkError(403, "Only company admins can do that");
+    if (!admin && !board.memberIds.includes(user.uid)) throw new WorkError(403, "You are not on this board");
+    return { board, user, admin };
+  }
+  const forViewer = (board, admin) => ({
+    ...board,
+    canManage: admin,
+    members: admin ? board.members : board.members.map(({ email: _e, ...m }) => m),
+    ...admin ? {} : { removedIds: void 0 }
+  });
+  async function closeDuePeriods(db, board, today) {
+    const closed = new Set((await db.listPeriods(board.id)).map((p) => p.key));
+    const due = periodsDueToClose(board, today, closed);
+    if (due.length === 0) return closed;
+    const stats = await db.listStats(board.id);
+    for (const w of due) {
+      if (await db.savePeriod(board.id, buildPeriodRecord(board, stats, w, "auto", today))) {
+        closed.add(w.key);
+      }
+    }
+    return closed;
+  }
+  async function tasksForMember(db, board, uid, today) {
+    const tasks = (await db.listTasks(board.id)).filter((t) => !t.archived && isAssignedTo(t, uid));
+    const out = [];
+    await Promise.all(
+      tasks.map(async (t) => {
+        const occurrence = taskOccurrence(t, today);
+        if (!occurrence) return;
+        const item = await db.getItem(board.id, taskItemId(t.id, uid, occurrence));
+        out.push({
+          ...t,
+          occurrence,
+          ...item ? { myItem: { id: item.id, status: item.status, points: item.points, ...item.reviewNote ? { reviewNote: item.reviewNote } : {} } } : {},
+          overdue: !item && isTaskOverdue(t, today)
+        });
+      })
+    );
+    const rank = (t) => t.myItem ? t.myItem.status === "changes" ? 1 : 3 : t.overdue ? 0 : 2;
+    return out.sort((a, b) => rank(a) - rank(b) || (a.dueDate || "9").localeCompare(b.dueDate || "9"));
+  }
+  app.get("/api/public/work-invite/:code", handle(async (req, res, db) => {
+    const board = await db.findSprintByInvite(String(req.params.code));
+    if (!board || board.archived) throw new WorkError(404, "Invite link not found");
+    const preview = {
+      id: board.id,
+      name: board.name,
+      companyName: board.companyName || "",
+      ownerName: board.ownerName,
+      inviteCode: board.inviteCode,
+      cadence: board.cadence,
+      ...board.period ? { period: board.period } : {},
+      startDate: board.startDate,
+      endDate: board.endDate,
+      memberCount: board.members.filter((m) => m.role === "member").length,
+      workTypes: board.workTypes.map((t) => ({ label: t.label, points: t.points }))
+    };
+    res.json({ invite: preview });
+  }));
+  app.get("/api/work/boards", deps.requireAuth, handle(async (req, res, db) => {
+    const user = req.authUser;
+    const today = getLocalDateString();
+    const companyId = deps.companyIdOfUser(user);
+    let boards;
+    if (user.accountRole === "admin" && companyId) {
+      boards = await db.listSprintsByCompany(companyId);
+    } else {
+      boards = await db.listSprintsByMember(user.uid);
+      if (companyId) {
+        const missing = (await db.listSprintsByCompany(companyId)).filter(
+          (b) => b.autoJoin && !b.archived && !b.memberIds.includes(user.uid) && !b.removedIds?.includes(user.uid)
+        );
+        for (const m of missing) {
+          const joined = await db.updateSprint(
+            m.id,
+            (b) => b.memberIds.includes(user.uid) || b.removedIds?.includes(user.uid) || b.members.length >= WORK_LIMITS.maxMembers ? null : addMembers(b, [memberFrom(user)])
+          );
+          if (joined?.memberIds.includes(user.uid)) boards.push(joined);
+        }
+      }
+    }
+    const rows = await Promise.all(
+      boards.map(async (b) => {
+        const admin = canManage(b, user);
+        const summary = summarizeSprint(b, await db.listStats(b.id), today);
+        const mine = summary.standings.find((s) => s.member.id === user.uid);
+        return {
+          board: forViewer(b, admin),
+          summary: {
+            status: summary.status,
+            from: summary.from,
+            to: summary.to,
+            totalPoints: summary.totalPoints,
+            totalPending: summary.totalPending,
+            activeToday: summary.activeToday,
+            members: summary.standings.length
+          },
+          ...mine ? { mine } : {}
+        };
+      })
+    );
+    res.json({ boards: rows, today });
+  }));
+  app.post("/api/work/boards", deps.requireAuth, handle(async (req, res, db) => {
+    const user = req.authUser;
+    if (user.accountRole !== "admin") throw new WorkError(403, "Only company admins can create boards");
+    const body = req.body ?? {};
+    const name = str(body.name, 80);
+    if (!name) throw new WorkError(400, "Give the board a name");
+    const template = findWorkTemplate(str(body.templateId, 40));
+    const workTypes = readWorkTypes(body.workTypes ?? template?.workTypes);
+    const schedule = readSchedule(body);
+    let inviteCode = generateInviteCode();
+    while (await db.findSprintByInvite(inviteCode)) inviteCode = generateInviteCode();
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const teams = Array.isArray(body.teams) ? [...new Set(body.teams.map((t) => str(t, 40)).filter(Boolean))].slice(0, 30) : [];
+    const board = {
+      id: generateId("wb"),
+      companyId: deps.companyIdOfUser(user),
+      ...user.companyName ? { companyName: user.companyName } : {},
+      ownerId: user.uid,
+      ownerName: user.name,
+      name,
+      ...str(body.description, 500) ? { description: str(body.description, 500) } : {},
+      ...template ? { templateId: template.id } : {},
+      ...schedule,
+      inviteCode,
+      workTypes,
+      ...teams.length ? { teams } : {},
+      rules: readRules(body.rules, template?.rules),
+      members: [],
+      memberIds: [],
+      autoJoin: body.autoJoin !== false,
+      createdAt: now,
+      updatedAt: now
+    };
+    const staff = await deps.companyMembers(user);
+    const picked = Array.isArray(body.memberIds) ? new Set(body.memberIds.map(String)) : null;
+    const startWith = board.autoJoin ? staff : staff.filter((u) => picked?.has(u.uid));
+    if (startWith.length > WORK_LIMITS.maxMembers) {
+      throw new WorkError(400, `A board can have at most ${WORK_LIMITS.maxMembers} people`);
+    }
+    board.members = startWith.map((u) => memberFrom(u));
+    board.memberIds = board.members.map((m) => m.id);
+    await db.createSprint(board);
+    res.status(201).json({ board: forViewer(board, true) });
+  }));
+  app.get("/api/work/boards/:id", deps.requireAuth, handle(async (req, res, db) => {
+    const { board, user, admin } = await loadBoard(db, req);
+    const today = getLocalDateString();
+    const closed = await closeDuePeriods(db, board, today);
+    const summary = summarizeSprint(board, await db.listStats(board.id), today);
+    const tasks = admin ? await db.listTasks(board.id) : await tasksForMember(db, board, user.uid, today);
+    res.json({
+      board: forViewer(board, admin),
+      summary,
+      tasks,
+      // Members on the board also get their own to-do list when the viewer is an admin who is also a member.
+      ...admin && isMember(board, user.uid) ? { myTasks: await tasksForMember(db, board, user.uid, today) } : {},
+      closedPeriods: [...closed],
+      currentPeriod: board.cadence === "ongoing" ? periodKey(board, today) : "sprint",
+      today
+    });
+  }));
+  app.patch("/api/work/boards/:id", deps.requireAuth, handle(async (req, res, db) => {
+    await loadBoard(db, req, true);
+    const body = req.body ?? {};
+    const updated = await db.updateSprint(String(req.params.id), (b) => {
+      const next = { ...b, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+      if (body.name !== void 0) {
+        next.name = str(body.name, 80);
+        if (!next.name) throw new WorkError(400, "Give the board a name");
+      }
+      if (body.description !== void 0) next.description = str(body.description, 500);
+      if (body.workTypes !== void 0) next.workTypes = readWorkTypes(body.workTypes, b.workTypes);
+      if (body.rules !== void 0) next.rules = readRules(body.rules, b.rules);
+      if (["cadence", "period", "startDate", "endDate"].some((k) => body[k] !== void 0)) {
+        Object.assign(next, readSchedule(body, b));
+        if (next.cadence === "ongoing") next.endDate = "";
+        else delete next.period;
+      }
+      if (body.teams !== void 0 && Array.isArray(body.teams)) {
+        next.teams = [...new Set(body.teams.map((t) => str(t, 40)).filter(Boolean))].slice(0, 30);
+      }
+      if (body.archived !== void 0) next.archived = Boolean(body.archived);
+      if (body.autoJoin !== void 0) next.autoJoin = Boolean(body.autoJoin);
+      return next;
+    });
+    res.json({ board: forViewer(updated, true) });
+  }));
+  app.delete("/api/work/boards/:id", deps.requireAuth, handle(async (req, res, db) => {
+    await loadBoard(db, req, true);
+    await db.deleteSprint(String(req.params.id));
+    res.json({ ok: true });
+  }));
+  app.post("/api/work/boards/:id/invite/reset", deps.requireAuth, handle(async (req, res, db) => {
+    await loadBoard(db, req, true);
+    let code = generateInviteCode();
+    while (await db.findSprintByInvite(code)) code = generateInviteCode();
+    const updated = await db.updateSprint(String(req.params.id), (b) => ({
+      ...b,
+      inviteCode: code,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    }));
+    res.json({ board: forViewer(updated, true) });
+  }));
+  const memberFrom = (u, team) => ({
+    id: u.uid,
+    name: u.name,
+    email: u.email,
+    ...u.avatarSeed ? { avatarSeed: u.avatarSeed } : {},
+    role: "member",
+    ...team ? { team } : {},
+    joinedAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  const addMembers = (b, members) => {
+    const fresh = members.filter((m) => !b.memberIds.includes(m.id));
+    if (b.members.length + fresh.length > WORK_LIMITS.maxMembers) {
+      throw new WorkError(400, `A board can have at most ${WORK_LIMITS.maxMembers} people`);
+    }
+    const added = new Set(members.map((m) => m.id));
+    return {
+      ...b,
+      members: [...b.members, ...fresh],
+      memberIds: [...b.memberIds, ...fresh.map((m) => m.id)],
+      ...b.removedIds ? { removedIds: b.removedIds.filter((id) => !added.has(id)) } : {},
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+  };
+  app.post("/api/work/join/:code", deps.requireAuth, handle(async (req, res, db) => {
+    const user = req.authUser;
+    const found = await db.findSprintByInvite(String(req.params.code));
+    if (!found || found.archived) throw new WorkError(404, "Invite link not found");
+    if (found.memberIds.includes(user.uid)) {
+      res.json({ board: forViewer(found, canManage(found, user)), alreadyJoined: true });
+      return;
+    }
+    if (user.accountRole === "admin" && deps.companyIdOfUser(user) !== found.companyId) {
+      throw new WorkError(403, "Admin accounts can only join their own company\u2019s boards");
+    }
+    const record = await deps.getUser(user.uid);
+    if (record && user.accountRole === "user") {
+      if (record.companyOwnerId && record.companyOwnerId !== found.companyId) {
+        throw new WorkError(409, "Your account belongs to another company");
+      }
+      if (!record.companyOwnerId) {
+        record.companyOwnerId = found.companyId;
+        if (found.companyName) record.companyName = found.companyName;
+        record.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        await deps.saveUser(record);
+      }
+    }
+    const updated = await db.updateSprint(
+      found.id,
+      (b) => b.memberIds.includes(user.uid) ? null : addMembers(b, [memberFrom(user)])
+    );
+    res.json({ board: forViewer(updated, canManage(updated, user)) });
+  }));
+  app.post("/api/work/boards/:id/members", deps.requireAuth, handle(async (req, res, db) => {
+    const { board } = await loadBoard(db, req, true);
+    const body = req.body ?? {};
+    const ids = Array.isArray(body.userIds) ? [...new Set(body.userIds.map(String))].slice(0, 200) : [];
+    const team = str(body.team, 40) || void 0;
+    const users = (await Promise.all(ids.map((id) => deps.getUser(id)))).filter(
+      (u) => Boolean(u) && deps.companyIdOfUser(u) === board.companyId
+    );
+    if (users.length === 0) throw new WorkError(400, "Pick people from your company");
+    const updated = await db.updateSprint(board.id, (b) => addMembers(b, users.map((u) => memberFrom(u, team))));
+    res.json({ board: forViewer(updated, true) });
+  }));
+  app.patch("/api/work/boards/:id/members/:uid", deps.requireAuth, handle(async (req, res, db) => {
+    await loadBoard(db, req, true);
+    const body = req.body ?? {};
+    const uid = String(req.params.uid);
+    const updated = await db.updateSprint(String(req.params.id), (b) => {
+      if (!b.memberIds.includes(uid)) throw new WorkError(404, "Not on this board");
+      return {
+        ...b,
+        members: b.members.map(
+          (m) => m.id === uid ? { ...m, ...str(body.team, 40) ? { team: str(body.team, 40) } : { team: void 0 } } : m
+        ),
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+    });
+    res.json({ board: forViewer(updated, true) });
+  }));
+  app.delete("/api/work/boards/:id/members/:uid", deps.requireAuth, handle(async (req, res, db) => {
+    await loadBoard(db, req, true);
+    const uid = String(req.params.uid);
+    const updated = await db.updateSprint(String(req.params.id), (b) => ({
+      ...b,
+      members: b.members.filter((m) => m.id !== uid),
+      memberIds: b.memberIds.filter((id) => id !== uid),
+      removedIds: [.../* @__PURE__ */ new Set([...b.removedIds ?? [], uid])],
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    }));
+    res.json({ board: forViewer(updated, true) });
+  }));
+  app.post("/api/work/boards/:id/tasks", deps.requireAuth, handle(async (req, res, db) => {
+    const { board, user } = await loadBoard(db, req, true);
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const task = {
+      id: generateId("wk"),
+      sprintId: board.id,
+      ...readTask(req.body ?? {}, board),
+      createdBy: user.uid,
+      createdAt: now,
+      updatedAt: now
+    };
+    await db.saveTask(task);
+    res.status(201).json({ task });
+  }));
+  app.patch("/api/work/boards/:id/tasks/:taskId", deps.requireAuth, handle(async (req, res, db) => {
+    const { board } = await loadBoard(db, req, true);
+    const current = await db.getTask(board.id, String(req.params.taskId));
+    if (!current) throw new WorkError(404, "Task not found");
+    const { details: _d, workTypeId: _w, dueDate: _due, forEveryone: _f, requiresEvidence: _r, archived: _a, ...kept } = current;
+    const task = {
+      ...kept,
+      ...readTask(req.body ?? {}, board, current),
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    await db.saveTask(task);
+    res.json({ task });
+  }));
+  app.delete("/api/work/boards/:id/tasks/:taskId", deps.requireAuth, handle(async (req, res, db) => {
+    const { board } = await loadBoard(db, req, true);
+    if (!await db.deleteTask(board.id, String(req.params.taskId))) throw new WorkError(404, "Task not found");
+    res.json({ ok: true });
+  }));
+  app.get("/api/work/boards/:id/items", deps.requireAuth, handle(async (req, res, db) => {
+    const { board, user, admin } = await loadBoard(db, req);
+    const q2 = req.query;
+    const memberId = admin ? q2.member || void 0 : user.uid;
+    const status = ["pending", "approved", "rejected", "changes"].includes(q2.status || "") ? q2.status : void 0;
+    const items = await db.listItems(board.id, {
+      memberId,
+      status,
+      ...isDate(q2.from) ? { from: q2.from } : {},
+      ...isDate(q2.to) ? { to: q2.to } : {},
+      ...q2.task ? { taskId: q2.task } : {},
+      limit: int(q2.limit, 1, 1e3, 200)
+    });
+    res.json({ items });
+  }));
+  function checkWorkDate(board, date, today, closed) {
+    if (!isDate(date)) throw new WorkError(400, "Pick the day you did it");
+    if (board.archived) throw new WorkError(400, "This board is closed");
+    if (date < board.startDate) throw new WorkError(400, "That day is before the board started");
+    if (date > addDaysToDateStr(today, 1)) throw new WorkError(400, "You can\u2019t log work for a future day");
+    if (board.cadence === "sprint" && date > board.endDate) throw new WorkError(400, "That day is after the sprint ended");
+    if (!isDateOpen(board, date, closed)) {
+      throw new WorkError(400, "That period is closed and its totals are final");
+    }
+  }
+  app.post("/api/work/boards/:id/items", deps.requireAuth, handle(async (req, res, db) => {
+    const { board, user } = await loadBoard(db, req);
+    if (!isMember(board, user.uid)) throw new WorkError(403, "Only board members can log work");
+    const body = req.body ?? {};
+    const today = getLocalDateString();
+    const closed = await closeDuePeriods(db, board, today);
+    const date = isDate(body.date) ? body.date : today;
+    checkWorkDate(board, date, today, closed);
+    const note = str(body.note, WORK_LIMITS.maxNote);
+    const evidence = readEvidence(body.evidence);
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    let itemId;
+    let base;
+    const taskId = str(body.taskId, 80);
+    if (taskId) {
+      const task = await db.getTask(board.id, taskId);
+      if (!task || task.archived) throw new WorkError(404, "Task not found");
+      if (!isAssignedTo(task, user.uid)) throw new WorkError(403, "This task isn\u2019t assigned to you");
+      const occurrence = taskOccurrence(task, date);
+      if (!occurrence) throw new WorkError(400, "This task only runs on weekdays");
+      if (task.requiresEvidence && evidence.length === 0) throw new WorkError(400, "Add a photo or link as proof");
+      itemId = taskItemId(task.id, user.uid, occurrence);
+      base = {
+        taskId: task.id,
+        occurrence,
+        workTypeId: task.workTypeId || "task",
+        workTypeLabel: task.title,
+        title: str(body.title, WORK_LIMITS.maxTitle) || task.title,
+        quantity: 1
+      };
+    } else {
+      if (board.rules.allowOtherWork === false) throw new WorkError(400, "On this board only assigned tasks earn points");
+      const type = board.workTypes.find((t) => t.id === str(body.workTypeId, 60));
+      if (!type) throw new WorkError(400, "Pick what kind of work it was");
+      if (type.requiresEvidence && evidence.length === 0) throw new WorkError(400, "Add a photo or link as proof");
+      itemId = generateId("wi");
+      base = {
+        workTypeId: type.id,
+        workTypeLabel: type.label,
+        title: str(body.title, WORK_LIMITS.maxTitle) || type.label,
+        quantity: int(body.quantity, 1, WORK_LIMITS.maxQuantity, 1)
+      };
+    }
+    const maxPerDay = board.rules.maxPerDay || WORK_LIMITS.defaultMaxPerDay;
+    const item = await db.mutateItem(board.id, itemId, user.uid, (current, stats) => {
+      if (current && current.status !== "rejected") {
+        throw new WorkError(409, current.status === "changes" ? "You already logged this. Open it to make the changes asked for." : "You already logged this task");
+      }
+      if ((stats.days[date] || 0) >= maxPerDay) {
+        throw new WorkError(429, `That\u2019s the most you can log in one day (${maxPerDay})`);
+      }
+      return {
+        id: itemId,
+        sprintId: board.id,
+        memberId: user.uid,
+        memberName: user.name,
+        ...base,
+        ...note ? { note } : {},
+        date,
+        ...evidence.length ? { evidence } : {},
+        status: "pending",
+        points: 0,
+        createdAt: current?.createdAt ?? now,
+        updatedAt: now
+      };
+    }, statsDelta);
+    res.status(201).json({ item });
+  }));
+  app.patch("/api/work/boards/:id/items/:itemId", deps.requireAuth, handle(async (req, res, db) => {
+    const { board, user } = await loadBoard(db, req);
+    const body = req.body ?? {};
+    const itemId = String(req.params.itemId);
+    const existing = await db.getItem(board.id, itemId);
+    if (!existing || existing.memberId !== user.uid) throw new WorkError(404, "Log not found");
+    const today = getLocalDateString();
+    const closed = await closeDuePeriods(db, board, today);
+    const date = !existing.taskId && isDate(body.date) ? body.date : existing.date;
+    checkWorkDate(board, date, today, closed);
+    const item = await db.mutateItem(board.id, itemId, user.uid, (current) => {
+      if (!current) throw new WorkError(404, "Log not found");
+      if (current.status !== "pending" && current.status !== "changes") {
+        throw new WorkError(400, "Reviewed logs can\u2019t be edited");
+      }
+      const evidence = body.evidence !== void 0 ? readEvidence(body.evidence) : current.evidence ?? [];
+      const type = current.taskId ? null : board.workTypes.find((t) => t.id === str(body.workTypeId ?? current.workTypeId, 60));
+      if (!current.taskId && !type) throw new WorkError(400, "Pick what kind of work it was");
+      return {
+        ...current,
+        ...type ? { workTypeId: type.id, workTypeLabel: type.label } : {},
+        title: str(body.title ?? current.title, WORK_LIMITS.maxTitle) || current.title,
+        note: str(body.note ?? current.note, WORK_LIMITS.maxNote) || void 0,
+        quantity: current.taskId ? 1 : int(body.quantity ?? current.quantity, 1, WORK_LIMITS.maxQuantity, 1),
+        date,
+        evidence: evidence.length ? evidence : void 0,
+        // Fixing a "changes asked" log sends it back for review.
+        status: "pending",
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+    }, statsDelta);
+    res.json({ item });
+  }));
+  app.delete("/api/work/boards/:id/items/:itemId", deps.requireAuth, handle(async (req, res, db) => {
+    const { board, user, admin } = await loadBoard(db, req);
+    const existing = await db.getItem(board.id, String(req.params.itemId));
+    if (!existing || !admin && existing.memberId !== user.uid) throw new WorkError(404, "Log not found");
+    await db.mutateItem(board.id, existing.id, existing.memberId, (current) => {
+      if (!current) return null;
+      if (!admin && current.status === "approved") throw new WorkError(400, "Approved logs can\u2019t be deleted");
+      return null;
+    }, statsDelta);
+    res.json({ ok: true });
+  }));
+  app.post("/api/work/boards/:id/items/:itemId/review", deps.requireAuth, handle(async (req, res, db) => {
+    const { board, user } = await loadBoard(db, req, true);
+    const body = req.body ?? {};
+    const decision = body.decision;
+    if (decision !== "approve" && decision !== "reject" && decision !== "changes") {
+      throw new WorkError(400, "Choose approve, reject or ask for changes");
+    }
+    const existing = await db.getItem(board.id, String(req.params.itemId));
+    if (!existing) throw new WorkError(404, "Log not found");
+    if (existing.memberId === user.uid && !user.isSuperAdmin) {
+      throw new WorkError(403, "Someone else has to review your own work");
+    }
+    const note = str(body.note, 1e3);
+    if (decision !== "approve" && !note) throw new WorkError(400, "Add a short note so they know why");
+    const task = existing.taskId ? await db.getTask(board.id, existing.taskId) : null;
+    const type = board.workTypes.find((t) => t.id === existing.workTypeId);
+    const suggested = task ? task.points : (type?.points ?? 0) * existing.quantity;
+    const points = body.points !== void 0 && body.points !== null && body.points !== "" ? int(body.points, 0, 1e5, suggested) : suggested;
+    const item = await db.mutateItem(board.id, existing.id, existing.memberId, (current) => {
+      if (!current) throw new WorkError(404, "Log not found");
+      return {
+        ...current,
+        status: decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "changes",
+        points: decision === "approve" ? points : 0,
+        reviewerId: user.uid,
+        reviewerName: user.name,
+        reviewNote: note || void 0,
+        reviewedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+    }, statsDelta);
+    const closed = new Set((await db.listPeriods(board.id)).map((p) => p.key));
+    res.json({
+      item,
+      // Reviewing work from a closed month changes all-time points, not that month's record.
+      lateForClosedPeriod: !isDateOpen(board, existing.date, closed)
+    });
+  }));
+  app.get("/api/work/boards/:id/periods", deps.requireAuth, handle(async (req, res, db) => {
+    const { board } = await loadBoard(db, req);
+    await closeDuePeriods(db, board, getLocalDateString());
+    res.json({ periods: await db.listPeriods(board.id) });
+  }));
+  app.post("/api/work/boards/:id/periods/close", deps.requireAuth, handle(async (req, res, db) => {
+    const { board, user } = await loadBoard(db, req, true);
+    const today = getLocalDateString();
+    const key = str((req.body ?? {}).key, 20);
+    let window2;
+    if (key) {
+      const existing = (await db.listPeriods(board.id)).find((p) => p.key === key);
+      if (!existing) throw new WorkError(404, "That period hasn\u2019t been closed yet");
+      window2 = { key, from: existing.from, to: existing.to };
+    } else {
+      if (board.cadence === "sprint") {
+        if (today <= board.endDate) throw new WorkError(400, "The sprint hasn\u2019t ended yet");
+        window2 = { key: "sprint", from: board.startDate, to: board.endDate };
+      } else {
+        const prevDay = addDaysToDateStr(boardWindow(board, today).from, -1);
+        if (prevDay < board.startDate) throw new WorkError(400, "No period has ended yet");
+        window2 = { key: periodKey(board, prevDay), ...boardWindow(board, prevDay) };
+      }
+    }
+    const record = buildPeriodRecord(board, await db.listStats(board.id), window2, user.uid, today);
+    await db.savePeriod(board.id, record, true);
+    res.json({ period: record });
+  }));
+  app.post("/api/work/boards/:id/repair", deps.requireAuth, handle(async (req, res, db) => {
+    const { board } = await loadBoard(db, req, true);
+    const items = await db.listItems(board.id);
+    const ids = [.../* @__PURE__ */ new Set([...board.memberIds, ...items.map((i) => i.memberId)])];
+    await db.replaceStats(board.id, ids.map((id) => statsFromItems(id, items)));
+    res.json({ ok: true, members: ids.length, items: items.length });
+  }));
 }
 
 // server/linkPreview.ts
@@ -760,487 +2589,6 @@ function isGoogleUploadSessionUrl(url) {
   }
 }
 
-// src/lib/money.ts
-import { useEffect, useState } from "react";
-
-// src/lib/calculate.ts
-var LEVELS = [
-  { name: "Newbie", minXp: 0, badge: "L1" },
-  { name: "Scout", minXp: 100, badge: "L2" },
-  { name: "Hunter", minXp: 250, badge: "L3" },
-  { name: "Guardian", minXp: 400, badge: "L4" },
-  { name: "Champion", minXp: 600, badge: "L5" }
-];
-var LEAGUE_ORDER = [
-  "Bronze",
-  "Silver",
-  "Gold",
-  "Diamond"
-];
-function getLocalDateString(date = /* @__PURE__ */ new Date()) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-function parseDateUtc(dateStr) {
-  const [y, m, d] = dateStr.split("-").map(Number);
-  if (!y || !m || !d) return NaN;
-  return Date.UTC(y, m - 1, d);
-}
-function addDaysToDateStr(dateStr, offsetDays) {
-  const ms = parseDateUtc(dateStr);
-  if (Number.isNaN(ms)) return dateStr;
-  const next = new Date(ms + offsetDays * 864e5);
-  const y = next.getUTCFullYear();
-  const m = String(next.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(next.getUTCDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-function getCampaignTotalDays(startDate, endDate) {
-  const startMs = parseDateUtc(startDate);
-  const endMs = parseDateUtc(endDate);
-  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) {
-    return 1;
-  }
-  return Math.floor((endMs - startMs) / 864e5) + 1;
-}
-function getDayNumberForDate(startDate, logDate) {
-  const startMs = parseDateUtc(startDate);
-  const logMs = parseDateUtc(logDate);
-  if (Number.isNaN(startMs) || Number.isNaN(logMs)) return 1;
-  const diff = Math.floor((logMs - startMs) / 864e5) + 1;
-  return Math.max(1, diff);
-}
-function calculateLogXp(testResult, severity, isDuplicate, pointsConfig, manualXp) {
-  if (typeof manualXp === "number" && Number.isFinite(manualXp) && manualXp >= 0) {
-    return Math.round(manualXp);
-  }
-  if (testResult === "Pass") {
-    return pointsConfig.pass;
-  }
-  switch (severity) {
-    case "Minor":
-      return isDuplicate ? pointsConfig.minorDup : pointsConfig.minorFull;
-    case "Major":
-      return isDuplicate ? pointsConfig.majorDup : pointsConfig.majorFull;
-    case "Critical":
-      return isDuplicate ? pointsConfig.criticalDup : pointsConfig.criticalFull;
-    case "Improvement":
-      return isDuplicate ? pointsConfig.improvementDup : pointsConfig.improvementFull;
-    case "None":
-    default:
-      return pointsConfig.pass;
-  }
-}
-function mround(value, step) {
-  if (!Number.isFinite(value)) return 0;
-  if (!step || step <= 0) return Math.round(value);
-  return Math.round(value / step) * step;
-}
-function calculateLevel(totalXp) {
-  let currentIndex = 0;
-  for (let i = 0; i < LEVELS.length; i += 1) {
-    if (totalXp >= LEVELS[i].minXp) {
-      currentIndex = i;
-    }
-  }
-  const current = LEVELS[currentIndex];
-  const next = currentIndex < LEVELS.length - 1 ? LEVELS[currentIndex + 1] : null;
-  if (!next) {
-    return {
-      current,
-      next: null,
-      progress: 1,
-      xpToNext: 0,
-      isMax: true
-    };
-  }
-  const span = Math.max(1, next.minXp - current.minXp);
-  const progress = Math.min(1, Math.max(0, (totalXp - current.minXp) / span));
-  return {
-    current,
-    next,
-    progress,
-    xpToNext: Math.max(0, next.minXp - totalXp),
-    isMax: false
-  };
-}
-function calculateBadges(testerLogs, daysLogged, totalDays) {
-  const badges = [];
-  const bugLogs = testerLogs.filter((l) => l.testResult === "Fail");
-  if (bugLogs.length > 0) {
-    badges.push("first-bug");
-  }
-  if (bugLogs.some((l) => l.severity === "Critical")) {
-    badges.push("critical-hunter");
-  }
-  if (daysLogged >= Math.min(7, totalDays) && daysLogged >= totalDays) {
-    badges.push("7-day-warrior");
-  }
-  const uniqueFindings = bugLogs.filter(
-    (l) => !l.isDuplicate && l.severity !== "None"
-  );
-  if (uniqueFindings.length >= 3) {
-    badges.push("duplicate-slayer");
-  }
-  if (testerLogs.some((l) => l.severity === "Improvement")) {
-    badges.push("improvement-star");
-  }
-  return badges;
-}
-function calculateStreakState(uniqueDates, campaignStart, campaignEnd, todayStr) {
-  const dateSet = new Set(uniqueDates);
-  const loggedToday = dateSet.has(todayStr);
-  const inSprint = todayStr >= campaignStart && todayStr <= campaignEnd;
-  const afterSprint = todayStr > campaignEnd;
-  let anchor = todayStr;
-  if (afterSprint) {
-    anchor = campaignEnd;
-  }
-  const countBackwards = (startDay) => {
-    let count = 0;
-    let cursor = startDay;
-    while (dateSet.has(cursor)) {
-      count += 1;
-      cursor = addDaysToDateStr(cursor, -1);
-    }
-    return count;
-  };
-  if (dateSet.has(anchor)) {
-    return {
-      streak: countBackwards(anchor),
-      loggedToday,
-      needsLogToday: inSprint && !loggedToday,
-      streakBroken: false
-    };
-  }
-  const yesterday = addDaysToDateStr(anchor, -1);
-  if (dateSet.has(yesterday) && !afterSprint) {
-    return {
-      streak: countBackwards(yesterday),
-      loggedToday,
-      needsLogToday: inSprint && !loggedToday,
-      streakBroken: false
-    };
-  }
-  if (todayStr <= campaignStart) {
-    const sorted = [...dateSet].sort();
-    const latest = sorted[sorted.length - 1];
-    if (latest && (latest === todayStr || latest === yesterday)) {
-      return {
-        streak: countBackwards(latest),
-        loggedToday,
-        needsLogToday: !loggedToday,
-        streakBroken: false
-      };
-    }
-    return {
-      streak: 0,
-      loggedToday,
-      needsLogToday: todayStr === campaignStart && !loggedToday,
-      streakBroken: false
-    };
-  }
-  return {
-    streak: 0,
-    loggedToday,
-    needsLogToday: inSprint && !loggedToday,
-    streakBroken: uniqueDates.length > 0
-  };
-}
-function promoteLeague(current) {
-  const idx = LEAGUE_ORDER.indexOf(current);
-  if (idx < 0 || idx >= LEAGUE_ORDER.length - 1) return current;
-  return LEAGUE_ORDER[idx + 1];
-}
-function isAwaitingStart(c) {
-  return Boolean(c.manualStart && !c.startedAt);
-}
-function isCampaignExpiredByClock(campaign, now = /* @__PURE__ */ new Date()) {
-  if (campaign.pausedAt) return false;
-  const todayStr = getLocalDateString(now);
-  return todayStr > campaign.endDate;
-}
-function getActiveDays(c) {
-  return Math.max(1, getCampaignTotalDays(c.startDate, c.endDate) - (c.pausedDates?.length ?? 0));
-}
-function calculateCampaignSummary(campaign, now = /* @__PURE__ */ new Date()) {
-  const todayStr = getLocalDateString(now);
-  const totalDays = getActiveDays(campaign);
-  const effectiveLocked = campaign.isLocked || isCampaignExpiredByClock(campaign, now);
-  const logsByTester = /* @__PURE__ */ new Map();
-  for (const tester of campaign.testers) {
-    logsByTester.set(tester.id, []);
-  }
-  for (const log of campaign.logs) {
-    const arr = logsByTester.get(log.testerId);
-    if (arr) {
-      arr.push(log);
-    } else {
-      logsByTester.set(log.testerId, [log]);
-    }
-  }
-  const sharingMode = campaign.sharingMode || "auto";
-  const overrides = campaign.manualOverrides || {};
-  const sharedAllowance = usesSharedAllowance(campaign);
-  const testerIds = new Set(campaign.testers.map((t) => t.id));
-  const loggersByDate = /* @__PURE__ */ new Map();
-  for (const log of campaign.logs) {
-    if (!testerIds.has(log.testerId)) continue;
-    const set = loggersByDate.get(log.date) ?? /* @__PURE__ */ new Set();
-    set.add(log.testerId);
-    loggersByDate.set(log.date, set);
-  }
-  const prelim = campaign.testers.map((tester) => {
-    const override = overrides[tester.id];
-    const testerLogs = (logsByTester.get(tester.id) ?? []).map((log) => ({
-      ...log,
-      xp: calculateLogXp(
-        log.testResult,
-        log.severity,
-        log.isDuplicate,
-        campaign.pointsConfig,
-        log.manualXp
-      )
-    }));
-    const uniqueDates = Array.from(new Set(testerLogs.map((l) => l.date)));
-    const daysLogged = uniqueDates.length;
-    const baseXp = testerLogs.reduce((sum, l) => sum + l.xp, 0);
-    const streakBonusApplied = daysLogged >= totalDays ? campaign.streakBonus : 0;
-    const autoTotalXp = baseXp + streakBonusApplied;
-    const totalXp = typeof override?.manualXp === "number" && Number.isFinite(override.manualXp) && override.manualXp >= 0 ? Math.round(override.manualXp) : autoTotalXp;
-    const autoParticipation = sharedAllowance ? uniqueDates.reduce(
-      (sum, d) => sum + (campaign.dailyPot ?? 0) / Math.max(1, loggersByDate.get(d)?.size ?? 1),
-      0
-    ) : daysLogged >= totalDays ? campaign.maxParticipation : daysLogged * campaign.dailyRate;
-    let lockedAuto = 0;
-    let todayAuto = 0;
-    if (sharedAllowance) {
-      for (const d of uniqueDates) {
-        const slice = (campaign.dailyPot ?? 0) / Math.max(1, loggersByDate.get(d)?.size ?? 1);
-        if (!effectiveLocked && d >= todayStr) todayAuto += slice;
-        else lockedAuto += slice;
-      }
-    } else {
-      lockedAuto = autoParticipation;
-    }
-    const participationMoney = sharingMode === "manual_percent" ? 0 : sharingMode === "manual_amount" && typeof override?.participationAmount === "number" && Number.isFinite(override.participationAmount) ? Math.max(0, override.participationAmount) : autoParticipation;
-    const lockedParticipation = sharingMode === "manual_percent" ? 0 : sharingMode === "manual_amount" ? participationMoney : lockedAuto;
-    const todayParticipation = sharingMode === "auto" ? todayAuto : 0;
-    const streakState = calculateStreakState(
-      uniqueDates,
-      campaign.startDate,
-      campaign.endDate,
-      todayStr
-    );
-    const perDay = /* @__PURE__ */ new Map();
-    for (const l of testerLogs) perDay.set(l.date, (perDay.get(l.date) ?? 0) + 1);
-    const minPerDay = Math.max(1, campaign.minLogsPerDay ?? 1);
-    const fullDays = [...perDay.values()].filter((n) => n >= minPerDay).length;
-    const bugsCount = testerLogs.filter(
-      (l) => l.testResult === "Fail" && !l.isDuplicate && l.severity !== "Improvement"
-    ).length;
-    const acceptedImprovements = testerLogs.filter(
-      (l) => l.severity === "Improvement" && l.accepted && !l.isDuplicate
-    ).length;
-    const ruleChecks = [
-      {
-        key: "days",
-        label: minPerDay > 1 ? `Days with ${minPerDay}+ logs` : "Days logged",
-        have: fullDays,
-        need: campaign.minDaysToQualify,
-        ok: fullDays >= campaign.minDaysToQualify
-      }
-    ];
-    if ((campaign.minBugsToQualify ?? 0) > 0) {
-      ruleChecks.push({
-        key: "bugs",
-        label: "Bugs",
-        have: bugsCount,
-        need: campaign.minBugsToQualify,
-        ok: bugsCount >= campaign.minBugsToQualify
-      });
-    }
-    if ((campaign.minImprovementsToQualify ?? 0) > 0) {
-      ruleChecks.push({
-        key: "improvements",
-        label: "Accepted ideas",
-        have: acceptedImprovements,
-        need: campaign.minImprovementsToQualify,
-        ok: acceptedImprovements >= campaign.minImprovementsToQualify
-      });
-    }
-    const qualifiesForPerformance = ruleChecks.every((r) => r.ok);
-    const levelInfo = calculateLevel(totalXp);
-    const badges = calculateBadges(testerLogs, daysLogged, totalDays);
-    return {
-      tester,
-      override,
-      logs: testerLogs,
-      casesCount: testerLogs.length,
-      bugsCount,
-      acceptedImprovements,
-      fullDays,
-      ruleChecks,
-      daysLogged,
-      streak: streakState.streak,
-      loggedToday: streakState.loggedToday,
-      needsLogToday: streakState.needsLogToday,
-      streakBroken: streakState.streakBroken,
-      baseXp,
-      streakBonusApplied,
-      totalXp,
-      participationMoney,
-      lockedParticipation,
-      todayParticipation,
-      qualifiesForPerformance,
-      levelInfo,
-      badges
-    };
-  });
-  const totalParticipation = prelim.reduce(
-    (sum, item) => sum + item.participationMoney,
-    0
-  );
-  const performancePot = Math.max(0, campaign.totalPool - totalParticipation);
-  let qualifiers = prelim.filter((p) => p.qualifiesForPerformance);
-  const potSharedWithoutQualifiers = effectiveLocked && qualifiers.length === 0 && campaign.unclaimedPot !== "keep" && prelim.some((p) => p.totalXp > 0);
-  if (potSharedWithoutQualifiers) qualifiers = prelim.filter((p) => p.totalXp > 0);
-  const sharesPot = new Set(qualifiers.map((q2) => q2.tester.id));
-  const totalQualifierXp = qualifiers.reduce((sum, p) => sum + p.totalXp, 0);
-  const withEarnings = prelim.map((item) => {
-    const ov = item.override;
-    let performanceShare = 0;
-    let totalEarnings = 0;
-    let roundedPayout = 0;
-    let isManualPayout = false;
-    let manualSharePercent;
-    if (sharingMode === "manual_percent") {
-      const pct = Math.max(0, ov?.sharePercent ?? 0);
-      manualSharePercent = pct;
-      performanceShare = campaign.totalPool * pct / 100;
-      totalEarnings = performanceShare;
-      roundedPayout = mround(totalEarnings, campaign.roundingStep);
-      isManualPayout = true;
-    } else if (sharingMode === "manual_amount") {
-      performanceShare = Math.max(0, ov?.performanceAmount ?? 0);
-      if (typeof ov?.finalPayout === "number" && Number.isFinite(ov.finalPayout)) {
-        totalEarnings = Math.max(0, ov.finalPayout);
-        roundedPayout = Math.round(totalEarnings);
-      } else {
-        totalEarnings = item.participationMoney + performanceShare;
-        roundedPayout = mround(totalEarnings, campaign.roundingStep);
-      }
-      isManualPayout = true;
-    } else {
-      performanceShare = !sharesPot.has(item.tester.id) || totalQualifierXp <= 0 ? 0 : item.totalXp / totalQualifierXp * performancePot;
-      totalEarnings = item.participationMoney + performanceShare;
-      roundedPayout = mround(totalEarnings, campaign.roundingStep);
-    }
-    return {
-      ...item,
-      performanceShare,
-      totalEarnings,
-      roundedPayout,
-      isManualPayout,
-      manualSharePercent
-    };
-  });
-  if (sharingMode === "auto") {
-    const total = withEarnings.reduce((sum, i) => sum + i.roundedPayout, 0);
-    if (total > campaign.totalPool) {
-      const step = campaign.roundingStep > 0 ? campaign.roundingStep : 1;
-      for (const i of withEarnings) i.roundedPayout = Math.floor(i.totalEarnings / step) * step;
-    }
-  }
-  withEarnings.sort((a, b) => {
-    if (b.totalXp !== a.totalXp) return b.totalXp - a.totalXp;
-    if (b.roundedPayout !== a.roundedPayout)
-      return b.roundedPayout - a.roundedPayout;
-    if (b.daysLogged !== a.daysLogged) return b.daysLogged - a.daysLogged;
-    if (b.casesCount !== a.casesCount) return b.casesCount - a.casesCount;
-    return a.tester.name.localeCompare(b.tester.name);
-  });
-  const standings = withEarnings.map((item, idx) => {
-    const rank = idx + 1;
-    const effectiveLeague = effectiveLocked && rank <= 3 && item.totalXp > 0 ? promoteLeague(item.tester.league) : item.tester.league;
-    return {
-      rank,
-      tester: item.tester,
-      logs: item.logs,
-      casesCount: item.casesCount,
-      daysLogged: item.daysLogged,
-      streak: item.streak,
-      loggedToday: item.loggedToday,
-      needsLogToday: item.needsLogToday,
-      streakBroken: item.streakBroken,
-      baseXp: item.baseXp,
-      streakBonusApplied: item.streakBonusApplied,
-      totalXp: item.totalXp,
-      participationMoney: item.participationMoney,
-      lockedParticipation: item.lockedParticipation,
-      todayParticipation: item.todayParticipation,
-      qualifiesForPerformance: item.qualifiesForPerformance,
-      bugsCount: item.bugsCount,
-      acceptedImprovements: item.acceptedImprovements,
-      fullDays: item.fullDays,
-      ruleChecks: item.ruleChecks,
-      performanceShare: item.performanceShare,
-      totalEarnings: item.totalEarnings,
-      roundedPayout: item.roundedPayout,
-      levelInfo: item.levelInfo,
-      badges: item.badges,
-      effectiveLeague,
-      isManualPayout: item.isManualPayout,
-      manualSharePercent: item.manualSharePercent
-    };
-  });
-  const unclaimed = sharingMode === "auto" && effectiveLocked && qualifiers.length === 0 ? Math.round(performancePot) : 0;
-  return {
-    unclaimed,
-    potSharedWithoutQualifiers,
-    totalDays,
-    totalParticipation,
-    performancePot,
-    totalQualifierXp,
-    qualifiersCount: qualifiers.length,
-    todayLogged: loggersByDate.get(todayStr)?.size ?? 0,
-    todayOpen: !effectiveLocked,
-    standings,
-    effectiveLocked
-  };
-}
-function formatCurrencyExact(amount, currency) {
-  const rounded = Math.round(amount);
-  return `${currency}${rounded.toLocaleString("en-US")}`;
-}
-function usesSharedAllowance(c) {
-  return c.allowanceMode === "shared" && (c.dailyPot ?? 0) > 0;
-}
-function getLogFieldRules(c) {
-  const rules = [{ key: "description", label: "Test summary", min: 10 }];
-  if (c.strictLogs === false) return rules;
-  const vf = c.visibleFields;
-  if (vf.testTitle !== false) rules.unshift({ key: "testTitle", label: "Test title", min: 5 });
-  if (vf.steps) rules.push({ key: "steps", label: "Test steps", min: 10 });
-  if (vf.expectedOutput) rules.push({ key: "expectedOutput", label: "Expected result", min: 3 });
-  if (vf.actualOutput) rules.push({ key: "actualOutput", label: "Actual result", min: 3 });
-  if (vf.device) rules.push({ key: "device", label: "Device / browser", min: 2 });
-  rules.push({ key: "evidenceNote", label: "What the evidence shows", min: 10 });
-  return rules;
-}
-function findMissingLogField(rules, values) {
-  for (const rule of rules) {
-    const v = (values[rule.key] || "").trim();
-    if (!v) return { rule, message: `${rule.label} is required` };
-    if (v.length < rule.min) {
-      return { rule, message: `${rule.label}: add a bit more detail (at least ${rule.min} characters)` };
-    }
-  }
-  return null;
-}
-
 // src/lib/sheetValues.ts
 function buildSheetValues(campaign, summary) {
   const sharingMode = campaign.sharingMode || "auto";
@@ -1528,52 +2876,6 @@ async function writeCampaignToSpreadsheet(spreadsheetId, token, campaign, summar
   }
 }
 
-// src/lib/seed.ts
-var DEFAULT_POINTS_CONFIG = {
-  minorFull: 10,
-  minorDup: 5,
-  majorFull: 40,
-  majorDup: 20,
-  criticalFull: 100,
-  criticalDup: 50,
-  improvementFull: 20,
-  improvementDup: 10,
-  pass: 0
-};
-var DEFAULT_VISIBLE_FIELDS = {
-  scenarioId: true,
-  priority: true,
-  prerequisite: true,
-  steps: true,
-  inputs: true,
-  expectedOutput: true,
-  actualOutput: true,
-  device: true,
-  screenshot: true,
-  comments: true,
-  moduleName: true,
-  releaseVersion: true,
-  designedMeta: true,
-  dependencies: true,
-  testTitle: true,
-  postCondition: true
-};
-var CODE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
-function randomSegment(length) {
-  let out = "";
-  for (let i = 0; i < length; i += 1) {
-    out += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
-  }
-  return out;
-}
-function generateInviteCode(_seedName) {
-  return `${randomSegment(3)}-${randomSegment(4)}-${randomSegment(3)}`;
-}
-function generateId(prefix) {
-  const rand = Math.random().toString(36).slice(2, 8);
-  return `${prefix}-${Date.now().toString(36)}-${rand}`;
-}
-
 // src/lib/versioning.ts
 function isValidGoogleDriveUrl(raw) {
   const trimmed = cleanPastedUrl(raw);
@@ -1645,6 +2947,13 @@ if (IS_VERCEL && !USE_FIRESTORE) {
 var SUPER_ADMIN_EMAILS = new Set(
   (process.env.SUPER_ADMIN_EMAILS ?? "greatifet12@gmail.com").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)
 );
+var WHATSAPP_FORMAT_ERROR = "Enter the WhatsApp number with its country code, e.g. +234 803 123 4567";
+function normalizeWhatsapp(raw) {
+  const text = String(raw ?? "").trim();
+  if (!text) return "";
+  const compact = text.replace(/[\s().-]/g, "");
+  return /^\+[1-9]\d{6,14}$/.test(compact) ? compact : null;
+}
 function isSuperAdminEmail(email) {
   return Boolean(email && SUPER_ADMIN_EMAILS.has(email.toLowerCase()));
 }
@@ -1694,6 +3003,8 @@ function sanitizeUser(user) {
     companySheetId: _csid,
     companySheetUrl: _csurl,
     pushSubscriptions: _psub,
+    companyWhatsapp: _cw,
+    companyWhatsappLabel: _cwl,
     ...pub
   } = user;
   return { ...pub, isSuperAdmin: isSuperAdminEmail(user.email) };
@@ -2007,7 +3318,7 @@ async function loadIndexHtml(req) {
   }
   try {
     const html = IS_VERCEL ? await (await fetch(`${publicOrigin(req)}/`)).text() : await (await import("node:fs/promises")).readFile(
-      path2.resolve(process.cwd(), "dist", "index.html"),
+      path3.resolve(process.cwd(), "dist", "index.html"),
       "utf8"
     );
     if (!html.includes('id="root"')) return null;
@@ -2953,6 +4264,15 @@ function createApiApp() {
           res.status(404).json({ error: "User not found" });
           return;
         }
+        if (body.whatsapp !== void 0 && user.accountRole === "admin") {
+          const number = normalizeWhatsapp(body.whatsapp);
+          if (number === null) {
+            res.status(400).json({ error: WHATSAPP_FORMAT_ERROR });
+            return;
+          }
+          if (number) user.whatsapp = number;
+          else delete user.whatsapp;
+        }
         if (body.name !== void 0) {
           user.name = String(body.name || "").trim().slice(0, 60) || user.name;
         }
@@ -2983,6 +4303,90 @@ function createApiApp() {
       } catch (err) {
         console.error("PUT /api/auth/profile error:", err);
         res.status(500).json({ error: "Failed to update profile" });
+      }
+    }
+  );
+  app.get(
+    "/api/company/whatsapp",
+    requireAuth,
+    async (req, res) => {
+      const authUser = req.authUser;
+      if (authUser.accountRole !== "admin") {
+        res.status(403).json({ error: "Only company admins can see this" });
+        return;
+      }
+      const company = await getUserByUid(companyIdOfUser(authUser));
+      res.json({ number: company?.companyWhatsapp || "", label: company?.companyWhatsappLabel || "" });
+    }
+  );
+  app.put(
+    "/api/company/whatsapp",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        if (authUser.accountRole !== "admin") {
+          res.status(403).json({ error: "Only company admins can change this" });
+          return;
+        }
+        const body = req.body || {};
+        const number = normalizeWhatsapp(body.number);
+        if (number === null) {
+          res.status(400).json({ error: WHATSAPP_FORMAT_ERROR });
+          return;
+        }
+        const company = await getUserByUid(companyIdOfUser(authUser));
+        if (!company) {
+          res.status(404).json({ error: "Company not found" });
+          return;
+        }
+        const label = String(body.label ?? "").trim().slice(0, 40);
+        if (number) {
+          company.companyWhatsapp = number;
+          if (label) company.companyWhatsappLabel = label;
+          else delete company.companyWhatsappLabel;
+        } else {
+          delete company.companyWhatsapp;
+          delete company.companyWhatsappLabel;
+        }
+        company.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        await saveUserRecord(company);
+        res.json({ number: company.companyWhatsapp || "", label: company.companyWhatsappLabel || "" });
+      } catch (err) {
+        console.error("PUT /api/company/whatsapp error:", err);
+        res.status(500).json({ error: "Failed to save the WhatsApp line" });
+      }
+    }
+  );
+  app.get(
+    "/api/company/contacts",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const companyId = companyIdOfUser(req.authUser);
+        if (!companyId) {
+          res.json({ contacts: [] });
+          return;
+        }
+        const company = await getUserByUid(companyId);
+        const companyLine = company?.companyWhatsapp ? [{
+          uid: "company",
+          name: company.companyWhatsappLabel || company.companyName || "Company",
+          whatsapp: company.companyWhatsapp,
+          isOwner: false,
+          isCompany: true
+        }] : [];
+        const people = (await listUsers()).filter(
+          (u) => u.accountRole === "admin" && u.whatsapp && (u.uid === companyId || u.companyOwnerId === companyId)
+        ).map((u) => ({ uid: u.uid, name: u.name, whatsapp: u.whatsapp, isOwner: u.uid === companyId })).sort((a, b) => Number(b.isOwner) - Number(a.isOwner) || a.name.localeCompare(b.name));
+        const contacts = [
+          ...companyLine,
+          ...people.filter((p) => !companyLine.some((c) => c.whatsapp === p.whatsapp))
+        ];
+        res.json({ contacts });
+      } catch (err) {
+        console.error("GET /api/company/contacts error:", err);
+        res.status(500).json({ error: "Failed to load contacts" });
       }
     }
   );
@@ -5315,6 +6719,42 @@ function createApiApp() {
       })
     );
   });
+  registerWorkRoutes(app, {
+    projectId: FIREBASE_PROJECT_ID,
+    requireAuth,
+    getUser: getUserByUid,
+    saveUser: saveUserRecord,
+    companyIdOfUser,
+    companyMembers: companyMemberAccounts
+  });
+  app.get("/w/:code", async (req, res, next) => {
+    if (!IS_PRODUCTION) return next();
+    const html = await loadIndexHtml(req);
+    if (!html) return next();
+    const origin = publicOrigin(req);
+    let title = "You're invited to a Team Work board";
+    let description = "Log your tasks, earn points and climb the board with your team.";
+    try {
+      const code = String(req.params.code || "").trim();
+      const board = code ? await (await getWorkStorage(FIREBASE_PROJECT_ID)).findSprintByInvite(code) : null;
+      if (board && !board.archived) {
+        const company = board.companyName ? ` at ${board.companyName}` : "";
+        title = `Join ${board.name} on TestPool Team Work`;
+        description = board.cadence === "ongoing" ? `${board.ownerName} invited you${company}. Log your tasks every day and earn points; totals are counted every ${board.period === "week" ? "week" : "month"}.` : `${board.ownerName} invited you${company}. Log your tasks from ${board.startDate} to ${board.endDate} and earn points.`;
+      }
+    } catch (err) {
+      console.error("Work invite preview lookup failed:", err);
+    }
+    res.status(200).set("Content-Type", "text/html; charset=utf-8").set("Cache-Control", "public, max-age=0, s-maxage=300").send(
+      withPreviewMeta(html, {
+        title,
+        description,
+        image: `${origin}/og-invite.png`,
+        imageAlt: "TestPool Team Work: you're invited",
+        url: `${origin}${req.path}`
+      })
+    );
+  });
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found" });
   });
@@ -5330,10 +6770,10 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path2.resolve(process.cwd(), "dist");
+    const distDir = path3.resolve(process.cwd(), "dist");
     app.use(express.static(distDir, { extensions: ["html"] }));
     app.get("*", (_req, res) => {
-      res.sendFile(path2.join(distDir, "index.html"));
+      res.sendFile(path3.join(distDir, "index.html"));
     });
   }
   app.listen(PORT, "0.0.0.0", () => {

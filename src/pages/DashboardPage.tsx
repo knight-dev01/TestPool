@@ -1,3 +1,4 @@
+import {WhatsAppContactCard} from '../components/WhatsAppContactCard.tsx';
 import {payoutMethodLabel} from '../lib/terms.ts';
 import {SideBySideBar} from '../components/SideBySideBar.tsx';
 import {Avatar} from '../components/Avatar.tsx';
@@ -330,6 +331,13 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
         </div>
         )}
       </div>
+
+      {/* Testers can follow up with their admin on WhatsApp (hidden if no admin shared a number). */}
+      {!isAdmin && (
+        <div className="mb-5">
+          <WhatsAppContactCard context={campaign.name} />
+        </div>
+      )}
 
       {/* Team Minimum/Maximum Status Notice */}
       {needsMoreUsers && (

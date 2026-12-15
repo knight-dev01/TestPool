@@ -235,6 +235,15 @@ export function AppShell({
             <BrandLogo size="sm" />
             <span>TestPool</span>
           </button>
+          {/* Version pill: always visible, opens the guide and changelog. */}
+          <button
+            type="button"
+            onClick={() => onNavigate('/guide')}
+            className="font-mono-num text-[11px] font-semibold text-slate-500 hover:text-slate-900 px-2 py-0.5 -ml-1 rounded-md border border-slate-200 bg-slate-50 cursor-pointer transition-colors shrink-0"
+            title="What's new: version changelog"
+          >
+            {PLATFORM_VERSION}
+          </button>
 
           {/* Zone 2: Concise single-line nav links (desktop, separated by role) */}
           {campaignId ? (

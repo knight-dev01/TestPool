@@ -46,8 +46,11 @@ export function AuthGatePage({pendingGoogle, inviteHint}: AuthGatePageProps) {
   );
   const [inviteLookupFailed, setInviteLookupFailed] = useState(false);
 
-  // Invite links go straight to "join" sign-up; everyone else starts at sign in.
-  const [view, setView] = useState<View>(inviteHint ? 'signup' : 'signin');
+  // Invite links go straight to "join" sign-up; the website's "Start free"
+  // (/signin?start=1) opens sign-up; everyone else starts at sign in.
+  const wantsSignup =
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('start');
+  const [view, setView] = useState<View>(inviteHint || wantsSignup ? 'signup' : 'signin');
   const [step, setStep] = useState<SignupStep>(
     inviteHint ? 'account' : 'role',
   );

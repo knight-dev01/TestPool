@@ -8,3 +8,4 @@ coverage/
 !.env.example
 .testpool-data.json
 
+.testpool-work.json

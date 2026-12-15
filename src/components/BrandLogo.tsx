@@ -1,8 +1,10 @@
+// Imported so Vite bundles it; a '/src/...' URL only exists on the dev server.
+import LOGO_URL from '../assets/images/testpool_logo_light_1796770419449.jpg';
+
 interface BrandLogoProps {
   size?: 'sm' | 'md' | 'lg';
 }
 
-const LOGO_URL = '/src/assets/images/testpool_logo_light_1796770419449.jpg';
 
 export function BrandLogo({size = 'sm'}: BrandLogoProps) {
   const dims =

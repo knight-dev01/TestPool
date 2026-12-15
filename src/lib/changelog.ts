@@ -1,0 +1,514 @@
+/** Release notes, shown on the Guide page only (loaded with that page, not on every screen). */
+export interface PlatformReleaseNote {
+  version: string;
+  title: string;
+  highlights: string[];
+}
+
+export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.30.0',
+    title: 'Team Work engine, new website, faster loading, WhatsApp follow-up',
+    highlights: [
+      'Team Work backend: company-wide task boards where admins assign one-off or recurring tasks, people log them, and approved work earns points. Month-end totals are recorded so the company can reward them. Screens are next.',
+      'New public website at / with the problem, the fix and both products; sign-in moved to /signin.',
+      'New Corporate Memphis illustrations (Humaaans by Pablo Stanley, CC BY 4.0) that animate themselves and stay still for reduced motion.',
+      'Pages now load only when opened: the first download dropped from 829 KB to 377 KB.',
+      'WhatsApp follow-up: any admin can set a company WhatsApp line, and admins can add their own number; the team gets “Chat on WhatsApp” buttons.',
+      'The version number is back in the top bar (opens the changelog).',
+      'Fixed the logo not showing in production.',
+    ],
+  },
+  {
+    version: 'v1.29.7',
+    title: 'Rules Cards No Longer Make You Scroll',
+    highlights: [
+      'The rules carousel now shows one fixed-height card at a time (smaller artwork, body scrolls inside the card only) — Next/Previous/dots swap slides in place without scrolling the page.',
+    ],
+  },
+  {
+    version: 'v1.29.6',
+    title: 'Nav Sides Separated: Global vs Campaign',
+    highlights: [
+      'Campaign nav now links only within the campaign (Overview/Payouts/Rules/Admin/Settings); general pages (My Page, How It Works, Open my workspace) live on the global side only.',
+      'The only bridges between sides are the logo (home), the campaign switcher dropdown, and the account menu — section navs no longer cross-link.',
+      'Mobile campaign tabs are campaign-only too: Overview · Log test · Payouts for testers.',
+    ],
+  },
+  {
+    version: 'v1.29.5',
+    title: 'Summarised Top Bar, Visible Sign-Out',
+    highlights: [
+      'The crowded right side of the top bar (version pill, name link, role text, lone sign-out icon) is now one avatar dropdown: identity/role/company, My Page or Admin campaigns, How It Works, Sign out, and the version — so sign-out is always one tap away and never squeezed out.',
+    ],
+  },
+  {
+    version: 'v1.29.4',
+    title: 'Studio Bar Cleaned Up',
+    highlights: [
+      'Removed the My Page button from the test studio bar — it keeps only Overview back, the title, pane switcher and tools.',
+    ],
+  },
+  {
+    version: 'v1.29.3',
+    title: 'Consistent Desktop Nav With Campaign Switcher',
+    highlights: [
+      'The desktop nav now stays in the same shape everywhere: a campaign switcher dropdown sits at the left of the section links on every page, so switching campaigns never needs a trip home.',
+      'Section links are unchanged (Overview/Payouts/Rules/Admin/Settings or My Page, plus How It Works); mobile keeps its 3-tab bar.',
+    ],
+  },
+  {
+    version: 'v1.29.2',
+    title: 'Open My Workspace From My Page Nav',
+    highlights: [
+      'My User Page top nav now includes “Open my workspace” (jumps to your most recent campaign) alongside My User Page and How It Works.',
+    ],
+  },
+  {
+    version: 'v1.29.1',
+    title: 'Proper Desktop Nav Bars Restored',
+    highlights: [
+      'Desktop campaign nav is back in full — Overview, Payouts, Rules, Admin/Settings (or My Page for testers), plus How It Works — while the logo still returns testers to My Page.',
+      'Mobile keeps the stripped 3-tab bar with Log test in the middle.',
+    ],
+  },
+  {
+    version: 'v1.29.0',
+    title: 'Consistent Nav, Properly Boxed PDFs',
+    highlights: [
+      'Navigation simplified: desktop top bar is just the TestPool logo (back to My Page for testers) plus How It Works; the extra header My Page pill is gone.',
+      'Mobile bottom nav is always 3 tabs with the primary action in the middle — Log test for testers (Overview · Log test · My Page; on My Page it jumps to your latest campaign).',
+      'PDF reports redesigned with proper boxes: dark submission header bands, bordered label/value tables with shaded rows, boxed tester summaries and standings, shaded evidence/admin-response rows — every tester still starts a new page with Contents links and bookmarks.',
+    ],
+  },
+  {
+    version: 'v1.28.0',
+    title: 'Reply To Admin, Edit Removed, My Page Nav Fixed',
+    highlights: [
+      'Testers can now reply to an admin’s response on their submission (Admin responses card on Overview); admins see the reply in the submission detail, activity feed, bell and push — and in PDF reports.',
+      'Removed the edit-past-submissions feature (endpoint and all Edit buttons/form mode); submissions are final once sent, with admin responses as the feedback channel.',
+      'My Page is now reachable from every tester page via a persistent header button (and in the test studio bar) without replacing the campaign navs.',
+    ],
+  },
+  {
+    version: 'v1.27.2',
+    title: 'Edit Navigation Fixed',
+    highlights: [
+      'Fixed navigation breaking on Edit links: the router now tracks the query string separately, so /log?edit=… routes correctly from My page, Overview and the success screen instead of dumping you on the wrong page.',
+      'Edit mode now has a clear banner with a Back to Overview button, and the success screen’s Edit button applies instantly in-place.',
+    ],
+  },
+  {
+    version: 'v1.27.1',
+    title: 'Edit Submissions From Overview',
+    highlights: [
+      'The tester Overview now has a Your submissions list (newest first, with result/severity/duplicate tags and an Admin responded badge where relevant), each row with an Edit button to rewrite it — evidence stays locked.',
+    ],
+  },
+  {
+    version: 'v1.27.0',
+    title: 'Rewrite Your Submissions (Evidence Locked)',
+    highlights: [
+      'Testers can now edit their own submitted test cases — title, steps, results text, device, custom fields and more — from the success screen (“Edit submission”) or the Edit button on My-page recent logs.',
+      'Evidence is locked during editing: already-uploaded files stay attached and cannot be replaced or re-uploaded.',
+    ],
+  },
+  {
+    version: 'v1.26.3',
+    title: 'Push Library Loads Via Dynamic Import',
+    highlights: [
+      'Fixed ERR_REQUIRE_ESM crashing every API route in production: web-push v4 is ESM-only and the serverless runtime cannot require() it. It is now loaded lazily with dynamic import(), verified locally (key endpoint 200, auth endpoints healthy).',
+    ],
+  },
+  {
+    version: 'v1.26.2',
+    title: 'Push Library Included In Deployment',
+    highlights: [
+      'Ensured web-push is statically traced into the serverless bundle (side-effect import alongside createRequire), so production functions load it reliably instead of failing at startup.',
+    ],
+  },
+  {
+    version: 'v1.26.1',
+    title: 'API Startup Fixed (Google Sign-In 500)',
+    highlights: [
+      'Fixed the serverless API failing to start after the Web Push library was added (its ESM import crashed the function, surfacing as 500s like /api/auth/google). The library is now loaded via createRequire and the bundle boots cleanly.',
+    ],
+  },
+  {
+    version: 'v1.26.0',
+    title: 'Closed-Tab Push + Designed PDF Reports',
+    highlights: [
+      'True background push: optional browser push subscription (self-hosted Web Push/VAPID, no external service) delivers notifications even with TestPool closed — enable it from the bell.',
+      'PDF reports redesigned: dark cover band, ruled section headings, every tester starts a new page, a Contents page with one-click links plus PDF bookmarks for navigation.',
+      'Per-submission PDF: the file button on each submissions row exports that single log (every field + evidence links) as its own PDF.',
+    ],
+  },
+  {
+    version: 'v1.25.0',
+    title: 'Notifications Without External Tools',
+    highlights: [
+      'New bell in the header aggregates activity across all your campaigns — admin responses, duplicate flags, new logs and campaign changes — with an unread badge, no email or third-party push service involved.',
+      'Optional browser notifications (built-in Notification API + service worker): enable from the bell and new activity pops up even in background tabs. Clicking a notification opens the campaign.',
+    ],
+  },
+  {
+    version: 'v1.24.0',
+    title: 'PDF Reports Per Tester And For All',
+    highlights: [
+      'New All Submissions PDF export beside the CSVs: one downloadable report with campaign details, standings, shared info, and every submission grouped by tester.',
+      'Per-tester PDF button on each standings row exports just that tester’s submissions, assignment and payout breakdown.',
+      'Every log in the reports carries all its submitted fields plus clickable evidence links for every attached file.',
+      'While no money is added, the pie and bars switch to points metrics (share of points, points totals) and switch back to money once it’s set.',
+    ],
+  },
+  {
+    version: 'v1.23.0',
+    title: 'Pagination Across Long Lists',
+    highlights: [
+      'Admin submissions now paginate 25 per page with Previous/Next and a showing-count (search resets to page 1), so long campaigns stay fast.',
+      'Activity feed, admin live feed, My-page recent logs, and tester Admin responses now load in batches with Show more instead of hard caps.',
+    ],
+  },
+  {
+    version: 'v1.22.1',
+    title: 'Admin Responses On Tester Overview',
+    highlights: [
+      'Testers now see an Admin responses card at the top of their Overview with the full response text, its Original/Duplicate (and Accepted) tag, author and time — in addition to the activity-feed notification.',
+    ],
+  },
+  {
+    version: 'v1.22.0',
+    title: 'Admin Responses On Submissions',
+    highlights: [
+      'Admins can now write a response/comment on any submission from the submissions list or its detail view — including the approval tags (Original/Duplicate, Accepted for improvements, Pass/Fail) shown right there.',
+      'Rows with a response get a highlighted comment button; testers see the response in their activity feed, and it exports in CSV.',
+    ],
+  },
+  {
+    version: 'v1.21.2',
+    title: 'Recordings Upload On Stop',
+    highlights: [
+      'Fixed screen recordings failing to upload: recorder files carry codec parameters in their type (video/webm;codecs=…) which the evidence check rejected. Types are now normalized on both sides.',
+      'Stopping via the button or the browser’s Stop sharing both finish and upload the recording exactly once; browsers without display-audio fall back to video-only recording.',
+    ],
+  },
+  {
+    version: 'v1.21.1',
+    title: 'Refresh Keeps Your Log Draft',
+    highlights: [
+      'An unfinished test log now survives refresh and navigation: every field, custom values, the evidence link, and already-uploaded evidence files are restored per campaign and tester, with a “draft restored” note.',
+      'The draft clears automatically after a successful submit, so the next log starts fresh.',
+    ],
+  },
+  {
+    version: 'v1.21.0',
+    title: 'Multiple Evidence, Screen Capture & Recording',
+    highlights: [
+      'A log can now carry up to 10 evidence files — upload several at once, remove individual chips, and they’re all filed in the company Drive and listed for the admin (and in Sheets).',
+      'Capture screen is now one-shot: pick Entire screen, one full-screen shot is taken and the share window closes immediately.',
+      'New Record screen option records the screen with your microphone until you stop, then attaches the video automatically.',
+      'Device/Browser now auto-fills from the tester’s real browser and OS (editable) instead of starting blank.',
+    ],
+  },
+  {
+    version: 'v1.20.0',
+    title: 'Attachments In Info For Testers',
+    highlights: [
+      'The same attachments now work in the shared Info for testers area (Settings): attach files there and every tester in the campaign sees and can open them from the card.',
+      'Files go to the company Drive’s Shared info folder and are link-shared on save, just like assignment attachments.',
+    ],
+  },
+  {
+    version: 'v1.19.8',
+    title: 'Attachments Persist Immediately',
+    highlights: [
+      'Attaching a file now saves it straight away (and removing one saves the removal too), so attachments no longer depend on clicking Save or survive panel closes/reloads.',
+      'Fixed sheet auto-sync overwriting newer campaign changes with its stale copy — sync metadata now merges onto the freshest record, so a just-saved attachment can’t be wiped by a sync finishing in the background.',
+    ],
+  },
+  {
+    version: 'v1.19.7',
+    title: 'Attachments Can’t Vanish Silently',
+    highlights: [
+      'Attaching a file to a task with no title yet now names the task after the file, so the attachment always survives the save; multi-file uploads are kept one-by-one even if a later file fails.',
+      'Any attachment the server has to skip is now reported back to the admin by name instead of disappearing.',
+    ],
+  },
+  {
+    version: 'v1.19.6',
+    title: 'Testers Can Open Attachments',
+    highlights: [
+      'Assignment attachments are now shared as viewable links as well as to the tester’s email, so opening one works even when the tester’s browser Google account differs from the email on file.',
+      'Attachment links in Assigned to you now show an open-in-Drive icon so testers know they’re tappable.',
+    ],
+  },
+  {
+    version: 'v1.19.5',
+    title: 'Assignment Files Go Through, Save Closes',
+    highlights: [
+      'Attached files are now shared to their tester on every save (not just the first), and any sharing problem is reported back to the admin instead of leaving a dead link.',
+      'Clicking Save closes that tester’s editor with a confirmation banner, and Save is locked while an upload is still running so files can’t be lost mid-upload.',
+    ],
+  },
+  {
+    version: 'v1.19.4',
+    title: 'Testers See Assignments Live',
+    highlights: [
+      'A tester’s Overview now refreshes every 30 seconds like the admin view, so a newly saved assignment (tasks, files, or note) appears on its own — no reload needed.',
+    ],
+  },
+  {
+    version: 'v1.19.3',
+    title: 'Earn Points Is The Rules Objective',
+    highlights: [
+      'While money is not decided yet, the rules automatically lead with points: the carousel opens on “Earn points. That’s the game.”, slides are reordered points-first, and the Rules page is titled “Campaign Rules — Earn Points” with the objective up front.',
+      'Once money is set, the rules switch back to the pool-first order automatically.',
+    ],
+  },
+  {
+    version: 'v1.19.2',
+    title: 'Points Lead While Money Is Undecided',
+    highlights: [
+      'While money is not decided, the tester hero and payout card now headline points (“Your points so far”) with a push to keep accumulating — when the admin sets the money, those surfaces switch straight back to money.',
+      'Closed the last leaks (“share the ₦… bonus pot”, daily-target text, My-page estimates) and removed the hardcoded ₦50,000 pool from Quick Sprint — it now starts undecided. All tester amounts come from the admin’s settings.',
+    ],
+  },
+  {
+    version: 'v1.19.1',
+    title: 'Not-Decided Money Covers Everything',
+    highlights: [
+      'While “Money not decided yet” is ticked, every payout check is paused — pool above zero, daily pot vs pool, bugs vs logs-per-day, rounding, and points/minimum-days rules — so unfinished settings save freely, with no warnings shown.',
+      'Closed the remaining prize-pool leaks for testers: campaign headers, join preview, My-page and landing campaign cards, the daily-pot/bonus breakdown, and the rules slides now say “Not set yet” instead of amounts.',
+    ],
+  },
+  {
+    version: 'v1.19.0',
+    title: 'Money Not Decided Yet',
+    highlights: [
+      'New admin provision in Settings → Prize pool & payouts: “Money not decided yet”. While it’s on (or the pool is ₦0), testers see points, rankings and targets only — payout cards, leaderboard amounts, charts and the log reward show “Not set yet” instead of misleading figures.',
+      'Turn it off once the pool and payouts are set, and amounts appear everywhere immediately. Finished campaigns always show their final payout.',
+    ],
+  },
+  {
+    version: 'v1.18.1',
+    title: 'Hidden Money Leaks Closed',
+    highlights: [
+      'Fixed the My-page earnings total building amounts as raw text while money was hidden — it now goes through the same mask as everything else.',
+      'While money is hidden, cards are labelled for what they show: “Settled so far” / “Daily pot (settled)” during a campaign and “Final payout” at the end, so testers only ever see revealed, final amounts.',
+    ],
+  },
+  {
+    version: 'v1.18.0',
+    title: 'One Sheet For The Whole Company',
+    highlights: [
+      'Google Sheets sync is now one sheet and one sync across the whole app: a single "TestPool - All Campaigns" spreadsheet in the company Drive, with a Payouts, Logs, and Rules tab per campaign.',
+      'Every campaign resolves to that same sheet when it syncs, so no duplicate sheets are created; existing per-campaign sheets migrate on their next sync.',
+    ],
+  },
+  {
+    version: 'v1.17.2',
+    title: 'Sheets Auto-Sync Relinks Itself',
+    highlights: [
+      'Fixed "Could not open the linked Google Sheet (403)": when the sheet was created under a different Google sign-in than the company Drive, sync now creates a fresh sheet in the company Drive, links it, and carries on — no manual relink needed.',
+      'New sheets are also created in the company Drive first, so the auto-sync token always owns the sheet it writes.',
+    ],
+  },
+  {
+    version: 'v1.17.1',
+    title: 'Assignments Up Front For Testers',
+    highlights: [
+      'Assigned tasks and their attached files now appear right under the earnings hero on a tester\'s Overview (and at the top of the log form), instead of below the studio tools.',
+    ],
+  },
+  {
+    version: 'v1.17.0',
+    title: 'Payout So Far Is Now A Range',
+    highlights: [
+      'For testers, Payout so far now shows a range from the inputted pool: the low end is money already settled from finished days (final), and the top end is the current estimate if the campaign ended today.',
+      'Manual payouts, locked campaigns and hidden-money mode keep showing a single figure.',
+    ],
+  },
+  {
+    version: 'v1.16.1',
+    title: 'Hidden Money Now Reaches Every Tester',
+    highlights: [
+      'Fixed testers still seeing amounts after an admin hid money for the company: a tester\'s company is now resolved from the campaigns they belong to (not just their signup tag), and signed-in testers pick up the setting automatically within 30 seconds — no re-login needed.',
+    ],
+  },
+  {
+    version: 'v1.16.0',
+    title: 'Files With Assigned Tasks',
+    highlights: [
+      'Admins can now attach files to any assigned test case — test data, instructions, screenshots. Files go to the company Drive and are shared with that tester only.',
+      'Testers see the files right under their task and can open them any time.',
+    ],
+  },
+  {
+    version: 'v1.15.0',
+    title: 'Final Payouts Revealed + Sheets That Stay Fresh',
+    highlights: [
+      'When money is hidden, each day\'s settled share is revealed as the day closes, and the full final payout is revealed when the campaign ends.',
+      'Google Sheets now sync in the background from the company Drive, so backups stay up to date without keeping a browser tab open. The sheet card shows the last sync and has an auto-sync pause.',
+    ],
+  },
+  {
+    version: 'v1.14.1',
+    title: 'One Money Switch Per Company',
+    highlights: [
+      'The eye button is now visible to company admins only. It hides every money amount for everyone in that company — admins and testers — and the setting is saved, not just remembered in one browser.',
+      'Co-admins share the same switch, and testers see the company choice without being able to change it.',
+    ],
+  },
+  {
+    version: 'v1.14.0',
+    title: 'Settled vs Today',
+    highlights: [
+      'Your payout card now splits the daily pot into Settled (days that are over, so they no longer change) and Today (shared between everyone who logs today, and fixed at midnight).',
+      'Payouts shows how many testers logged today, and each row marks the part of its daily pot that can still move.',
+    ],
+  },
+  {
+    version: 'v1.13.1',
+    title: 'Hide Amounts Anywhere',
+    highlights: [
+      'An eye button in the header hides every money amount on screen — prize pool, allocated, daily pot, payouts. Handy when sharing your screen.',
+      'Since v1.14.1 this switch is admin-only and applies to the whole company.',
+    ],
+  },
+  {
+    version: 'v1.13.0',
+    title: 'Clearer Names, Simpler Setup',
+    highlights: [
+      'One set of words everywhere: prize pool, daily pot, bonus pot, bonus targets, points and payout.',
+      'Payout setup is three steps (prize pool, how it is split, bonus targets), and each setting says why it is there.',
+      'Settings you can skip are marked Optional; rarely changed ones sit under Fine-tune.',
+      'Testers see the same names on their Overview, Payouts and the rules.',
+    ],
+  },
+  {
+    version: 'v1.12.1',
+    title: 'Remove Any Tester',
+    highlights: [
+      'Admins can now see and delete every tester who joined their campaigns, including people who joined by link before accounts were tied to a company.',
+    ],
+  },
+  {
+    version: 'v1.12.0',
+    title: 'Studio by Default, Admin Controls Tidied',
+    highlights: [
+      'Log a test now opens the test studio for testers, and you stay in it: after each log, tap Log another.',
+      'The rules show once each visit before you start testing.',
+      'Testers no longer see admin controls: the Allow Early Logs button and the invite link and Share buttons are admin-only.',
+    ],
+  },
+  {
+    version: 'v1.11.0',
+    title: 'Test Studio',
+    highlights: [
+      'Test studio: the app being tested on the left and the log form on the right, all inside TestPool. Drag the divider to resize; on phones, switch between App and Log.',
+      'If an app refuses to be shown inside other sites, the studio says so and opens it in a window beside TestPool instead.',
+    ],
+  },
+  {
+    version: 'v1.10.0',
+    title: 'Test Side by Side',
+    highlights: [
+      'Pop out log window: the log form floats in a small always-on-top window, like a video call, so you can test and log at the same time. Other browsers get a slim window on the right.',
+      'Open app: opens the app being tested in its own window beside it.',
+      'Capture screen: pick the app window once, then each capture is attached as evidence automatically.',
+      'Light is the default look again; Dark and Auto are in the theme menu.',
+    ],
+  },
+  {
+    version: 'v1.9.0',
+    title: 'Clean Campaign Delete',
+    highlights: [
+      'Deleting a campaign now also clears it from Google: its evidence folder and files in the company Drive and its Google Sheet go to the Drive trash (Google deletes them for good after 30 days).',
+      'If anything in Google cannot be removed, the delete window says what is left, with a link to it.',
+    ],
+  },
+  {
+    version: 'v1.8.0',
+    title: 'Dark Mode',
+    highlights: [
+      'Light, Dark or Auto (follows your device) from the theme menu in the header. Works with the seasonal themes too.',
+      'Money cards keep their bright colours in dark mode; no white flash when pages load.',
+    ],
+  },
+  {
+    version: 'v1.7.0',
+    title: 'Pause, Resume & Restart',
+    highlights: [
+      'Admins can pause a running campaign: logging stops and the clock shows Paused. On resume, any full days lost are added to the end, so nobody misses a day.',
+      'Restart from today: day 1 becomes today with the same length; logs and points are cleared, testers stay joined. Needs RESTART typed to confirm.',
+    ],
+  },
+  {
+    version: 'v1.6.0',
+    title: 'Shared Daily Pot & Payout Charts',
+    highlights: [
+      'The daily allowance is now a daily pot shared by whoever logs that day: fewer people logging means a bigger slice, and a day nobody logs goes to the bonus pot.',
+      'Payouts can be viewed as a list, a pie of each share of the pool, ranked bars (allowance + bonus), or a logs-per-day chart. Your choice is remembered.',
+    ],
+  },
+  {
+    version: 'v1.5.0',
+    title: 'Fair Payouts, Company Drive & a Friendlier Look',
+    highlights: [
+      'Enter the prize pool and the payout plan is worked out for you: daily allowance, bonus pot, points and rules, with every edit re-checked so it never runs over the pool.',
+      'Bonus-pot rules per campaign: total bugs, logs per day, days, and improvements the admin accepts.',
+      'Testers see what they earned first: "+₦X added to your share" after each log and "Earned so far" on their Overview.',
+      'Company Google Drive: evidence uploads are filed by campaign, tester and day; testers never see the Drive.',
+      'Manual campaign start, info and private assignments for testers, and removing testers or accounts.',
+      'Fun cartoon avatars for everyone: tap the shuffle button on My Page to get a new look.',
+      'Rules as swipeable cards, a live clock on every campaign page, pool-themed loaders and one friendly font.',
+      'Invite links show a proper preview; Privacy Policy and Terms pages.',
+    ],
+  },
+  {
+    version: 'v1.4.0',
+    title: 'Evidence-First Drive Links, Custom Fields & Versioning',
+    highlights: [
+      'Required Google Drive evidence links on every logged test case.',
+      'Shared Evidence Drive folder linking so Drive permissions notify team authorities automatically, paired with an in-app Evidence & Activity feed.',
+      'Admin-defined custom fields (text, number, dropdown, URL) reflected in log forms, previews, CSVs, and Google Sheets.',
+      'Campaign rule versioning (v1, v2...) with change history and per-log version tracking.',
+      'Simple, professional onboarding narrative with responsive spring micro-physics.',
+    ],
+  },
+  {
+    version: 'v1.3.0',
+    title: 'Team Auth, Staff Accounts & 5–15 Capacity Controls',
+    highlights: [
+      'Two-step Admin and Staff/Tester authentication with Google Sign-In or email & password.',
+      'Admin-created staff tester logins with one-click credential copy and direct campaign enrollment.',
+      'Dedicated User Workspace (/my) separated from the Admin Studio.',
+      'Strict 5–15 user limits per campaign enforced on the server.',
+    ],
+  },
+  {
+    version: 'v1.2.0',
+    title: 'Structured QA Template, Rules Overlay & Split Modes',
+    highlights: [
+      'Standard QA execution header (Project, Module, Release Version, Designer, Pre-condition, Dependencies, Priority) and case row layout.',
+      'Mandatory Rules Set overlay shown before entering forms.',
+      'Admin-only Google Sheets management and Automatic vs Manual % / Manual Amount calculation modes.',
+    ],
+  },
+  {
+    version: 'v1.1.0',
+    title: 'Quick Links & Campaign Lifecycle',
+    highlights: [
+      'One-click shareable quick links (like Google Meet) with inline rename and copy.',
+      'Campaign cloning for follow-up rounds and permanent campaign deletion.',
+    ],
+  },
+  {
+    version: 'v1.0.0',
+    title: 'Core Pool Tracker & Fair Split Engine',
+    highlights: [
+      'Daily participation allowance, severity weighting, duplicate timestamp checks, and rounded payout distribution.',
+      'Live team standings and CSV exports.',
+    ],
+  },
+];

@@ -1,23 +1,48 @@
 import {CuteLoader} from './components/CuteLoader.tsx';
-import {useCallback, useEffect, useState} from 'react';
-import {AuthGatePage} from './components/AuthGatePage.tsx';
+import {Suspense, lazy, useCallback, useEffect, useState} from 'react';
 import {useAuth} from './lib/auth.ts';
 import {useMoneyHidden} from './lib/money.ts';
-import {AdminPage} from './pages/AdminPage.tsx';
-import {CreateCampaignPage} from './pages/CreateCampaignPage.tsx';
-import {DashboardPage} from './pages/DashboardPage.tsx';
-import {GuidePage} from './pages/GuidePage.tsx';
-import {JoinPage} from './pages/JoinPage.tsx';
-import {LandingPage} from './pages/LandingPage.tsx';
-import {LeaderboardPage} from './pages/LeaderboardPage.tsx';
-import {LogPage} from './pages/LogPage.tsx';
-import {TestStudioPage} from './pages/TestStudioPage.tsx';
 import {isCompactWindow} from './lib/sideBySide.ts';
-import {RulesPage} from './pages/RulesPage.tsx';
-import {SettingsPage} from './pages/SettingsPage.tsx';
-import {UserPage} from './pages/UserPage.tsx';
+
+/*
+ * Every page is its own chunk, loaded when first opened, so a tester opening
+ * a link on their phone doesn't download the admin screens, settings or the
+ * guide first.
+ */
+const page = <K extends string>(load: () => Promise<Record<K, React.ComponentType<any>>>, name: K) =>
+  lazy(() => load().then((m) => ({default: m[name]})));
+const AuthGatePage = page(() => import('./components/AuthGatePage.tsx'), 'AuthGatePage');
+const SitePage = page(() => import('./pages/SitePage.tsx'), 'SitePage');
+const AdminPage = page(() => import('./pages/AdminPage.tsx'), 'AdminPage');
+const CreateCampaignPage = page(() => import('./pages/CreateCampaignPage.tsx'), 'CreateCampaignPage');
+const DashboardPage = page(() => import('./pages/DashboardPage.tsx'), 'DashboardPage');
+const GuidePage = page(() => import('./pages/GuidePage.tsx'), 'GuidePage');
+const JoinPage = page(() => import('./pages/JoinPage.tsx'), 'JoinPage');
+const LandingPage = page(() => import('./pages/LandingPage.tsx'), 'LandingPage');
+const LeaderboardPage = page(() => import('./pages/LeaderboardPage.tsx'), 'LeaderboardPage');
+const LogPage = page(() => import('./pages/LogPage.tsx'), 'LogPage');
+const TestStudioPage = page(() => import('./pages/TestStudioPage.tsx'), 'TestStudioPage');
+const RulesPage = page(() => import('./pages/RulesPage.tsx'), 'RulesPage');
+const SettingsPage = page(() => import('./pages/SettingsPage.tsx'), 'SettingsPage');
+const UserPage = page(() => import('./pages/UserPage.tsx'), 'UserPage');
+
+function FullPageLoader() {
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
+      <CuteLoader className="w-full max-w-md min-h-[220px]" />
+    </div>
+  );
+}
 
 export default function App() {
+  return (
+    <Suspense fallback={<FullPageLoader />}>
+      <AppRoutes />
+    </Suspense>
+  );
+}
+
+function AppRoutes() {
   const {ready, user, pendingGoogle} = useAuth();
   // Full route (path + query); pathname derived below so ?edit= etc. never
   // break route matching.
@@ -49,6 +74,14 @@ export default function App() {
 
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
 
+  // Signed in on /signin (e.g. right after signing in): go home.
+  useEffect(() => {
+    if (user && cleanPath === '/signin') {
+      window.history.replaceState({}, '', '/');
+      setRoute('/');
+    }
+  }, [user, cleanPath]);
+
   // Extract invite code hint if arriving on a quick link while signed out
   const joinMatch = cleanPath.match(/^\/(?:join|j)\/([^/]+)$/);
   const quickLinkMatch = cleanPath.match(/^\/([^/]+)$/);
@@ -63,6 +96,10 @@ export default function App() {
     'user',
     'guide',
     'changelog',
+    // Team Work: /work (boards) and /w/<code> (invites). Pages arrive in step 2.
+    'work',
+    'w',
+    'signin',
   ]);
   const quickSegment =
     quickLinkMatch &&
@@ -75,17 +112,22 @@ export default function App() {
     : quickSegment;
 
   if (!ready) {
-    return (
-      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
-        <CuteLoader className="w-full max-w-md min-h-[220px]" />
-      </div>
-    );
+    return <FullPageLoader />;
   }
 
   if (!user) {
+    // Signed-out visitors to the home page get the website; everything else
+    // (sign-in, invite links, deep links) goes to the sign-in screen.
+    if (cleanPath === '/' && !pendingGoogle) {
+      return <SitePage onNavigate={navigate} />;
+    }
     return (
       <AuthGatePage pendingGoogle={pendingGoogle} inviteHint={inviteHint} />
     );
+  }
+
+  if (cleanPath === '/signin') {
+    return <FullPageLoader />; // redirected home by the effect above
   }
 
   if (cleanPath === '/guide' || cleanPath === '/changelog') {

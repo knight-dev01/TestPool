@@ -1,8 +1,117 @@
 # TestPool
 
-> *Put money in the pool. Test. Split it fairly.*
+> *See the work. Reward it fairly.*
 
-A QA testing scorekeeper and payout calculator built with React, TypeScript, Tailwind CSS, Express, Firebase (Auth + Firestore), and Google Drive & Google Sheets integration.
+TestPool is a company-based platform for rewarding the work people actually do. One company
+account gives you two products:
+
+- **QA Testing** – run test sprints with your testers, collect evidence in your company Drive,
+  score findings by severity and split a prize pool fairly.
+- **Team Work** *(backend ready, screens in progress)* – a daily task board for any team.
+  Admins assign tasks, people log them from their phone, approved work earns points, and each
+  month's totals are recorded so the company can reward them. Points only, no money.
+
+Built with React, TypeScript, Tailwind CSS, Express, Firebase (Auth + Firestore), and
+Google Drive & Google Sheets integration.
+
+---
+
+## Screenshots
+
+| Website (desktop) | Website (phone) |
+| --- | --- |
+| ![TestPool website](docs/screenshots/site-desktop.png) | ![TestPool website on a phone](docs/screenshots/site-mobile.png) |
+
+| Admin home | Campaign dashboard |
+| --- | --- |
+| ![Admin home](docs/screenshots/admin-home.png) | ![Campaign dashboard](docs/screenshots/admin-dashboard.png) |
+
+| Leaderboard | Sign in |
+| --- | --- |
+| ![Leaderboard](docs/screenshots/leaderboard.png) | ![Sign in](docs/screenshots/signin.png) |
+
+| Tester home (phone) | Campaign rules walkthrough (phone) |
+| --- | --- |
+| ![Tester home with WhatsApp follow-up](docs/screenshots/tester-home.png) | ![Campaign rules walkthrough](docs/screenshots/tester-log.png) |
+
+*Screenshots use a demo company with made-up people.*
+
+---
+
+## What's inside
+
+| Area | Where |
+| --- | --- |
+| Website (signed-out home, `/`) | `src/pages/SitePage.tsx`; sign-in lives at `/signin` (`/signin?start=1` opens sign-up) |
+| QA campaigns | `src/pages/*`, `server.ts`, payout maths in `src/lib/calculate.ts` |
+| Team Work API | `server/workRoutes.ts`, storage in `server/workStorage.ts` |
+| Team Work logic (shared by server and browser) | `src/lib/work.ts`, templates in `src/lib/workTemplates.ts`, client in `src/lib/workApi.ts` |
+| WhatsApp follow-up | `src/components/WhatsAppContactCard.tsx`, `GET /api/company/contacts` |
+| Illustrations | `public/illustrations/*.svg`, built by `scripts/compose-illustrations.py` |
+
+Every page is loaded on demand (`src/App.tsx`), so phones only download the screen they open.
+
+---
+
+## Team Work
+
+Points-based task boards, separate from QA campaigns but in the same company.
+
+- **Company-based.** Boards cover the whole company by default and start with every staff
+  account (the same people as QA). People who join the company later are added the next time
+  they open the app; someone an admin removes stays off.
+- **Assigned tasks.** One-off (with a due date) or recurring: daily, weekdays or weekly, for
+  chosen people or everyone. Each person can log each occurrence once. Members can also log
+  other work by type, unless the board turns that off.
+- **Review.** Admins approve, reject or send back with a note. Points are set on approval
+  (task points, or type points × quantity, or the admin's own figure). Nobody reviews their own work.
+- **Month-end totals.** Boards run every day with a monthly (or weekly) leaderboard. When a month
+  ends, admins get a review grace (3 days by default), then the month's points, ranks, approvals and
+  active days are saved as a permanent record. All-time points keep growing and drive levels.
+  Closing happens when a board is opened, so no scheduler is needed; admins can also close early
+  or re-close after late approvals.
+- **Links.** Boards live under `/work`; invites are `/w/<code>` with their own link preview.
+
+Storage (Firestore), one document per thing so busy teams never overwrite each other:
+
+```
+workSprints/{id}                  board settings and members
+workSprints/{id}/items/{itemId}   one log
+workSprints/{id}/stats/{uid}      one member's running totals (updated in transactions)
+workSprints/{id}/tasks/{taskId}   one assigned task
+workSprints/{id}/periods/{key}    one closed month, week or sprint
+```
+
+Locally, without Firestore, Team Work data goes to `.testpool-work.json`.
+
+---
+
+## WhatsApp follow-up
+
+Two ways to share a number (always with the country code):
+
+- **Company line** – any admin sets one company WhatsApp number (the boss, an HR or support desk)
+  on the admin home, under *Company WhatsApp*. It is shown first.
+- **Personal** – each admin can add their own number under **My page → Settings**.
+
+The team then sees **Chat on WhatsApp** buttons on their home page and campaign dashboard, which
+open a chat with a first line already typed. Leave a number empty to hide it.
+
+---
+
+## Illustrations
+
+The people in the illustrations are [Humaaans](https://www.humaaans.com/) by Pablo Stanley,
+licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We recoloured them to the
+TestPool palette and arranged them into scenes; the credit is in the website footer and on the
+Terms page. Each scene animates itself with CSS and stays still for people who prefer reduced motion.
+
+To change a scene, edit `scripts/compose-illustrations.py` and run it against a copy of the
+Humaaans files:
+
+```bash
+python -I scripts/compose-illustrations.py <path-to-humaaans> public/illustrations
+```
 
 ---
 
@@ -85,9 +194,10 @@ server (to verify ID tokens) read. To move off the Google AI Studio project:
    Keep it secret — never commit it.
 9. Rebuild (`npm run build`) — the web config is bundled into the frontend at build time.
 
-Data layout: `users/{uid}` and `campaigns/{id}`, each storing the record as JSON
-in a `data` field. Without `FIREBASE_SERVICE_ACCOUNT` (local dev) the server uses
-`.testpool-data.json` instead.
+Data layout: `users/{uid}` and `campaigns/{id}` (QA), each storing the record as JSON
+in a `data` field. Team Work uses `workSprints/{id}` with sub-collections (see Team Work above);
+it needs no extra indexes. Without `FIREBASE_SERVICE_ACCOUNT` (local dev) the server uses
+`.testpool-data.json` and `.testpool-work.json` instead.
 
 ---
 

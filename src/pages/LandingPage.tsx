@@ -19,6 +19,7 @@ import {BrandLogo} from '../components/BrandLogo.tsx';
 import {DeleteCampaignModal} from '../components/DeleteCampaignModal.tsx';
 import {GettingStarted} from '../components/GettingStarted.tsx';
 import {CompanyAdminsCard} from '../components/CompanyAdminsCard.tsx';
+import {CompanyWhatsAppCard} from '../components/CompanyWhatsAppCard.tsx';
 import {CompanyDriveCard} from '../components/CompanyDriveCard.tsx';
 import {GoogleConnectControl} from '../components/GoogleSignInButton.tsx';
 import {QuickLinkModal} from '../components/QuickLinkModal.tsx';
@@ -663,8 +664,9 @@ export function LandingPage({onNavigate}: LandingPageProps) {
       </section>
 
       {/* Admin Staff Accounts Section */}
-      <section className="mt-10">
+      <section className="mt-10 space-y-4">
         <CompanyAdminsCard />
+        <CompanyWhatsAppCard />
       </section>
 
       <section className="mt-10">

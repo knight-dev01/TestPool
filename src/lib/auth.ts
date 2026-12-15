@@ -337,6 +337,7 @@ export async function updateProfile(payload: {
   name?: string;
   companyName?: string;
   avatarSeed?: string;
+  whatsapp?: string;
 }): Promise<AuthUser> {
   const updated = await updateProfileApi(payload);
   currentUser = updated;
