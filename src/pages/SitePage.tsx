@@ -143,8 +143,8 @@ export function SitePage({onNavigate}: SitePageProps) {
                 <WorkLogArt className="h-32 w-auto" />
                 <div className="mt-4 flex items-center gap-2">
                   <h3 className="text-xl font-black">Team Work</h3>
-                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
-                    Coming soon
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800">
+                    New
                   </span>
                 </div>
                 <p className="mt-2 text-slate-600">

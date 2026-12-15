@@ -25,6 +25,11 @@ const TestStudioPage = page(() => import('./pages/TestStudioPage.tsx'), 'TestStu
 const RulesPage = page(() => import('./pages/RulesPage.tsx'), 'RulesPage');
 const SettingsPage = page(() => import('./pages/SettingsPage.tsx'), 'SettingsPage');
 const UserPage = page(() => import('./pages/UserPage.tsx'), 'UserPage');
+const WorkHomePage = page(() => import('./pages/WorkHomePage.tsx'), 'WorkHomePage');
+const WorkBoardPage = page(() => import('./pages/WorkBoardPage.tsx'), 'WorkBoardPage');
+const WorkJoinPage = page(() => import('./pages/WorkJoinPage.tsx'), 'WorkJoinPage');
+/** Same key as WorkJoinPage's PENDING_WORK_INVITE (kept here so the page stays lazy). */
+const PENDING_WORK_INVITE = 'tp-pending-work-invite';
 
 function FullPageLoader() {
   return (
@@ -58,7 +63,8 @@ function AppRoutes() {
     const normalized = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;
     const current = window.location.pathname + window.location.search;
     if (normalized !== current) {
-      window.history.pushState({}, '', normalized);
+      // tp marks in-app history entries, so back arrows know it's safe to go back.
+      window.history.pushState({tp: true}, '', normalized);
       setRoute(normalized);
       window.scrollTo({top: 0, behavior: 'instant' as ScrollBehavior});
     }
@@ -74,13 +80,24 @@ function AppRoutes() {
 
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
 
-  // Signed in on /signin (e.g. right after signing in): go home.
+  // Signed in on /signin (e.g. right after signing in): go home, or back to
+  // the Team Work invite they opened before signing in.
   useEffect(() => {
-    if (user && cleanPath === '/signin') {
-      window.history.replaceState({}, '', '/');
-      setRoute('/');
+    if (user && (cleanPath === '/signin' || cleanPath === '/')) {
+      const pendingInvite = sessionStorage.getItem(PENDING_WORK_INVITE);
+      if (pendingInvite) {
+        sessionStorage.removeItem(PENDING_WORK_INVITE);
+        const to = `/w/${encodeURIComponent(pendingInvite)}`;
+        window.history.replaceState({}, '', to);
+        setRoute(to);
+      } else if (cleanPath === '/signin') {
+        window.history.replaceState({}, '', '/');
+        setRoute('/');
+      }
     }
   }, [user, cleanPath]);
+
+  const workInviteMatch = cleanPath.match(/^\/w\/([^/]+)$/);
 
   // Extract invite code hint if arriving on a quick link while signed out
   const joinMatch = cleanPath.match(/^\/(?:join|j)\/([^/]+)$/);
@@ -96,7 +113,7 @@ function AppRoutes() {
     'user',
     'guide',
     'changelog',
-    // Team Work: /work (boards) and /w/<code> (invites). Pages arrive in step 2.
+    // Team Work: /work (boards) and /w/<code> (invites).
     'work',
     'w',
     'signin',
@@ -121,6 +138,9 @@ function AppRoutes() {
     if (cleanPath === '/' && !pendingGoogle) {
       return <SitePage onNavigate={navigate} />;
     }
+    if (workInviteMatch && !pendingGoogle) {
+      return <WorkJoinPage code={decodeURIComponent(workInviteMatch[1])} signedIn={false} onNavigate={navigate} />;
+    }
     return (
       <AuthGatePage pendingGoogle={pendingGoogle} inviteHint={inviteHint} />
     );
@@ -144,6 +164,18 @@ function AppRoutes() {
     ) : (
       <LandingPage onNavigate={navigate} />
     );
+  }
+
+  // Team Work
+  if (workInviteMatch) {
+    return <WorkJoinPage code={decodeURIComponent(workInviteMatch[1])} signedIn onNavigate={navigate} />;
+  }
+  if (cleanPath === '/work') {
+    return <WorkHomePage onNavigate={navigate} />;
+  }
+  const workBoardMatch = cleanPath.match(/^\/work\/([^/]+)$/);
+  if (workBoardMatch) {
+    return <WorkBoardPage boardId={decodeURIComponent(workBoardMatch[1])} onNavigate={navigate} />;
   }
 
   if (cleanPath === '/campaign/new') {

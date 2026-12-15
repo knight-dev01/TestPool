@@ -1,3 +1,4 @@
+import {BackButton} from '../components/BackButton.tsx';
 import {PAYOUT_METHODS} from '../lib/terms.ts';
 import {CampaignTimerCard} from '../components/LiveOps.tsx';
 import {Avatar} from '../components/Avatar.tsx';
@@ -528,6 +529,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       userRole="admin"
       onNavigate={onNavigate}
     >
+      <BackButton to={`/campaign/${campaign.id}`} label="Overview" onNavigate={onNavigate} />
       {/* Admin Header & Controls */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-5 spring-enter">
         <div>

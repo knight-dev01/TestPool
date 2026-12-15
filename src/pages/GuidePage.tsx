@@ -1,5 +1,5 @@
+import {BackButton} from '../components/BackButton.tsx';
 import {
-  ArrowLeft,
   Bell,
   CheckCircle2,
   FolderOpen,
@@ -11,8 +11,9 @@ import {
 import {AppShell} from '../components/AppShell.tsx';
 import {BrandLogo} from '../components/BrandLogo.tsx';
 import {useAuth} from '../lib/auth.ts';
-import {PLATFORM_CHANGELOG} from '../lib/changelog.ts';
-import {PLATFORM_VERSION} from '../lib/versioning.ts';
+import {PLATFORM_CHANGELOG, TEAM_WORK_CHANGELOG} from '../lib/changelog.ts';
+import {PLATFORM_VERSION, TEAM_WORK_VERSION} from '../lib/versioning.ts';
+import {useState} from 'react';
 
 interface GuidePageProps {
   onNavigate: (path: string) => void;
@@ -21,21 +22,21 @@ interface GuidePageProps {
 export function GuidePage({onNavigate}: GuidePageProps) {
   const {user} = useAuth();
   const homePath = user?.accountRole === 'user' ? '/my' : '/';
+  // Each product keeps its own release history; ?product=work opens Team Work's.
+  const [product, setProduct] = useState<'qa' | 'work'>(() =>
+    new URLSearchParams(window.location.search).get('product') === 'work' ? 'work' : 'qa',
+  );
+  const history = product === 'work' ? TEAM_WORK_CHANGELOG : PLATFORM_CHANGELOG;
+  const version = product === 'work' ? TEAM_WORK_VERSION : PLATFORM_VERSION;
+  const productName = product === 'work' ? 'Team Work' : 'QA Testing';
 
   return (
     <AppShell activeTab="guide" onNavigate={onNavigate}>
       <div className="max-w-4xl mx-auto space-y-6 spring-enter">
         <div className="flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => onNavigate(homePath)}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-900 cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back to Workspace
-          </button>
+          <BackButton to={homePath} label="Back" onNavigate={onNavigate} className="mb-0" />
           <span className="font-mono-num text-xs font-semibold text-slate-600 bg-white border border-slate-200 px-3 py-1 rounded-lg">
-            Platform {PLATFORM_VERSION}
+            QA {PLATFORM_VERSION} · Team Work {TEAM_WORK_VERSION}
           </span>
         </div>
 
@@ -200,16 +201,41 @@ export function GuidePage({onNavigate}: GuidePageProps) {
             <GitBranch className="w-5 h-5 text-slate-900" />
             <div>
               <h2 className="font-display text-lg font-bold text-slate-900">
-                Platform Version History
+                Version History
               </h2>
               <p className="text-xs text-slate-500">
-                Every release built into TestPool up to {PLATFORM_VERSION}
+                Every {productName} release up to {version}
               </p>
             </div>
           </div>
 
+          <div role="tablist" aria-label="Product" className="mb-5 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+            {(
+              [
+                ['qa', 'QA Testing', PLATFORM_VERSION],
+                ['work', 'Team Work', TEAM_WORK_VERSION],
+              ] as const
+            ).map(([key, label, v]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={product === key}
+                onClick={() => {
+                  setProduct(key);
+                  window.history.replaceState(window.history.state, '', key === 'work' ? '/guide?product=work' : '/guide');
+                }}
+                className={`min-h-[40px] rounded-lg text-sm font-semibold cursor-pointer ${
+                  product === key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {label} <span className="font-mono-num text-xs text-slate-500">{v}</span>
+              </button>
+            ))}
+          </div>
+
           <div className="divide-y divide-slate-200">
-            {PLATFORM_CHANGELOG.map((rel) => (
+            {history.map((rel) => (
               <div key={rel.version} className="py-4 first:pt-0 last:pb-0">
                 <div className="flex items-center gap-2.5 mb-2">
                   <span className="font-mono-num text-xs font-bold text-white bg-slate-900 px-2 py-0.5 rounded-md">

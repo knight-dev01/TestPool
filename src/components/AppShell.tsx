@@ -14,13 +14,14 @@ import {
   Shield,
   Trophy,
   User,
+  ClipboardCheck,
 } from 'lucide-react';
 import type {ReactNode} from 'react';
 import {useEffect, useState} from 'react';
 import {fetchCampaigns, setCompanyHideMoneyApi} from '../lib/api.ts';
 import {setCurrentUserHideMoney, signOutAccount, useAuth} from '../lib/auth.ts';
 import {useMoneyHidden} from '../lib/money.ts';
-import {PLATFORM_VERSION} from '../lib/versioning.ts';
+import {PLATFORM_VERSION, TEAM_WORK_VERSION} from '../lib/versioning.ts';
 import type {TesterRole} from '../types/testpool.ts';
 import {BrandLogo} from './BrandLogo.tsx';
 import {NotificationBell} from './NotificationBell.tsx';
@@ -35,7 +36,8 @@ export type NavTab =
   | 'settings'
   | 'user'
   | 'campaigns'
-  | 'guide';
+  | 'guide'
+  | 'work';
 
 interface MobileTab {
   key: string;
@@ -138,10 +140,10 @@ export function AppShell({
       ? [
           {key: 'campaigns', label: 'Campaigns', path: '/', icon: <Home className={icon} />, active: activeTab === 'campaigns'},
           {key: 'new', label: 'New', path: '/campaign/new', icon: <Plus className={icon} />, primary: true, active: false},
-          {key: 'guide', label: 'Guide', path: '/guide', icon: <BookOpen className={icon} />, active: activeTab === 'guide'},
+          {key: 'work', label: 'Team Work', path: '/work', icon: <ClipboardCheck className={icon} />, active: activeTab === 'work'},
         ]
       : [
-          {key: 'user', label: 'My Page', path: '/my', icon: <User className={icon} />, active: activeTab !== 'guide'},
+          {key: 'user', label: 'My Page', path: '/my', icon: <User className={icon} />, active: activeTab !== 'guide' && activeTab !== 'work'},
           {
             key: 'log',
             label: 'Log test',
@@ -151,7 +153,7 @@ export function AppShell({
             active: false,
             disabled: !logTarget,
           },
-          {key: 'guide', label: 'Guide', path: '/guide', icon: <BookOpen className={icon} />, active: activeTab === 'guide'},
+          {key: 'work', label: 'Team Work', path: '/work', icon: <ClipboardCheck className={icon} />, active: activeTab === 'work'},
         ];
 
   // Desktop campaign switcher: same position on every page, so switching
@@ -238,11 +240,11 @@ export function AppShell({
           {/* Version pill: always visible, opens the guide and changelog. */}
           <button
             type="button"
-            onClick={() => onNavigate('/guide')}
+            onClick={() => onNavigate(activeTab === 'work' ? '/guide?product=work' : '/guide')}
             className="font-mono-num text-[11px] font-semibold text-slate-500 hover:text-slate-900 px-2 py-0.5 -ml-1 rounded-md border border-slate-200 bg-slate-50 cursor-pointer transition-colors shrink-0"
-            title="What's new: version changelog"
+            title={activeTab === 'work' ? 'Team Work version history' : 'QA Testing version history'}
           >
-            {PLATFORM_VERSION}
+            {activeTab === 'work' ? TEAM_WORK_VERSION : PLATFORM_VERSION}
           </button>
 
           {/* Zone 2: Concise single-line nav links (desktop, separated by role) */}
@@ -323,7 +325,7 @@ export function AppShell({
                   type="button"
                   onClick={() => onNavigate('/')}
                   className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                    activeTab !== 'user' && activeTab !== 'guide'
+                    activeTab !== 'user' && activeTab !== 'guide' && activeTab !== 'work'
                       ? 'text-slate-900 font-semibold border-slate-900'
                       : 'border-transparent hover:text-slate-900 hover:border-slate-300'
                   }`}
@@ -335,7 +337,7 @@ export function AppShell({
                   type="button"
                   onClick={() => onNavigate('/my')}
                   className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                    activeTab === 'user' || activeTab !== 'guide'
+                    activeTab !== 'guide' && activeTab !== 'work'
                       ? 'text-slate-900 font-semibold border-slate-900'
                       : 'border-transparent hover:text-slate-900 hover:border-slate-300'
                   }`}
@@ -358,6 +360,17 @@ export function AppShell({
                   Open my workspace
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => onNavigate('/work')}
+                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                  activeTab === 'work'
+                    ? 'text-slate-900 font-semibold border-slate-900'
+                    : 'border-transparent hover:text-slate-900 hover:border-slate-300'
+                }`}
+              >
+                Team Work
+              </button>
               <button
                 type="button"
                 onClick={() => onNavigate('/guide')}
@@ -503,7 +516,7 @@ export function AppShell({
                         </button>
                       </div>
                       <p className="font-mono-num text-[10px] text-slate-400 px-3 pt-1.5 pb-1">
-                        TestPool {PLATFORM_VERSION}
+                        QA {PLATFORM_VERSION} · Team Work {TEAM_WORK_VERSION}
                       </p>
                     </div>
                   </>

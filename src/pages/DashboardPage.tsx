@@ -1,3 +1,4 @@
+import {BackButton} from '../components/BackButton.tsx';
 import {WhatsAppContactCard} from '../components/WhatsAppContactCard.tsx';
 import {payoutMethodLabel} from '../lib/terms.ts';
 import {SideBySideBar} from '../components/SideBySideBar.tsx';
@@ -271,6 +272,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
       userRole={isAdmin ? 'admin' : 'tester'}
       onNavigate={onNavigate}
     >
+      <BackButton to="/" label="Home" onNavigate={onNavigate} />
       {/* Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 spring-enter">
         <div>

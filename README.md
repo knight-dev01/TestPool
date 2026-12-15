@@ -7,7 +7,7 @@ account gives you two products:
 
 - **QA Testing** – run test sprints with your testers, collect evidence in your company Drive,
   score findings by severity and split a prize pool fairly.
-- **Team Work** *(backend ready, screens in progress)* – a daily task board for any team.
+- **Team Work** – a daily task board for any team, at `/work`.
   Admins assign tasks, people log them from their phone, approved work earns points, and each
   month's totals are recorded so the company can reward them. Points only, no money.
 
@@ -17,6 +17,20 @@ Google Drive & Google Sheets integration.
 ---
 
 ## Screenshots
+
+### Team Work
+
+| My tasks (phone) | Leaderboard (phone) | Review (phone) |
+| --- | --- | --- |
+| ![Today's tasks and points](docs/screenshots/work-member-today.png) | ![Monthly leaderboard](docs/screenshots/work-member-board.png) | ![Approving logs](docs/screenshots/work-admin-review.png) |
+
+| Manage tasks and people (phone) | Invite link (phone) |
+| --- | --- |
+| ![Manage a board](docs/screenshots/work-admin-manage.png) | ![Board invite](docs/screenshots/work-join.png) |
+
+![Team Work on desktop](docs/screenshots/work-admin-desktop.png)
+
+### QA Testing
 
 | Website (desktop) | Website (phone) |
 | --- | --- |
@@ -70,7 +84,12 @@ Points-based task boards, separate from QA campaigns but in the same company.
   active days are saved as a permanent record. All-time points keep growing and drive levels.
   Closing happens when a board is opened, so no scheduler is needed; admins can also close early
   or re-close after late approvals.
-- **Links.** Boards live under `/work`; invites are `/w/<code>` with their own link preview.
+- **Links.** Boards live under `/work` (`/work/<id>`, with `?tab=board|review|manage`); invites are
+  `/w/<code>`, which show a preview before sign-in and bring the person back to join afterwards.
+- **Screens** (`src/pages/WorkHomePage.tsx`, `WorkBoardPage.tsx`, `WorkJoinPage.tsx`): *My tasks*
+  (today's checklist, one tap to mark done, "Log other work", recent logs), *Leaderboard* (this
+  month plus saved past months), *Review* (approve with a points override, ask for a fix, reject)
+  and *Manage* (tasks, invite link, people, settings). Built for phones first.
 
 Storage (Firestore), one document per thing so busy teams never overwrite each other:
 
@@ -83,6 +102,15 @@ workSprints/{id}/periods/{key}    one closed month, week or sprint
 ```
 
 Locally, without Firestore, Team Work data goes to `.testpool-work.json`.
+
+---
+
+## Versions
+
+QA Testing and Team Work are versioned separately. The badge next to the logo shows the version of
+the product you are in and opens its history in the Guide (`/guide`, or `/guide?product=work`).
+Versions live in `src/lib/versioning.ts`; release notes in `src/lib/changelog.ts`
+(`PLATFORM_CHANGELOG` for QA, `TEAM_WORK_CHANGELOG` for Team Work).
 
 ---
 

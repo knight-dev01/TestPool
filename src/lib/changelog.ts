@@ -1,4 +1,7 @@
-/** Release notes, shown on the Guide page only (loaded with that page, not on every screen). */
+/**
+ * Release notes, shown on the Guide page only (loaded with that page, not on
+ * every screen). QA Testing and Team Work each keep their own history.
+ */
 export interface PlatformReleaseNote {
   version: string;
   title: string;
@@ -8,14 +11,13 @@ export interface PlatformReleaseNote {
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
     version: 'v1.30.0',
-    title: 'Team Work engine, new website, faster loading, WhatsApp follow-up',
+    title: 'New website, faster loading, WhatsApp follow-up',
     highlights: [
-      'Team Work backend: company-wide task boards where admins assign one-off or recurring tasks, people log them, and approved work earns points. Month-end totals are recorded so the company can reward them. Screens are next.',
-      'New public website at / with the problem, the fix and both products; sign-in moved to /signin.',
+      'New public website at / explaining the problem, the fix and both products; sign-in moved to /signin.',
       'New Corporate Memphis illustrations (Humaaans by Pablo Stanley, CC BY 4.0) that animate themselves and stay still for reduced motion.',
       'Pages now load only when opened: the first download dropped from 829 KB to 377 KB.',
-      'WhatsApp follow-up: any admin can set a company WhatsApp line, and admins can add their own number; the team gets “Chat on WhatsApp” buttons.',
-      'The version number is back in the top bar (opens the changelog).',
+      'WhatsApp follow-up: any admin can set a company WhatsApp line, and admins can add their own number; testers get “Chat on WhatsApp” buttons.',
+      'Version number back in the top bar, with proper back arrows on campaign pages.',
       'Fixed the logo not showing in production.',
     ],
   },
@@ -509,6 +511,30 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
     highlights: [
       'Daily participation allowance, severity weighting, duplicate timestamp checks, and rounded payout distribution.',
       'Live team standings and CSV exports.',
+    ],
+  },
+];
+
+/** Team Work (daily task boards) release history, newest first. */
+export const TEAM_WORK_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.0.0',
+    title: 'Team Work launches',
+    highlights: [
+      'Boards at /work: admins create a board from a template; everyone in the company is on it automatically.',
+      'My tasks: today’s checklist on the phone, one tap to mark a task done with an optional proof link, plus “Log other work”.',
+      'Review: approve (with a points override), ask for a fix, or reject with a note.',
+      'Leaderboard for this month with levels, streaks and badges, plus every past month’s saved totals.',
+      'Manage: assign one-off or recurring tasks to everyone or chosen people, invite link, people and board settings.',
+      'Invite links at /w/<code> show a preview before sign-in and bring people back to join after.',
+    ],
+  },
+  {
+    version: 'v0.1.0',
+    title: 'Engine',
+    highlights: [
+      'Company-based boards, assigned tasks, logs and reviews stored one document per item, with points updated in transactions.',
+      'Monthly (or weekly) totals saved automatically after a short review grace, so rewards can be given at month end.',
     ],
   },
 ];

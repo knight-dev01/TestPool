@@ -1,3 +1,4 @@
+import {BackButton} from '../components/BackButton.tsx';
 import {payoutMethodLabel} from '../lib/terms.ts';
 import {Avatar} from '../components/Avatar.tsx';
 import {DailyActivity, PayoutBars, PayoutPie, PayoutViewSwitch, usePayoutView} from '../components/PayoutViews.tsx';
@@ -134,6 +135,7 @@ export function LeaderboardPage({
       userRole={isAdmin ? 'admin' : 'tester'}
       onNavigate={onNavigate}
     >
+      <BackButton to={`/campaign/${campaign.id}`} label="Overview" onNavigate={onNavigate} />
       {/* Header Summary */}
       <div className="bg-white border border-slate-200 text-slate-900 rounded-2xl p-5 sm:p-6 mb-5 spring-enter spring-card">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
