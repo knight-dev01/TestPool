@@ -159,10 +159,7 @@ export function SitePage({onNavigate}: SitePageProps) {
                 </ul>
                 <button
                   type="button"
-                  onClick={() => {
-                    sessionStorage.setItem('tp-after-signin', '/work');
-                    onNavigate('/signin');
-                  }}
+                  onClick={() => onNavigate('/teamwork')}
                   className="mt-5 inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 cursor-pointer"
                 >
                   Open Team Work <ArrowRight className="h-4 w-4" />

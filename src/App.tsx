@@ -25,9 +25,17 @@ const TestStudioPage = page(() => import('./pages/TestStudioPage.tsx'), 'TestStu
 const RulesPage = page(() => import('./pages/RulesPage.tsx'), 'RulesPage');
 const SettingsPage = page(() => import('./pages/SettingsPage.tsx'), 'SettingsPage');
 const UserPage = page(() => import('./pages/UserPage.tsx'), 'UserPage');
-const WorkHomePage = page(() => import('./pages/WorkHomePage.tsx'), 'WorkHomePage');
-const WorkBoardPage = page(() => import('./pages/WorkBoardPage.tsx'), 'WorkBoardPage');
-const WorkJoinPage = page(() => import('./pages/WorkJoinPage.tsx'), 'WorkJoinPage');
+const WorkHomePage = page(() => import('./pages/work/WorkHomePage.tsx'), 'WorkHomePage');
+const WorkBoardPage = page(() => import('./pages/work/WorkBoardPage.tsx'), 'WorkBoardPage');
+const WorkJoinPage = page(() => import('./pages/work/WorkJoinPage.tsx'), 'WorkJoinPage');
+const TeamWorkLandingPage = page(
+  () => import('./pages/work/TeamWorkLandingPage.tsx'),
+  'TeamWorkLandingPage',
+);
+const TeamWorkSignInPage = page(
+  () => import('./pages/work/TeamWorkSignInPage.tsx'),
+  'TeamWorkSignInPage',
+);
 /** Same key as WorkJoinPage's PENDING_WORK_INVITE (kept here so the page stays lazy). */
 const PENDING_WORK_INVITE = 'tp-pending-work-invite';
 
@@ -83,7 +91,7 @@ function AppRoutes() {
   // Signed in on /signin (e.g. right after signing in): go home, or back to
   // the Team Work invite they opened before signing in.
   useEffect(() => {
-    if (user && (cleanPath === '/signin' || cleanPath === '/')) {
+    if (user && (cleanPath === '/signin' || cleanPath === '/' || cleanPath === '/teamwork/signin')) {
       const pendingInvite = sessionStorage.getItem(PENDING_WORK_INVITE);
       if (pendingInvite) {
         sessionStorage.removeItem(PENDING_WORK_INVITE);
@@ -119,9 +127,10 @@ function AppRoutes() {
     'user',
     'guide',
     'changelog',
-    // Team Work: /work (boards) and /w/<code> (invites).
+    // Team Work: /work (boards), /w/<code> (invites), /teamwork (its own site).
     'work',
     'w',
+    'teamwork',
     'signin',
   ]);
   const quickSegment =
@@ -139,8 +148,17 @@ function AppRoutes() {
   }
 
   if (!user) {
-    // Signed-out visitors to the home page get the website; everything else
-    // (sign-in, invite links, deep links) goes to the sign-in screen.
+    // Signed-out visitors to the home page get the website; Team Work has its
+    // own public page + sign-in; everything else goes to the QA sign-in screen.
+    if (cleanPath === '/teamwork') {
+      return <TeamWorkLandingPage signedIn={false} onNavigate={navigate} />;
+    }
+    if (cleanPath === '/teamwork/signin') {
+      return <TeamWorkSignInPage returnTo="/work" onNavigate={navigate} />;
+    }
+    if (cleanPath === '/work' || cleanPath.startsWith('/work/')) {
+      return <TeamWorkSignInPage returnTo={route} onNavigate={navigate} />;
+    }
     if (cleanPath === '/' && !pendingGoogle) {
       return <SitePage onNavigate={navigate} />;
     }
@@ -172,7 +190,13 @@ function AppRoutes() {
     );
   }
 
-  // Team Work
+  // Team Work: its own public page + sign-in, boards, and invites.
+  if (cleanPath === '/teamwork') {
+    return <TeamWorkLandingPage signedIn onNavigate={navigate} />;
+  }
+  if (cleanPath === '/teamwork/signin') {
+    return <TeamWorkSignInPage returnTo="/work" onNavigate={navigate} />;
+  }
   if (workInviteMatch) {
     return <WorkJoinPage code={decodeURIComponent(workInviteMatch[1])} signedIn onNavigate={navigate} />;
   }

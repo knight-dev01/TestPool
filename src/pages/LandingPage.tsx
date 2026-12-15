@@ -19,8 +19,6 @@ import {BrandLogo} from '../components/BrandLogo.tsx';
 import {DeleteCampaignModal} from '../components/DeleteCampaignModal.tsx';
 import {GettingStarted} from '../components/GettingStarted.tsx';
 import {CompanyAdminsCard} from '../components/CompanyAdminsCard.tsx';
-import {CompanyWhatsAppCard} from '../components/CompanyWhatsAppCard.tsx';
-import {AdminBoardsPanel} from '../components/work/TeamWorkHomeCards.tsx';
 import {CompanyDriveCard} from '../components/CompanyDriveCard.tsx';
 import {GoogleConnectControl} from '../components/GoogleSignInButton.tsx';
 import {QuickLinkModal} from '../components/QuickLinkModal.tsx';
@@ -138,10 +136,6 @@ export function LandingPage({onNavigate}: LandingPageProps) {
     }
   }
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  // Campaigns or Team Work boards (?view=work opens the Team Work tab).
-  const [homeView, setHomeView] = useState<'campaigns' | 'work'>(() =>
-    new URLSearchParams(window.location.search).get('view') === 'work' ? 'work' : 'campaigns',
-  );
   const [deleteTarget, setDeleteTarget] = useState<Campaign | null>(null);
   const [deleteLeftovers, setDeleteLeftovers] = useState<string[]>([]);
   const [deleting, setDeleting] = useState(false);
@@ -523,40 +517,10 @@ export function LandingPage({onNavigate}: LandingPageProps) {
         </div>
       </section>
 
-      {/* Company products: QA campaigns and Team Work boards, side by side */}
+      {/* My Created Campaigns (Team Work lives at /teamwork) */}
       <section>
-        <div role="tablist" aria-label="Products" className="mb-4 inline-flex gap-1 rounded-xl bg-slate-100 p-1">
-          {(
-            [
-              ['campaigns', 'Campaigns'],
-              ['work', 'Team Work'],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={homeView === key}
-              onClick={() => {
-                setHomeView(key);
-                window.history.replaceState(window.history.state, '', key === 'work' ? '/?view=work' : '/');
-              }}
-              className={`min-h-[40px] rounded-lg px-4 text-sm font-semibold cursor-pointer ${
-                homeView === key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {homeView === 'work' ? (
-          <>
-            <AdminBoardsPanel onNavigate={onNavigate} />
-            <div className="mt-5">
-              <CompanyWhatsAppCard />
-            </div>
-          </>
+        {false ? (
+          <></>
         ) : (
         <>
         <div className="flex items-center justify-between mb-4">

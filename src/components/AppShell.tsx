@@ -389,6 +389,14 @@ export function AppShell({
               )}
               <button
                 type="button"
+                onClick={() => onNavigate('/teamwork')}
+                title="Team Work — its own site for daily task boards"
+                className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-slate-900 hover:border-slate-300 transition-colors cursor-pointer"
+              >
+                Team Work
+              </button>
+              <button
+                type="button"
                 onClick={() => onNavigate('/guide')}
                 className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
                   activeTab === 'guide'
@@ -506,6 +514,16 @@ export function AppShell({
                           className="w-full text-left px-3 py-2 rounded-xl text-sm text-slate-800 hover:bg-slate-100 cursor-pointer"
                         >
                           {isAdminAccount ? 'Admin campaigns' : 'My Page'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAvatarOpen(false);
+                            onNavigate('/teamwork');
+                          }}
+                          className="w-full text-left px-3 py-2 rounded-xl text-sm text-slate-800 hover:bg-slate-100 cursor-pointer"
+                        >
+                          Team Work
                         </button>
                         <button
                           type="button"

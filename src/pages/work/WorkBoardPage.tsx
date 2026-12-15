@@ -14,11 +14,11 @@ import {
   X,
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useState} from 'react';
-import {AppShell} from '../components/AppShell.tsx';
-import {Avatar} from '../components/Avatar.tsx';
-import {CuteLoader, Spinner} from '../components/CuteLoader.tsx';
-import {CelebrateArt, ReviewArt} from '../components/Illustrations.tsx';
-import {WhatsAppContactCard} from '../components/WhatsAppContactCard.tsx';
+import {AppShell} from '../../components/AppShell.tsx';
+import {Avatar} from '../../components/Avatar.tsx';
+import {CuteLoader, Spinner} from '../../components/CuteLoader.tsx';
+import {CelebrateArt, ReviewArt} from '../../components/Illustrations.tsx';
+import {WhatsAppContactCard} from '../../components/WhatsAppContactCard.tsx';
 import {
   BackButton,
   dayLabel,
@@ -34,10 +34,10 @@ import {
   Sheet,
   StatusPill,
   Toggle,
-} from '../components/work/WorkUi.tsx';
-import {useAuth} from '../lib/auth.ts';
-import {WORK_BADGES} from '../lib/work.ts';
-import {type BoardDetail, type TaskInput, workApi} from '../lib/workApi.ts';
+} from '../../components/work/WorkUi.tsx';
+import {useAuth} from '../../lib/auth.ts';
+import {WORK_BADGES} from '../../lib/work.ts';
+import {type BoardDetail, type TaskInput, workApi} from '../../lib/workApi.ts';
 import type {
   MyWorkTask,
   WorkItem,
@@ -46,7 +46,7 @@ import type {
   WorkStanding,
   WorkTask,
   WorkTaskRepeat,
-} from '../types/work.ts';
+} from '../../types/work.ts';
 
 interface Props {
   boardId: string;

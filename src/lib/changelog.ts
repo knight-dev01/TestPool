@@ -533,6 +533,14 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
 /** Team Work (daily task boards) release history, newest first. */
 export const TEAM_WORK_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.2.0',
+    title: 'Its Own Site, Sign-In And Story',
+    highlights: [
+      'Team Work leaves the campaign pages: its boards and scores are no longer embedded in the QA Testing homes. It now has its own link (/teamwork), its own sign-in page with a back-to-website link, and its own narrative landing.',
+      'Deep links to boards while signed out land on the Team Work sign-in and return to the board afterwards; invite links keep working.',
+    ],
+  },
+  {
     version: 'v1.1.0',
     title: 'Team Work on the company home',
     highlights: [

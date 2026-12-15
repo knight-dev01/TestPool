@@ -1,12 +1,12 @@
 import {ChevronRight, Clock, Flame, Plus, Users} from 'lucide-react';
 import {useEffect, useState} from 'react';
-import {AppShell} from '../components/AppShell.tsx';
-import {CuteLoader} from '../components/CuteLoader.tsx';
-import {WorkLogArt} from '../components/Illustrations.tsx';
-import {CreateBoardSheet} from '../components/work/CreateBoardSheet.tsx';
-import {BackButton, ErrorNote, primaryBtn, shortDate} from '../components/work/WorkUi.tsx';
-import {useAuth} from '../lib/auth.ts';
-import {type BoardListRow, workApi} from '../lib/workApi.ts';
+import {AppShell} from '../../components/AppShell.tsx';
+import {CuteLoader} from '../../components/CuteLoader.tsx';
+import {WorkLogArt} from '../../components/Illustrations.tsx';
+import {CreateBoardSheet} from '../../components/work/CreateBoardSheet.tsx';
+import {BackButton, ErrorNote, primaryBtn, shortDate} from '../../components/work/WorkUi.tsx';
+import {useAuth} from '../../lib/auth.ts';
+import {type BoardListRow, workApi} from '../../lib/workApi.ts';
 
 interface Props {
   onNavigate: (path: string) => void;

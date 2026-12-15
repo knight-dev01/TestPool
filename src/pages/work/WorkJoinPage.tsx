@@ -1,12 +1,12 @@
 import {Check, Users} from 'lucide-react';
 import {useEffect, useState} from 'react';
-import {BackButton} from '../components/BackButton.tsx';
-import {BrandLogo} from '../components/BrandLogo.tsx';
-import {CuteLoader, Spinner} from '../components/CuteLoader.tsx';
-import {TeamPoolArt} from '../components/Illustrations.tsx';
-import {ErrorNote, primaryBtn, shortDate} from '../components/work/WorkUi.tsx';
-import {workApi} from '../lib/workApi.ts';
-import type {WorkInvitePreview} from '../types/work.ts';
+import {BackButton} from '../../components/BackButton.tsx';
+import {BrandLogo} from '../../components/BrandLogo.tsx';
+import {CuteLoader, Spinner} from '../../components/CuteLoader.tsx';
+import {TeamPoolArt} from '../../components/Illustrations.tsx';
+import {ErrorNote, primaryBtn, shortDate} from '../../components/work/WorkUi.tsx';
+import {workApi} from '../../lib/workApi.ts';
+import type {WorkInvitePreview} from '../../types/work.ts';
 
 /** Remembered across sign-in so the visitor lands back on the invite. */
 export const PENDING_WORK_INVITE = 'tp-pending-work-invite';
@@ -33,7 +33,7 @@ export function WorkJoinPage({code, signedIn, onNavigate}: Props) {
   async function join() {
     if (!signedIn) {
       sessionStorage.setItem(PENDING_WORK_INVITE, code);
-      onNavigate('/signin');
+      onNavigate('/teamwork/signin');
       return;
     }
     setBusy(true);
