@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.28.0';
+export const PLATFORM_VERSION = 'v1.29.0';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,15 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.29.0',
+    title: 'Consistent Nav, Properly Boxed PDFs',
+    highlights: [
+      'Navigation simplified: desktop top bar is just the TestPool logo (back to My Page for testers) plus How It Works; the extra header My Page pill is gone.',
+      'Mobile bottom nav is always 3 tabs with the primary action in the middle — Log test for testers (Overview · Log test · My Page; on My Page it jumps to your latest campaign).',
+      'PDF reports redesigned with proper boxes: dark submission header bands, bordered label/value tables with shaded rows, boxed tester summaries and standings, shaded evidence/admin-response rows — every tester still starts a new page with Contents links and bookmarks.',
+    ],
+  },
   {
     version: 'v1.28.0',
     title: 'Reply To Admin, Edit Removed, My Page Nav Fixed',

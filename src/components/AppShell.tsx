@@ -15,8 +15,8 @@ import {
   User,
 } from 'lucide-react';
 import type {ReactNode} from 'react';
-import {useState} from 'react';
-import {setCompanyHideMoneyApi} from '../lib/api.ts';
+import {useEffect, useState} from 'react';
+import {fetchCampaigns, setCompanyHideMoneyApi} from '../lib/api.ts';
 import {setCurrentUserHideMoney, signOutAccount, useAuth} from '../lib/auth.ts';
 import {useMoneyHidden} from '../lib/money.ts';
 import {PLATFORM_VERSION} from '../lib/versioning.ts';
@@ -44,6 +44,7 @@ interface MobileTab {
   active: boolean;
   /** Highlighted centre action (log a test, new campaign, admin console). */
   primary?: boolean;
+  disabled?: boolean;
 }
 
 interface AppShellProps {
@@ -88,27 +89,40 @@ export function AppShell({
   }
 
   const icon = 'w-5 h-5';
+  // Mobile Log test on My Page jumps to the most recent campaign's log form.
+  const [logTarget, setLogTarget] = useState<string | null>(null);
+  useEffect(() => {
+    if (campaignId || isAdminAccount || !user) return;
+    let active = true;
+    fetchCampaigns()
+      .then((cs) => {
+        if (active && cs[0]) setLogTarget(`/campaign/${cs[0].id}/log`);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [campaignId, isAdminAccount, user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Mobile bottom nav: always exactly 3, primary action in the middle.
   const mobileTabs: MobileTab[] = campaignId
-    ? [
-        {key: 'dashboard', label: 'Overview', path: basePath, icon: <LayoutDashboard className={icon} />},
-        {key: 'leaderboard', label: 'Payouts', path: `${basePath}/leaderboard`, icon: <Trophy className={icon} />},
-        ...(isCampaignAdmin
-          ? [
-              {key: 'admin', label: 'Admin', path: `${basePath}/admin`, icon: <Shield className={icon} />, primary: true},
-              {key: 'rules', label: 'Rules', path: `${basePath}/rules`, icon: <BookOpen className={icon} />},
-              {key: 'settings', label: 'Settings', path: `${basePath}/settings`, icon: <Settings className={icon} />},
-            ]
-          : isAdminAccount
-            ? [
-                {key: 'rules', label: 'Rules', path: `${basePath}/rules`, icon: <BookOpen className={icon} />},
-                {key: 'campaigns', label: 'Campaigns', path: '/', icon: <Home className={icon} />},
-              ]
-            : [
-                {key: 'log', label: 'Log test', path: `${basePath}/log`, icon: <Plus className={icon} />, primary: true},
-                {key: 'rules', label: 'Rules', path: `${basePath}/rules`, icon: <BookOpen className={icon} />},
-                {key: 'user', label: 'Me', path: '/my', icon: <User className={icon} />},
-              ]),
-      ].map((t) => ({...t, active: activeTab === t.key}))
+    ? isCampaignAdmin
+      ? [
+          {key: 'dashboard', label: 'Overview', path: basePath, icon: <LayoutDashboard className={icon} />},
+          {key: 'admin', label: 'Admin', path: `${basePath}/admin`, icon: <Shield className={icon} />, primary: true},
+          {key: 'settings', label: 'Settings', path: `${basePath}/settings`, icon: <Settings className={icon} />},
+        ].map((t) => ({...t, active: activeTab === t.key}))
+      : isAdminAccount
+        ? [
+            {key: 'dashboard', label: 'Overview', path: basePath, icon: <LayoutDashboard className={icon} />},
+            {key: 'campaigns', label: 'Campaigns', path: '/', icon: <Home className={icon} />, primary: true},
+            {key: 'leaderboard', label: 'Payouts', path: `${basePath}/leaderboard`, icon: <Trophy className={icon} />},
+          ].map((t) => ({...t, active: activeTab === t.key}))
+        : [
+            {key: 'dashboard', label: 'Overview', path: basePath, icon: <LayoutDashboard className={icon} />},
+            {key: 'log', label: 'Log test', path: `${basePath}/log`, icon: <Plus className={icon} />, primary: true},
+            {key: 'user', label: 'My Page', path: '/my', icon: <User className={icon} />},
+          ].map((t) => ({...t, active: activeTab === t.key}))
     : isAdminAccount
       ? [
           {key: 'campaigns', label: 'Campaigns', path: '/', icon: <Home className={icon} />, active: activeTab === 'campaigns'},
@@ -116,7 +130,16 @@ export function AppShell({
           {key: 'guide', label: 'Guide', path: '/guide', icon: <BookOpen className={icon} />, active: activeTab === 'guide'},
         ]
       : [
-          {key: 'user', label: 'My page', path: '/my', icon: <User className={icon} />, active: activeTab !== 'guide'},
+          {key: 'user', label: 'My Page', path: '/my', icon: <User className={icon} />, active: activeTab !== 'guide'},
+          {
+            key: 'log',
+            label: 'Log test',
+            path: logTarget ?? '/my',
+            icon: <Plus className={icon} />,
+            primary: true,
+            active: false,
+            disabled: !logTarget,
+          },
           {key: 'guide', label: 'Guide', path: '/guide', icon: <BookOpen className={icon} />, active: activeTab === 'guide'},
         ];
 
@@ -149,75 +172,19 @@ export function AppShell({
           {campaignId ? (
             <nav
               aria-label="Campaign Navigation"
-              className="hidden md:flex items-center gap-5 text-sm font-medium text-slate-500"
+              className="hidden md:flex items-center text-sm font-medium text-slate-500"
             >
               <button
                 type="button"
-                onClick={() => onNavigate(basePath)}
+                onClick={() => onNavigate('/guide')}
                 className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                  activeTab === 'dashboard'
+                  activeTab === 'guide'
                     ? 'text-slate-900 border-slate-900 font-semibold'
                     : 'border-transparent hover:text-slate-900 hover:border-slate-300'
                 }`}
               >
-                Overview
+                How It Works
               </button>
-              <button
-                type="button"
-                onClick={() => onNavigate(`${basePath}/leaderboard`)}
-                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                  activeTab === 'leaderboard'
-                    ? 'text-slate-900 border-slate-900 font-semibold'
-                    : 'border-transparent hover:text-slate-900 hover:border-slate-300'
-                }`}
-              >
-                Payouts
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate(`${basePath}/rules`)}
-                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                  activeTab === 'rules'
-                    ? 'text-slate-900 border-slate-900 font-semibold'
-                    : 'border-transparent hover:text-slate-900 hover:border-slate-300'
-                }`}
-              >
-                Rules
-              </button>
-              {isCampaignAdmin ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate(`${basePath}/admin`)}
-                    className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                      activeTab === 'admin'
-                        ? 'text-slate-900 border-slate-900 font-semibold'
-                        : 'border-transparent hover:text-slate-900 hover:border-slate-300'
-                    }`}
-                  >
-                    Admin
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate(`${basePath}/settings`)}
-                    className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                      activeTab === 'settings'
-                        ? 'text-slate-900 border-slate-900 font-semibold'
-                        : 'border-transparent hover:text-slate-900 hover:border-slate-300'
-                    }`}
-                  >
-                    Settings
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('/my')}
-                  className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-slate-900 hover:border-slate-300 transition-colors cursor-pointer"
-                >
-                  My Page
-                </button>
-              )}
             </nav>
           ) : (
             <nav
@@ -301,22 +268,6 @@ export function AppShell({
               </button>
             )}
             <NotificationBell onNavigate={onNavigate} />
-            {!isAdminAccount && (
-              <button
-                type="button"
-                onClick={() => onNavigate('/my')}
-                title="My Page — your campaigns, submissions and profile"
-                aria-label="My Page"
-                className={`h-9 px-2.5 rounded-full border inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                  activeTab === 'user'
-                    ? 'border-slate-900 bg-slate-900 text-white'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <User className="w-4 h-4" />
-                <span className="hidden lg:inline text-xs font-semibold">My Page</span>
-              </button>
-            )}
             <ThemeSwitcher />
             {user && (
               <div className="flex sm:hidden items-center gap-1.5 min-w-0">
@@ -428,9 +379,10 @@ export function AppShell({
               <li key={tab.key} className="h-full">
                 <button
                   type="button"
+                  disabled={tab.disabled}
                   onClick={() => onNavigate(tab.path)}
                   aria-current={active ? 'page' : undefined}
-                  className={`w-full h-full flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
+                  className={`w-full h-full flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors disabled:opacity-40 ${
                     active ? 'text-slate-900' : 'text-slate-400 active:text-slate-700'
                   }`}
                 >

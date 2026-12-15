@@ -76,6 +76,69 @@ class Writer {
     this.para(`${label}: ${value}`, {size: 9.5});
   }
 
+  /**
+   * Bordered two-column label/value table. Rows split cleanly across pages;
+   * optional per-row tint and clickable URL value.
+   */
+  table(rows: {label: string; value: string; tint?: [number, number, number]; url?: string}[]): void {
+    const doc = this.doc;
+    const LABEL_W = 42;
+    const VALUE_X = MARGIN + LABEL_W;
+    const VALUE_W = WIDTH - LABEL_W;
+    const LH = 5;
+    for (const row of rows) {
+      if (!row.value) continue;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      const labelLines = doc.splitTextToSize(row.label, LABEL_W - 4) as string[];
+      const valueLines = doc.splitTextToSize(row.value || '—', VALUE_W - 4) as string[];
+      let li = 0;
+      let vi = 0;
+      while (li < labelLines.length || vi < valueLines.length) {
+        const fit = Math.max(1, Math.floor((BOTTOM - this.y - 1) / LH));
+        const count = Math.min(
+          Math.max(labelLines.length - li, valueLines.length - vi),
+          fit,
+        );
+        const h = count * LH + 2;
+        doc.setDrawColor(148, 163, 184);
+        doc.setLineWidth(0.3);
+        doc.setFillColor(241, 245, 249);
+        doc.rect(MARGIN, this.y, LABEL_W, h, 'FD');
+        const vf = row.tint ?? [255, 255, 255];
+        doc.setFillColor(vf[0], vf[1], vf[2]);
+        doc.rect(VALUE_X, this.y, VALUE_W, h, 'FD');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(51, 65, 85);
+        labelLines.slice(li, li + count).forEach((line, idx) => {
+          doc.text(line, MARGIN + 2, this.y + 4 + idx * LH);
+        });
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9.5);
+        if (row.url) doc.setTextColor(2, 90, 160);
+        else doc.setTextColor(30, 41, 59);
+        valueLines.slice(vi, vi + count).forEach((line, idx) => {
+          const ly = this.y + 4 + idx * LH;
+          doc.text(line, VALUE_X + 2, ly);
+          if (row.url) {
+            try {
+              doc.link(VALUE_X + 2, ly - 3.4, doc.getTextWidth(line), 4.4, {url: row.url});
+            } catch {
+              // link overlay is progressive enhancement
+            }
+          }
+        });
+        doc.setTextColor(30, 41, 59);
+        li += count;
+        vi += count;
+        this.y += h;
+        if (li < labelLines.length || vi < valueLines.length) this.newPage();
+      }
+    }
+    this.y += 2;
+  }
+
   link(url: string, label?: string): void {
     const doc = this.doc;
     if (label) {
@@ -141,52 +204,68 @@ function evidenceLinks(log: TestLog): {label: string; url: string}[] {
 }
 
 function writeLog(w: Writer, campaign: Campaign, log: TestLog): void {
-  w.ensure(14);
-  w.para(
+  const doc = w.doc;
+  w.ensure(12);
+  // Dark header band for the submission.
+  doc.setFillColor(15, 23, 42);
+  doc.rect(MARGIN, w.y, WIDTH, 9, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.text(
     `${log.testCaseId} · ${log.testResult} · ${log.severity} · ${
       log.isDuplicate ? 'Duplicate' : 'Original'
     }${log.severity === 'Improvement' && log.accepted ? ' · Accepted' : ''} · ${log.xp} pts`,
-    {size: 11, bold: true, gap: 1},
+    MARGIN + 2,
+    w.y + 6.2,
   );
-  w.rule();
-  w.kv('Title', log.testTitle || log.description);
-  w.kv('Date', `${log.date} (Day ${log.dayNumber})`);
-  w.kv('Module / Release', `${log.moduleName || campaign.moduleName || '—'} · ${log.releaseVersion || campaign.releaseVersion || '—'}`);
-  w.kv('Priority', log.priority);
-  w.kv('Designed by', `${log.testDesignedBy || log.testerName} (${log.testDesignedDate || log.date})`);
-  w.kv('Executed by', log.testerName);
-  w.kv('Test Summary', log.description);
-  w.kv('Pre-condition', log.prerequisite);
-  w.kv('Dependencies', log.dependencies);
-  w.kv('Test Steps', log.steps);
-  w.kv('Test Data', log.inputs);
-  w.kv('Expected Result', log.expectedOutput);
-  w.kv('Post-condition', log.postCondition);
-  w.kv('Actual Result', log.actualOutput);
-  w.kv('Device / Browser', log.device);
-  w.kv('Comments', log.comments);
-  w.kv('Evidence Shows', log.evidenceNote);
+  doc.setTextColor(30, 41, 59);
+  w.y += 11;
+
+  const rows: {label: string; value: string; tint?: [number, number, number]; url?: string}[] = [
+    {label: 'Title', value: log.testTitle || log.description},
+    {label: 'Date', value: `${log.date} (Day ${log.dayNumber})`},
+    {
+      label: 'Module / Release',
+      value: `${log.moduleName || campaign.moduleName || '—'} · ${log.releaseVersion || campaign.releaseVersion || '—'}`,
+    },
+    {label: 'Priority', value: log.priority},
+    {
+      label: 'Designed by',
+      value: `${log.testDesignedBy || log.testerName} (${log.testDesignedDate || log.date})`,
+    },
+    {label: 'Executed by', value: log.testerName},
+    {label: 'Test Summary', value: log.description},
+    {label: 'Pre-condition', value: log.prerequisite},
+    {label: 'Dependencies', value: log.dependencies || '—'},
+    {label: 'Test Steps', value: log.steps},
+    {label: 'Test Data', value: log.inputs},
+    {label: 'Expected Result', value: log.expectedOutput},
+    {label: 'Post-condition', value: log.postCondition || '—'},
+    {label: 'Actual Result', value: log.actualOutput},
+    {label: 'Device / Browser', value: log.device || '—'},
+    {label: 'Comments', value: log.comments || '—'},
+    {label: 'Evidence Shows', value: log.evidenceNote || '—'},
+  ];
   for (const cf of campaign.customFields ?? []) {
-    w.kv(cf.label, log.customValues?.[cf.id]);
+    const v = log.customValues?.[cf.id];
+    if (v) rows.push({label: cf.label, value: v});
   }
   if (log.adminComment) {
-    w.kv(
-      'Admin Response',
-      `${log.adminComment}${log.adminCommentBy ? ` — ${log.adminCommentBy}` : ''}`,
-    );
+    rows.push({
+      label: 'Admin Response',
+      value: `${log.adminComment}${log.adminCommentBy ? ` — ${log.adminCommentBy}` : ''}`,
+      tint: [255, 251, 235],
+    });
   }
   if (log.testerReply) {
-    w.kv('Tester Reply', log.testerReply);
+    rows.push({label: 'Tester Reply', value: log.testerReply, tint: [240, 249, 255]});
   }
-  w.kv('Submitted', log.createdAt);
-  const links = evidenceLinks(log);
-  if (links.length > 0) {
-    w.para('Evidence links:', {size: 9.5, bold: true, gap: 0.5});
-    for (const l of links) {
-      if (l.url) w.link(l.url, l.label);
-      else w.para(l.label, {size: 9.5});
-    }
+  rows.push({label: 'Submitted', value: log.createdAt});
+  for (const l of evidenceLinks(log)) {
+    rows.push({label: 'Evidence', value: l.label, url: l.url || undefined, tint: [248, 250, 252]});
   }
+  w.table(rows);
   w.y += 3;
 }
 
@@ -207,24 +286,37 @@ function writeTesterGroup(
       : `${testerName} — ${logs.length} submissions`,
   );
   if (standing) {
-    w.kv('Days logged', `${standing.daysLogged}`);
-    w.kv(
-      'Payout breakdown',
-      `Daily pot ${fmtMoney(campaign, standing.participationMoney)} + Bonus ${fmtMoney(campaign, standing.performanceShare)} = ${fmtMoney(campaign, standing.roundedPayout)} (exact ${fmtMoney(campaign, standing.totalEarnings)})`,
-    );
-    w.kv('Bonus targets', standing.qualifiesForPerformance ? 'Reached' : 'Not reached');
+    w.table([
+      {label: 'Rank', value: `#${standing.rank}`},
+      {label: 'Points', value: `${standing.totalXp} pts`},
+      {label: 'Days logged', value: `${standing.daysLogged}`},
+      {label: 'Cases', value: `${standing.casesCount}`},
+      {label: 'Daily pot', value: fmtMoney(campaign, standing.participationMoney)},
+      {label: 'Bonus share', value: fmtMoney(campaign, standing.performanceShare)},
+      {label: 'Exact total', value: fmtMoney(campaign, standing.totalEarnings)},
+      {label: 'Payout', value: fmtMoney(campaign, standing.roundedPayout)},
+      {
+        label: 'Bonus targets',
+        value: standing.qualifiesForPerformance ? 'Reached' : 'Not reached',
+      },
+    ]);
   }
 
   const assignment = campaign.assignments?.[testerId];
   if (assignment && (assignment.note.trim() || assignment.tasks.length > 0)) {
     w.para('Assignment:', {size: 10, bold: true, gap: 0.5});
-    if (assignment.note.trim()) w.kv('Note', assignment.note);
+    const aRows: {label: string; value: string; url?: string}[] = [];
+    if (assignment.note.trim()) aRows.push({label: 'Note', value: assignment.note});
     for (const t of assignment.tasks) {
-      w.kv('Task', `${t.title}${t.details ? ` — ${t.details}` : ''}${t.logId ? ' (logged)' : ''}`);
+      aRows.push({
+        label: 'Task',
+        value: `${t.title}${t.details ? ` — ${t.details}` : ''}${t.logId ? ' (logged)' : ''}`,
+      });
       for (const f of t.files || []) {
-        w.link(driveUrl(f.id), `Attachment — ${f.name}`);
+        aRows.push({label: 'Attachment', value: f.name, url: driveUrl(f.id)});
       }
     }
+    w.table(aRows);
   }
 
   if (logs.length === 0) {
@@ -252,45 +344,57 @@ function buildReport(
       : `TestPool Submissions Report — ${campaign.name}`,
     `${campaign.companyName || resolveOwner(campaign)} · ${campaign.startDate} to ${campaign.endDate}`,
   );
-  w.kv('Company', campaign.companyName || resolveOwner(campaign));
-  w.kv('Campaign', campaign.name);
-  w.kv('Owner', campaign.ownerName);
-  w.kv('Project / Module', `${campaign.projectName || campaign.name} · ${campaign.moduleName || '—'}`);
-  w.kv('Dates', `${campaign.startDate} to ${campaign.endDate}`);
-  w.kv('Prize pool', money(campaign.totalPool));
-  w.kv('Sharing mode', sharingLabel(campaign));
-  w.kv('Rules version', `v${campaign.version ?? 1}`);
-  w.kv('Generated', new Date().toLocaleString());
-  w.kv('Total submissions', `${campaign.logs.length}`);
   const p = campaign.pointsConfig;
-  w.kv(
-    'Points',
-    `Critical ${p.criticalFull} (dup ${p.criticalDup}) · Major ${p.majorFull} (dup ${p.majorDup}) · Minor ${p.minorFull} (dup ${p.minorDup}) · Improvement ${p.improvementFull} (dup ${p.improvementDup}) · Pass ${p.pass}`,
-  );
+  w.table([
+    {label: 'Company', value: campaign.companyName || resolveOwner(campaign)},
+    {label: 'Campaign', value: campaign.name},
+    {label: 'Owner', value: campaign.ownerName},
+    {
+      label: 'Project / Module',
+      value: `${campaign.projectName || campaign.name} · ${campaign.moduleName || '—'}`,
+    },
+    {label: 'Dates', value: `${campaign.startDate} to ${campaign.endDate}`},
+    {label: 'Prize pool', value: money(campaign.totalPool)},
+    {label: 'Sharing mode', value: sharingLabel(campaign)},
+    {label: 'Rules version', value: `v${campaign.version ?? 1}`},
+    {label: 'Generated', value: new Date().toLocaleString()},
+    {label: 'Total submissions', value: `${campaign.logs.length}`},
+    {
+      label: 'Points',
+      value: `Critical ${p.criticalFull} (dup ${p.criticalDup}) · Major ${p.majorFull} (dup ${p.majorDup}) · Minor ${p.minorFull} (dup ${p.minorDup}) · Improvement ${p.improvementFull} (dup ${p.improvementDup}) · Pass ${p.pass}`,
+    },
+  ]);
 
   if (!onlyTesterId) {
     w.heading('Standings summary');
     if (summary.standings.length === 0) {
       w.para('No testers yet.', {size: 10});
     } else {
-      for (const s of summary.standings) {
-        w.para(
-          `#${s.rank} ${s.tester.name} — ${s.totalXp} pts · ${s.daysLogged} days · ${s.casesCount} logs · Daily ${money(s.participationMoney)} + Bonus ${money(s.performanceShare)} = ${money(s.roundedPayout)}`,
-          {size: 9.5, gap: 0.8},
-        );
-      }
+      w.table(
+        summary.standings.map((s, i) => ({
+          label: `#${s.rank} ${s.tester.name}`,
+          value: `${s.totalXp} pts · ${s.daysLogged} days · ${s.casesCount} logs · Daily ${money(s.participationMoney)} + Bonus ${money(s.performanceShare)} = ${money(s.roundedPayout)}`,
+          tint: (i % 2 === 0
+            ? [255, 255, 255]
+            : [248, 250, 252]) as [number, number, number],
+        })),
+      );
     }
   }
 
   if (campaign.testerInfo && (campaign.testerInfo.notes.trim() || campaign.testerInfo.links.length || campaign.testerInfo.files?.length)) {
     w.heading('Info for testers');
-    if (campaign.testerInfo.notes.trim()) w.para(campaign.testerInfo.notes, {size: 10});
+    const infoRows: {label: string; value: string; url?: string}[] = [];
+    if (campaign.testerInfo.notes.trim()) {
+      infoRows.push({label: 'Notes', value: campaign.testerInfo.notes});
+    }
     for (const l of campaign.testerInfo.links) {
-      w.link(l.url, l.label || l.url);
+      infoRows.push({label: 'Link', value: l.label || l.url, url: l.url});
     }
     for (const f of campaign.testerInfo.files || []) {
-      w.link(driveUrl(f.id), `Attachment — ${f.name}`);
+      infoRows.push({label: 'Attachment', value: f.name, url: driveUrl(f.id)});
     }
+    w.table(infoRows);
   }
 
   w.heading(onlyTesterId ? 'Submissions' : 'All submissions by tester');
