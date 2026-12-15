@@ -91,12 +91,16 @@ export function AppShell({
   const icon = 'w-5 h-5';
   // Mobile Log test on My Page jumps to the most recent campaign's log form.
   const [logTarget, setLogTarget] = useState<string | null>(null);
+  const [workspaceTarget, setWorkspaceTarget] = useState<string | null>(null);
   useEffect(() => {
     if (campaignId || isAdminAccount || !user) return;
     let active = true;
     fetchCampaigns()
       .then((cs) => {
-        if (active && cs[0]) setLogTarget(`/campaign/${cs[0].id}/log`);
+        if (active && cs[0]) {
+          setLogTarget(`/campaign/${cs[0].id}/log`);
+          setWorkspaceTarget(`/campaign/${cs[0].id}`);
+        }
       })
       .catch(() => {});
     return () => {
@@ -281,6 +285,21 @@ export function AppShell({
                   }`}
                 >
                   My User Page
+                </button>
+              )}
+              {!isAdminAccount && (
+                <button
+                  type="button"
+                  disabled={!workspaceTarget}
+                  onClick={() => workspaceTarget && onNavigate(workspaceTarget)}
+                  title={
+                    workspaceTarget
+                      ? 'Open your most recent campaign workspace'
+                      : 'Join a campaign first'
+                  }
+                  className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-slate-900 hover:border-slate-300 transition-colors cursor-pointer disabled:opacity-40"
+                >
+                  Open my workspace
                 </button>
               )}
               <button

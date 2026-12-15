@@ -1,5 +1,5 @@
 import {cleanPastedUrl} from './url.ts';
-export const PLATFORM_VERSION = 'v1.29.1';
+export const PLATFORM_VERSION = 'v1.29.2';
 
 export interface PlatformReleaseNote {
   version: string;
@@ -8,6 +8,13 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.29.2',
+    title: 'Open My Workspace From My Page Nav',
+    highlights: [
+      'My User Page top nav now includes “Open my workspace” (jumps to your most recent campaign) alongside My User Page and How It Works.',
+    ],
+  },
   {
     version: 'v1.29.1',
     title: 'Proper Desktop Nav Bars Restored',
