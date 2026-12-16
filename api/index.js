@@ -4069,10 +4069,12 @@ function sanitizeCampaign(record, viewer) {
   const ownTesterId = record.testers.find((t) => t.userId && t.userId === viewerUid)?.id;
   const assignments = isOwner ? record.assignments : ownTesterId && record.assignments?.[ownTesterId] ? { [ownTesterId]: record.assignments[ownTesterId] } : void 0;
   const qatNotes = isOwner ? record.qatNotes : ownTesterId && record.qatNotes?.[ownTesterId] ? { [ownTesterId]: record.qatNotes[ownTesterId] } : void 0;
+  const ownCasesBlocked = record.allowOwnCases === false && Object.values(record.assignments ?? {}).some((a) => a.tasks.some((t) => t.caseId));
   return {
     ...publicFields,
     assignments,
     qatNotes,
+    ownCasesBlocked,
     canManage: isOwner,
     companyName: resolveCompanyName(record),
     ownerEmail: isOwner ? record.ownerEmail : void 0,

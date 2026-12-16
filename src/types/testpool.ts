@@ -360,6 +360,8 @@ export interface Campaign {
    * sent. Default off. Own cases still wait; admins can still reject later.
    */
   autoApproveImported?: boolean;
+  /** Set by the server: only assigned cases can be logged right now. */
+  ownCasesBlocked?: boolean;
   /** Every test case import, newest first: the audit trail behind QAT Count. */
   importHistory?: CaseImportRecord[];
   /** Days after the end date before it is archived (read-only). 7 at least. */

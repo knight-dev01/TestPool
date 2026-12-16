@@ -404,6 +404,9 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     };
   }, [campaignId, todayStr]);
 
+  // Open assigned cases, for the notice when own cases are off.
+  const myTesterId = campaign?.testers.find((t) => t.userId === user?.uid)?.id;
+  const myOpenTasks = (myTesterId ? campaign?.assignments?.[myTesterId]?.tasks ?? [] : []).filter((t) => !t.logId).length;
   const previewXp = campaign
     ? calculateLogXp(testResult, severity, false, campaign.pointsConfig)
     : 0;
@@ -971,7 +974,16 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
             </span>
             <button
               type="button"
-              onClick={() => setAssignedTask(null)}
+              onClick={() => {
+                // Drop the case's values so they don't end up in an own case.
+                const t = assignedTask;
+                setTestTitle((v) => (v === t.title ? '' : v));
+                setDescription((v) => (v === (t.details || t.title) ? '' : v));
+                setTestCaseId((v) => (t.caseId && v === t.caseId ? '' : v));
+                setSteps((v) => (t.steps && v === t.steps ? '' : v));
+                setExpectedOutput((v) => (t.expected && v === t.expected ? '' : v));
+                setAssignedTask(null);
+              }}
               className="text-xs font-semibold text-sky-800 hover:underline cursor-pointer shrink-0"
             >
               Not this one
@@ -1044,6 +1056,16 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
             </div>
           </div>
 
+          {campaign.ownCasesBlocked && !assignedTask ? (
+            <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
+              <p className="font-bold">Pick a case to log</p>
+              <p className="mt-1">
+                {myOpenTasks > 0
+                  ? `In this campaign you can only log the cases assigned to you. Press “Log this” on one of your ${myOpenTasks} open case${myOpenTasks === 1 ? '' : 's'} under “Assigned to you” above.`
+                  : 'In this campaign you can only log the cases assigned to you, and you have none open right now. Ask your admin for more.'}
+              </p>
+            </div>
+          ) : (
           <form onSubmit={handleSubmit} noValidate className="space-y-5">
             <FoldInMiniWindow fold={compact}>
             {/* Template Header Grid: Project / Module / Release + Design & Execution Meta */}
@@ -1802,6 +1824,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
               {submitting ? 'Logging your test…' : `Submit Test Case (+${previewXp} Pts)`}
             </button>
           </form>
+          )}
         </div>
       </div>
     </AppShell>

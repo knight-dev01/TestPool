@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.36.1',
+    title: 'Clearer Own Cases',
+    highlights: [
+      'When own cases are turned off, testers see “Pick a case to log” in place of the form, instead of finding out only after filling it in and pressing Submit.',
+      '“Not this one” on an assigned case now clears that case’s title, case ID, steps and expected result, so they don’t carry over into an own case.',
+    ],
+  },
+  {
     version: 'v1.36.0',
     title: 'Auto-Approve Imported Cases',
     highlights: [

@@ -1135,10 +1135,15 @@ function sanitizeCampaign(
     : ownTesterId && record.qatNotes?.[ownTesterId]
       ? {[ownTesterId]: record.qatNotes[ownTesterId]}
       : undefined;
+  // Mirrors the submit check, which testers can't work out from their own assignments.
+  const ownCasesBlocked =
+    record.allowOwnCases === false &&
+    Object.values(record.assignments ?? {}).some((a) => a.tasks.some((t) => t.caseId));
   return {
     ...publicFields,
     assignments,
     qatNotes,
+    ownCasesBlocked,
     canManage: isOwner,
     companyName: resolveCompanyName(record),
     ownerEmail: isOwner ? record.ownerEmail : undefined,
