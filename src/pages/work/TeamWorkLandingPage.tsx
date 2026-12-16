@@ -15,11 +15,31 @@ import {TEAM_WORK_VERSION} from '../../lib/versioning.ts';
 interface Props {
   onNavigate: (path: string) => void;
   signedIn: boolean;
+  /** Board to return to after sign-in (when arriving from a /work deep link). */
+  returnTo?: string;
+}
+
+function validWorkPath(v: string | null | undefined): string | undefined {
+  return v && (v === '/work' || v.startsWith('/work/') || v.startsWith('/w/')) ? v : undefined;
 }
 
 /** /teamwork — Team Work's own public page (narrative + entry), separate from QA Testing. */
-export function TeamWorkLandingPage({onNavigate, signedIn}: Props) {
-  const openApp = () => onNavigate(signedIn ? '/work' : '/teamwork/signin');
+export function TeamWorkLandingPage({onNavigate, signedIn, returnTo}: Props) {
+  const intended =
+    validWorkPath(returnTo) ||
+    validWorkPath(new URLSearchParams(window.location.search).get('returnTo')) ||
+    '/work';
+  // Signed in: straight to the board. Signed out: into Team Work sign-in,
+  // remembering the board to land on afterwards.
+  const goSignIn = (mode?: 'signup') => {
+    if (signedIn) {
+      onNavigate(intended);
+      return;
+    }
+    sessionStorage.setItem('tp-after-signin', intended);
+    onNavigate(mode === 'signup' ? '/teamwork/signin?mode=signup' : '/teamwork/signin');
+  };
+  const openApp = () => goSignIn();
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
@@ -73,7 +93,7 @@ export function TeamWorkLandingPage({onNavigate, signedIn}: Props) {
             <div className="flex flex-wrap gap-2.5 mt-6">
               <button
                 type="button"
-                onClick={openApp}
+                onClick={() => goSignIn('signup')}
                 className="min-h-[48px] px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold rounded-xl inline-flex items-center gap-2 cursor-pointer spring-btn"
               >
                 {signedIn ? 'Open Team Work' : 'Create free account'}
@@ -82,7 +102,7 @@ export function TeamWorkLandingPage({onNavigate, signedIn}: Props) {
               {!signedIn && (
                 <button
                   type="button"
-                  onClick={() => onNavigate('/teamwork/signin')}
+                  onClick={() => goSignIn()}
                   className="min-h-[48px] px-5 py-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 text-sm font-bold rounded-xl cursor-pointer spring-btn"
                 >
                   Sign in
@@ -174,7 +194,7 @@ export function TeamWorkLandingPage({onNavigate, signedIn}: Props) {
           </p>
           <button
             type="button"
-            onClick={openApp}
+            onClick={() => goSignIn('signup')}
             className="mt-5 min-h-[48px] px-6 py-2.5 bg-white text-emerald-900 hover:bg-emerald-50 text-sm font-bold rounded-xl inline-flex items-center gap-2 cursor-pointer spring-btn"
           >
             {signedIn ? 'Open Team Work' : 'Create free account'}

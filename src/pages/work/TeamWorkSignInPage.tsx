@@ -21,9 +21,23 @@ interface Props {
  * /teamwork/signin — Team Work's own sign-in page, separate from the QA Testing
  * auth gate, with a clear way back to the website.
  */
-export function TeamWorkSignInPage({onNavigate, returnTo = '/work'}: Props) {
+function validWorkPath(v: string | null | undefined): string | undefined {
+  return v && (v === '/work' || v.startsWith('/work/') || v.startsWith('/w/')) ? v : undefined;
+}
+
+export function TeamWorkSignInPage({onNavigate, returnTo}: Props) {
   const {user, pendingGoogle} = useAuth();
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const params = new URLSearchParams(window.location.search);
+  // Arriving from the landing page (or a deep link): land back on the board
+  // they meant to open; a pending invite still wins (handled in App).
+  const destination =
+    validWorkPath(params.get('returnTo')) ||
+    validWorkPath(sessionStorage.getItem('tp-after-signin')) ||
+    validWorkPath(returnTo) ||
+    '/work';
+  const [mode, setMode] = useState<'signin' | 'signup'>(
+    params.get('mode') === 'signup' ? 'signup' : 'signin',
+  );
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -38,13 +52,13 @@ export function TeamWorkSignInPage({onNavigate, returnTo = '/work'}: Props) {
   useEffect(() => {
     if (!user) return;
     if (sessionStorage.getItem('tp-pending-work-invite')) return;
-    onNavigate(returnTo);
-  }, [user, returnTo, onNavigate]);
+    onNavigate(destination);
+  }, [user, destination, onNavigate]);
 
   function afterAuth() {
     if (sessionStorage.getItem('tp-pending-work-invite')) return; // App redirects to the invite
     sessionStorage.removeItem('tp-after-signin');
-    onNavigate(returnTo);
+    onNavigate(destination);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -162,7 +176,7 @@ export function TeamWorkSignInPage({onNavigate, returnTo = '/work'}: Props) {
           </button>
           <button
             type="button"
-            onClick={() => onNavigate('/teamwork')}
+            onClick={() => onNavigate(`/teamwork?returnTo=${encodeURIComponent(destination)}`)}
             className="text-sm font-semibold text-emerald-800 hover:underline cursor-pointer"
           >
             About Team Work

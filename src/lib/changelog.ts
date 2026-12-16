@@ -533,6 +533,13 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
 /** Team Work (daily task boards) release history, newest first. */
 export const TEAM_WORK_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.2.2',
+    title: 'Landing First, Then Sign-In',
+    highlights: [
+      'Opening Team Work while signed out now lands on the Team Work page first; its buttons lead into sign-in (or straight to sign-up), and you return to the exact board you meant to open afterwards.',
+    ],
+  },
+  {
     version: 'v1.2.1',
     title: 'Smaller Display Pictures',
     highlights: [

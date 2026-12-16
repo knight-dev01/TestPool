@@ -147,17 +147,37 @@ function AppRoutes() {
     return <FullPageLoader />;
   }
 
+  // Where a Team Work sign-in should land afterwards: an explicit ?returnTo=,
+  // a stored tp-after-signin (set by the landing page), else the boards list.
+  const storedAfterSignin = sessionStorage.getItem('tp-after-signin');
+  const workReturnTo =
+    (storedAfterSignin &&
+    (storedAfterSignin === '/work' ||
+      storedAfterSignin.startsWith('/work/') ||
+      storedAfterSignin.startsWith('/w/'))
+      ? storedAfterSignin
+      : undefined) || '/work';
+
   if (!user) {
     // Signed-out visitors to the home page get the website; Team Work has its
     // own public page + sign-in; everything else goes to the QA sign-in screen.
+    // A deep link into /work lands on the Team Work page first (keeping the
+    // board as returnTo), which then leads into sign-in.
     if (cleanPath === '/teamwork') {
-      return <TeamWorkLandingPage signedIn={false} onNavigate={navigate} />;
+      const rt = new URLSearchParams(route.split('?')[1] || '').get('returnTo');
+      return (
+        <TeamWorkLandingPage
+          signedIn={false}
+          returnTo={rt && (rt === '/work' || rt.startsWith('/work/') || rt.startsWith('/w/')) ? rt : undefined}
+          onNavigate={navigate}
+        />
+      );
     }
     if (cleanPath === '/teamwork/signin') {
-      return <TeamWorkSignInPage returnTo="/work" onNavigate={navigate} />;
+      return <TeamWorkSignInPage returnTo={workReturnTo} onNavigate={navigate} />;
     }
     if (cleanPath === '/work' || cleanPath.startsWith('/work/')) {
-      return <TeamWorkSignInPage returnTo={route} onNavigate={navigate} />;
+      return <TeamWorkLandingPage signedIn={false} returnTo={route} onNavigate={navigate} />;
     }
     if (cleanPath === '/' && !pendingGoogle) {
       return <SitePage onNavigate={navigate} />;
@@ -195,7 +215,7 @@ function AppRoutes() {
     return <TeamWorkLandingPage signedIn onNavigate={navigate} />;
   }
   if (cleanPath === '/teamwork/signin') {
-    return <TeamWorkSignInPage returnTo="/work" onNavigate={navigate} />;
+    return <TeamWorkSignInPage returnTo={workReturnTo} onNavigate={navigate} />;
   }
   if (workInviteMatch) {
     return <WorkJoinPage code={decodeURIComponent(workInviteMatch[1])} signedIn onNavigate={navigate} />;
