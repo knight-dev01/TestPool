@@ -224,77 +224,85 @@ html {
   .tp-bubble, .tp-wave { animation: none; }
 }
 
-/* ---------- Workpool loader: ripples under a bobbing ✓ buoy ---------- */
-.wp-pool {
-  position: relative;
-  width: 112px;
-  height: 64px;
-  border-radius: 0 0 56px 56px;
-  overflow: hidden;
-  background: linear-gradient(180deg, #ecfdf5 0%, #a7f3d0 100%);
-  border: 2px solid #6ee7b7;
-  border-top: none;
-}
-.wp-ring {
-  position: absolute;
-  left: 50%;
-  top: 30px;
-  width: 72px;
-  height: 18px;
-  margin-left: -36px;
-  border: 2px solid #059669;
-  border-radius: 50%;
-  opacity: 0;
-  animation: wp-ripple 2.4s ease-out infinite;
-}
-.wp-r2 { animation-delay: 0.8s; }
-.wp-r3 { animation-delay: 1.6s; }
+/* ---------- Workpool loader: a little pool with rolling water ----------
+   Two water layers roll in opposite directions, ripples spread from two
+   points and meet beside the ✓ buoy, throwing up a small splash. */
+.wp-pool { width: 112px; height: 64px; overflow: visible; }
+.wp-air { fill: #ecfdf5; }
+.wp-back { fill: #6ee7b7; opacity: 0.8; animation: wp-roll-r 2.8s linear infinite; }
+.wp-front { animation: wp-roll-l 2s linear infinite; }
+.wp-rim { fill: none; stroke: #6ee7b7; stroke-width: 2; }
 .wp-buoy {
-  position: absolute;
-  left: 50%;
-  top: 14px;
-  width: 26px;
-  height: 26px;
-  margin-left: -13px;
-  border-radius: 9999px;
-  background: #ffffff;
-  box-shadow: 0 2px 0 #047857;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  transform-box: fill-box;
+  transform-origin: 50% 80%;
   animation: wp-buoy 2.4s ease-in-out infinite;
 }
-.wp-buoy svg { width: 16px; height: 16px; }
-.wp-wave {
-  position: absolute;
-  left: -50%;
-  bottom: 0;
-  width: 200%;
-  height: 16px;
-  background: radial-gradient(circle at 12px -6px, transparent 13px, #34d399 14px) 0 0 / 24px 16px repeat-x;
-  opacity: 0.7;
-  animation: tp-wave 2.4s linear infinite;
+.wp-rip {
+  fill: none;
+  stroke: #ecfdf5;
+  stroke-width: 1.2;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: wp-ripple 2.4s ease-out infinite;
 }
+.wp-late { animation-delay: 1.2s; }
+.wp-drop {
+  fill: #d1fae5;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: wp-splash 2.4s ease-out infinite;
+}
+.wp-d2 { animation-name: wp-splash-r; }
+.wp-d3 { animation-name: wp-splash-up; }
+@keyframes wp-roll-r { from { transform: translateX(0); } to { transform: translateX(28px); } }
+@keyframes wp-roll-l { from { transform: translateX(0); } to { transform: translateX(-36px); } }
 @keyframes wp-ripple {
-  0% { transform: scale(0.25); opacity: 0.9; }
-  100% { transform: scale(1.45); opacity: 0; }
+  0% { transform: scale(0.3); opacity: 0.95; }
+  100% { transform: scale(5.4); opacity: 0; }
 }
+/* The ripples meet at about 55%: the buoy dips and the drops jump. */
 @keyframes wp-buoy {
-  0%, 100% { transform: translateY(0) rotate(-6deg); }
-  50% { transform: translateY(-5px) rotate(6deg); }
+  0%, 100% { transform: translateY(0) rotate(-7deg); }
+  30% { transform: translateY(-3px) rotate(5deg); }
+  55% { transform: translateY(1.5px) rotate(-2deg); }
+  70% { transform: translateY(-4px) rotate(8deg); }
+}
+@keyframes wp-splash {
+  0%, 52% { transform: translate(0, 0); opacity: 0; }
+  58% { opacity: 1; }
+  72% { transform: translate(-4px, -9px); opacity: 1; }
+  88%, 100% { transform: translate(-6px, 0); opacity: 0; }
+}
+@keyframes wp-splash-r {
+  0%, 52% { transform: translate(0, 0); opacity: 0; }
+  58% { opacity: 1; }
+  72% { transform: translate(4px, -9px); opacity: 1; }
+  88%, 100% { transform: translate(6px, 0); opacity: 0; }
+}
+@keyframes wp-splash-up {
+  0%, 54% { transform: translate(0, 0); opacity: 0; }
+  60% { opacity: 1; }
+  74% { transform: translate(0, -13px); opacity: 1; }
+  90%, 100% { transform: translate(0, -2px); opacity: 0; }
+}
+.wp-still .wp-back, .wp-still .wp-front, .wp-still .wp-buoy, .wp-still .wp-rip, .wp-still .wp-drop { animation: none; }
+.wp-still .wp-rip:not(.wp-late) { opacity: 0.5; transform: scale(2.5); }
+@media (prefers-reduced-motion: reduce) {
+  .wp-back, .wp-front, .wp-buoy, .wp-rip, .wp-drop { animation: none; }
+  .wp-rip:not(.wp-late) { opacity: 0.5; transform: scale(2.5); }
 }
 /* A thin emerald wave strip for Workpool brand moments. */
 .wp-wave-strip {
   height: 10px;
-  background: radial-gradient(circle at 10px -5px, transparent 11px, #a7f3d0 12px) 0 0 / 20px 10px repeat-x;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 10'%3E%3Cpath d='M0 5q10-4 20 0t20 0V10H0z' fill='%23a7f3d0'/%3E%3C/svg%3E") 0 0 / 40px 10px repeat-x;
   opacity: 0.8;
+  animation: wp-strip 4s linear infinite;
 }
-.wp-still .wp-ring, .wp-still .wp-buoy, .wp-still .wp-wave { animation: none; }
-@media (prefers-reduced-motion: reduce) {
-  .wp-ring, .wp-buoy, .wp-wave { animation: none; }
-  .wp-ring { opacity: 0.35; }
-  .wp-r2, .wp-r3 { display: none; }
-}
+@keyframes wp-strip { from { background-position: 0 0; } to { background-position: 40px 0; } }
+@media (prefers-reduced-motion: reduce) { .wp-wave-strip { animation: none; } }
+
 
 /* Fields filled from an assigned case are fixed: show them as locked. */
 input[readonly]:not([type='checkbox']):not([type='radio']),
@@ -648,12 +656,11 @@ html.dark .tp-pool {
 html.dark .tp-wave {
   filter: brightness(0.7);
 }
-html.dark .wp-pool {
-  background: linear-gradient(180deg, #064e3b 0%, #065f46 100%);
-  border-color: #047857;
-}
-html.dark .wp-ring { border-color: #6ee7b7; }
-html.dark .wp-wave, html.dark .wp-wave-strip { filter: brightness(0.6); }
+html.dark .wp-air { fill: #064e3b; }
+html.dark .wp-back { fill: #047857; }
+html.dark .wp-rim { stroke: #047857; }
+html.dark .wp-rip { stroke: #a7f3d0; }
+html.dark .wp-wave-strip { filter: brightness(0.6); }
 html.dark.theme-christmas body,
 html.dark.theme-christmas .bg-\[\#F8FAFC\] {
   background-color: oklch(16% 0.02 160);

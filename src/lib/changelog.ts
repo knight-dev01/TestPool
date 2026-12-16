@@ -660,6 +660,14 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
 /** Workpool (daily task boards) release history, newest first. */
 export const WORKPOOL_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.6.1',
+    title: 'A Livelier Pool',
+    highlights: [
+      'New loader: two layers of water roll past each other, ripples from both sides meet and splash beside the ✓ buoy, and the buoy dips with the hit.',
+      'The thin wave strip is now a smooth, slowly rolling wave. Reduced motion shows a calm, still pool.',
+    ],
+  },
+  {
     version: 'v1.6.0',
     title: 'Works offline',
     highlights: [
