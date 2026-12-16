@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.36.3',
+    title: 'Assigned Cases, A Page At A Time',
+    highlights: [
+      '“Assigned to you” now shows 5 cases at a time with Previous and Next, instead of every case at once.',
+      'Cases still to log come first; the All / Still to log / Done filters work as before.',
+    ],
+  },
+  {
     version: 'v1.36.2',
     title: 'Your Logs Show Up Straight Away',
     highlights: [

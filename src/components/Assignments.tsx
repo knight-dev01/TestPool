@@ -40,6 +40,9 @@ export function takeTaskForLog(campaignId: string): AssignedTask | null {
   }
 }
 
+/** Assigned cases shown per page on the tester's card. */
+const TASKS_PER_PAGE = 5;
+
 function newTaskId(): string {
   return `task-${Math.random().toString(36).slice(2, 10)}`;
 }
@@ -59,13 +62,18 @@ export function MyAssignmentCard({
 }) {
   const [copied, setCopied] = useState(false);
   const [taskFilter, setTaskFilter] = useState<'all' | 'todo' | 'done'>('all');
+  const [page, setPage] = useState(0);
   const a = testerId ? campaign.assignments?.[testerId] : undefined;
   if (!a || (!a.note.trim() && a.tasks.length === 0)) return null;
   const done = a.tasks.filter((t) => t.logId).length;
-  const visibleTasks =
+  // Still-to-log cases first, then a page at a time so long imports stay short.
+  const filteredTasks =
     taskFilter === 'all'
-      ? a.tasks
+      ? [...a.tasks.filter((t) => !t.logId), ...a.tasks.filter((t) => t.logId)]
       : a.tasks.filter((t) => (taskFilter === 'done' ? Boolean(t.logId) : !t.logId));
+  const pages = Math.max(1, Math.ceil(filteredTasks.length / TASKS_PER_PAGE));
+  const current = Math.min(page, pages - 1);
+  const visibleTasks = filteredTasks.slice(current * TASKS_PER_PAGE, (current + 1) * TASKS_PER_PAGE);
   return (
     <div className="bg-white border-2 border-sky-200 rounded-2xl p-4 sm:p-5 space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -110,7 +118,10 @@ export function MyAssignmentCard({
             <button
               key={key}
               type="button"
-              onClick={() => setTaskFilter(key)}
+              onClick={() => {
+                setTaskFilter(key);
+                setPage(0);
+              }}
               aria-pressed={taskFilter === key}
               className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
                 taskFilter === key
@@ -196,6 +207,29 @@ export function MyAssignmentCard({
             </li>
           ))}
         </ul>
+      )}
+      {pages > 1 && (
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <button
+            type="button"
+            disabled={current === 0}
+            onClick={() => setPage(current - 1)}
+            className="min-h-[36px] px-3 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Previous
+          </button>
+          <span className="font-mono-num text-slate-600">
+            {current * TASKS_PER_PAGE + 1}–{Math.min((current + 1) * TASKS_PER_PAGE, filteredTasks.length)} of {filteredTasks.length}
+          </span>
+          <button
+            type="button"
+            disabled={current >= pages - 1}
+            onClick={() => setPage(current + 1)}
+            className="min-h-[36px] px-3 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Next
+          </button>
+        </div>
       )}
     </div>
   );
