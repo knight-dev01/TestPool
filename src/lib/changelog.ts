@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.36.0',
+    title: 'Auto-Approve Imported Cases',
+    highlights: [
+      'New QAT Sheet switch, off by default: “Auto-approve imported cases”. When on, a tester’s log of an imported case (AI JSON or table) is approved as soon as it’s sent and counts toward QAT Done and points straight away.',
+      'Testers’ own cases still wait for review, and admins can still reject any log later.',
+    ],
+  },
+  {
     version: 'v1.35.3',
     title: 'Assigned Cases Fill The Log Form',
     highlights: [

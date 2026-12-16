@@ -105,6 +105,10 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
           <input type="checkbox" className="accent-emerald-600" checked={campaign.allowOwnCases !== false} disabled={busy} onChange={() => void act({action: 'toggle_own_cases'})} />
           Testers can log their own cases
         </label>
+        <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600" title="Logs of imported cases count as soon as they're sent. Own cases still wait for review; you can still reject a log later.">
+          <input type="checkbox" className="accent-emerald-600" checked={Boolean(campaign.autoApproveImported)} disabled={busy} onChange={() => void act({action: 'toggle_auto_approve_imported'})} />
+          Auto-approve imported cases
+        </label>
       </div>
 
       <LinkRequestsCard campaign={campaign} onChange={onChange} />

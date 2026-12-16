@@ -355,6 +355,11 @@ export interface Campaign {
    * OWN-001…). Default on; off = only assigned cases can be logged.
    */
   allowOwnCases?: boolean;
+  /**
+   * Logs of imported cases (AI JSON or table) are approved as soon as they're
+   * sent. Default off. Own cases still wait; admins can still reject later.
+   */
+  autoApproveImported?: boolean;
   /** Every test case import, newest first: the audit trail behind QAT Count. */
   importHistory?: CaseImportRecord[];
   /** Days after the end date before it is archived (read-only). 7 at least. */

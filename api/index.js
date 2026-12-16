@@ -6223,6 +6223,8 @@ function createApiApp() {
           });
         } else if (body.action === "toggle_own_cases") {
           record.allowOwnCases = record.allowOwnCases === false;
+        } else if (body.action === "toggle_auto_approve_imported") {
+          record.autoApproveImported = !record.autoApproveImported;
         } else if (body.action === "toggle_qat_passfail") {
           record.qatShowPassFail = record.qatShowPassFail === false;
         } else if (body.action === "approve_all_pending") {
@@ -6627,8 +6629,9 @@ function createApiApp() {
           version: 1,
           xp,
           ...Number.isFinite(Number(body.durationSec)) && Number(body.durationSec) > 0 && Number(body.durationSec) <= 8 * 3600 ? { durationSec: Math.round(Number(body.durationSec)) } : {},
-          // Waits for an admin; an admin's own log counts straight away.
-          reviewStatus: !tester || tester.role === "admin" ? "approved" : "pending",
+          // Waits for an admin; an admin's own log counts straight away, and so
+          // does a log of an imported case when the admin turned that on.
+          ...!tester || tester.role === "admin" ? { reviewStatus: "approved" } : record.autoApproveImported && linkedCase?.importId ? { reviewStatus: "approved", reviewedBy: "Auto-approved (imported case)", reviewedAt: nowLogIso } : { reviewStatus: "pending" },
           createdAt: nowLogIso,
           updatedAt: nowLogIso
         };

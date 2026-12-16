@@ -153,6 +153,7 @@ export async function runAdminActionApi(
       | 'set_qat_note'
       | 'toggle_qat_passfail'
       | 'toggle_own_cases'
+      | 'toggle_auto_approve_imported'
       | 'review_claim'
       | 'set_retention';
     logId?: string;

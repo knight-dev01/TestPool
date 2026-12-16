@@ -102,7 +102,9 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
   checked". Every import is recorded (document,
   SHA-256 fingerprint, cases added, who, when, checked or not), case IDs already in the campaign are
   skipped, logs of assigned cases keep the document's case ID with their wording locked, and testers'
-  own cases are numbered `OWN-001…` (admins can turn them off). The format:
+  own cases are numbered `OWN-001…` (admins can turn them off). Admins can also
+  turn on *Auto-approve imported cases* on the QAT Sheet: logs of imported cases
+  then count as soon as they're sent, while own cases still wait for review. The format:
 
   ```json
   {
