@@ -231,12 +231,14 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
   }
 
   const logsByDay = useMemo(() => {
-    if (!myStanding) return [];
+    if (!myStanding || !campaign) return [];
     const groups = new Map<
       number,
       {dayNumber: number; date: string; logs: TestLog[]}
     >();
-    const sorted = [...myStanding.logs].sort((a, b) =>
+    // Every log the tester sent, in any review state (standings only hold approved ones).
+    const mine = campaign.logs.filter((l) => l.testerId === myStanding.tester.id);
+    const sorted = [...mine].sort((a, b) =>
       b.createdAt.localeCompare(a.createdAt),
     );
     for (const log of sorted) {
@@ -254,7 +256,12 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
     return Array.from(groups.values()).sort(
       (a, b) => b.dayNumber - a.dayNumber,
     );
-  }, [myStanding]);
+  }, [myStanding, campaign]);
+  const mySentCount = logsByDay.reduce((n, g) => n + g.logs.length, 0);
+  // Today's log is in, but it only earns once approved.
+  const todayApproved = Boolean(
+    myStanding?.logs.some((l) => l.date === getLocalDateString()),
+  );
 
   if (loading) {
     return (
@@ -1143,7 +1150,9 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                   max={1}
                   label="Daily Target"
                   sublabel={
-                    moneyUndecided
+                    myStanding?.loggedToday && !todayApproved
+                      ? 'Today logged: waiting for your admin to approve it before it earns.'
+                      : moneyUndecided
                       ? myStanding?.loggedToday
                         ? 'Today logged: points earned. Keep the streak going.'
                         : 'Log 1 test today to earn points and protect your streak.'
@@ -1218,7 +1227,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                 My Submitted Test Cases
               </h2>
               <span className="font-mono-num text-xs text-slate-500">
-                {myStanding?.casesCount ?? 0} cases
+                {mySentCount} sent · {myStanding?.casesCount ?? 0} approved
               </span>
             </div>
 
@@ -1298,9 +1307,18 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                           </div>
 
                           <div className="shrink-0 text-left sm:text-right">
-                            <div className="font-mono-num text-sm font-bold text-slate-900">
-                              +{log.xp} Pts
-                            </div>
+                            {log.reviewStatus === 'rejected' ? (
+                              <div className="text-xs font-bold text-rose-700">Not approved</div>
+                            ) : log.reviewStatus === 'pending' || log.reviewStatus === 'changes' ? (
+                              <div className="text-xs font-bold text-amber-700">
+                                {log.reviewStatus === 'changes' ? 'Please fix' : 'Waiting for review'}
+                                <span className="font-mono-num font-semibold text-slate-500"> · +{log.xp} Pts</span>
+                              </div>
+                            ) : (
+                              <div className="font-mono-num text-sm font-bold text-slate-900">
+                                +{log.xp} Pts
+                              </div>
+                            )}
                             <div className="font-mono-num text-[11px] text-slate-500">
                               {new Date(log.createdAt).toLocaleTimeString([], {
                                 hour: '2-digit',

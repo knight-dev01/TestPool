@@ -199,9 +199,12 @@ export function UserPage({onNavigate}: UserPageProps) {
   const myRecentLogs = useMemo(() => {
     if (!user) return [] as Array<{campaign: Campaign; log: TestLog}>;
     const rows: Array<{campaign: Campaign; log: TestLog}> = [];
+    // Every log sent, in any review state (standings only hold approved ones).
     for (const entry of enrichedEntries) {
-      for (const log of entry.standing?.logs ?? []) {
-        rows.push({campaign: entry.campaign, log});
+      const testerId = entry.standing?.tester.id;
+      if (!testerId) continue;
+      for (const log of entry.campaign.logs) {
+        if (log.testerId === testerId) rows.push({campaign: entry.campaign, log});
       }
     }
     rows.sort((a, b) => b.log.createdAt.localeCompare(a.log.createdAt));
@@ -321,7 +324,7 @@ export function UserPage({onNavigate}: UserPageProps) {
               title: 'Log your first test case',
               description:
                 'Record what you tested, the result and a Drive link to your evidence. Log daily to build a streak.',
-              done: totals.cases > 0,
+              done: myRecentLogs.length > 0,
               action: joinedCampaigns[0]
                 ? {
                     label: 'Log a test',
@@ -424,8 +427,11 @@ export function UserPage({onNavigate}: UserPageProps) {
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
             <div className="text-xs text-slate-500 mb-0.5">My Cases Logged</div>
             <div className="font-mono-num text-xl sm:text-2xl font-bold text-slate-900">
-              {totals.cases}
+              {myRecentLogs.filter((r) => r.log.reviewStatus !== 'rejected').length}
             </div>
+            {myRecentLogs.some((r) => r.log.reviewStatus === 'pending' || r.log.reviewStatus === 'changes') && (
+              <div className="text-[11px] text-slate-500">{totals.cases} approved</div>
+            )}
           </div>
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
             <div className="text-xs text-slate-500 mb-0.5">My Total Score</div>
@@ -721,7 +727,16 @@ export function UserPage({onNavigate}: UserPageProps) {
                         )}
                       </td>
                       <td className="py-3 px-4 text-right font-mono-num font-bold text-slate-900 whitespace-nowrap">
-                        +{log.xp}
+                        {log.reviewStatus === 'rejected' ? (
+                          <span className="font-sans text-xs text-rose-700">Not approved</span>
+                        ) : log.reviewStatus === 'pending' || log.reviewStatus === 'changes' ? (
+                          <span className="font-sans text-xs text-amber-700">
+                            {log.reviewStatus === 'changes' ? 'Please fix' : 'Waiting'}{' '}
+                            <span className="font-mono-num text-slate-500">+{log.xp}</span>
+                          </span>
+                        ) : (
+                          `+${log.xp}`
+                        )}
                       </td>
                     </tr>
                   ))}

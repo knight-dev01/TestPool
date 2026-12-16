@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.36.2',
+    title: 'Your Logs Show Up Straight Away',
+    highlights: [
+      'Fixed: “My Submitted Test Cases” on the campaign page, and “My Cases Logged” and the recent list on your home page, only showed logs your admin had already approved. They now show every log you sent, marked “Waiting for review”, “Please fix” or “Not approved” until it’s approved.',
+      'The Daily Target now says a log sent today is waiting for approval, instead of saying its points were already earned.',
+    ],
+  },
+  {
     version: 'v1.36.1',
     title: 'Clearer Own Cases',
     highlights: [
