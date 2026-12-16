@@ -5739,9 +5739,9 @@ function createApiApp() {
             return;
           }
           const remark = String(body.comment || "").trim().slice(0, 300);
-          const additions = Math.max(-500, Math.min(500, Math.round(Number(body.additions) || 0)));
           const notes = { ...record.qatNotes || {} };
           const mine = { ...notes[testerId] || {} };
+          const additions = body.additions === void 0 ? mine[day]?.additions ?? 0 : Math.max(-500, Math.min(500, Math.round(Number(body.additions) || 0)));
           if (!remark && !additions) delete mine[day];
           else mine[day] = { ...remark ? { remark } : {}, ...additions ? { additions } : {} };
           notes[testerId] = mine;

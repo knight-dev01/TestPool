@@ -4,7 +4,9 @@
  *
  *   QAT Count        all cases assigned to the tester up to that day
  *   Brought Forward  cases not done by the end of the day before
- *   Additions        cases assigned that day (+ the admin's optional extra)
+ *   Additions        cases assigned that day (imported or added per tester;
+ *                    legacy manual "+ cases" numbers stay frozen and counted
+ *                    so old days don't change, but can't be added any more)
  *   Available        Brought Forward + Additions
  *   Done             assigned cases approved that day (first approval only);
  *                    the tester's own extra cases are counted in `extras`

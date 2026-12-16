@@ -10,6 +10,15 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.32.2',
+    title: 'QAT Additions Are Real Cases Now',
+    highlights: [
+      'The QAT sheet’s manual “+ cases” number is gone: Additions now come only from imported or assigned test cases, so every case in QAT Count can actually be done — Carried Forward clears and % Completion can reach 100%.',
+      'Older manual numbers stay frozen in the maths so past days don’t change, and editing a remark no longer wipes them.',
+      'Testers’ own cases still show as “+N own” and earn points, but no longer blur the assigned-case columns. CSV now has separate QAT Done and Own Cases columns, matching the screen.',
+    ],
+  },
+  {
     version: 'v1.32.0',
     title: 'Filter your test cases',
     highlights: [

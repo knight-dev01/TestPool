@@ -3753,9 +3753,15 @@ export function createApiApp(): Express {
             return;
           }
           const remark = String(body.comment || '').trim().slice(0, 300);
-          const additions = Math.max(-500, Math.min(500, Math.round(Number(body.additions) || 0)));
           const notes = {...(record.qatNotes || {})};
           const mine = {...(notes[testerId] || {})};
+          // Manual "+ cases" additions are frozen legacy entries (no longer
+          // editable in the UI): omitting `additions` keeps the saved value,
+          // so editing a remark never wipes it.
+          const additions =
+            body.additions === undefined
+              ? (mine[day]?.additions ?? 0)
+              : Math.max(-500, Math.min(500, Math.round(Number(body.additions) || 0)));
           if (!remark && !additions) delete mine[day];
           else mine[day] = {...(remark ? {remark} : {}), ...(additions ? {additions} : {})};
           notes[testerId] = mine;

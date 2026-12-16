@@ -1,6 +1,6 @@
 /**
  * Admin: the daily QAT tracking sheet. Everything is worked out from
- * assignments and approved logs; remarks and extra additions are optional.
+ * assigned cases and approved logs; remarks are the only manual input.
  */
 import {ChevronLeft, ChevronRight, Download, FileUp, Pencil} from 'lucide-react';
 import {useMemo, useState} from 'react';
@@ -17,7 +17,6 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
   const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [remark, setRemark] = useState('');
-  const [extra, setExtra] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -54,10 +53,10 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
   }
 
   function exportCsv() {
-    const head = ['QAT Name', 'QAT Count', 'Brought Forward', 'Additions', 'Available', 'Done', 'Carried Forward',
-      ...(showPF ? ['Pass Count', 'Fail Count / Bugs'] : []), 'Remark', 'Pts Earned', '% Completion'];
+    const head = ['QAT Name', 'QAT Count', 'Brought Forward', 'Additions', 'Available', 'QAT Done', 'Own Cases', 'Carried Forward',
+      ...(showPF ? ['Pass Count', 'Fail Count / Bugs'] : []), 'Remark', 'Pts Earned', 'Percentage Completion'];
     const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const lines = [head, ...rows.map((r) => [r.name, r.qatCount, r.broughtForward, r.additions, r.available, r.done, r.carriedForward,
+    const lines = [head, ...rows.map((r) => [r.name, r.qatCount, r.broughtForward, r.additions, r.available, r.done, r.extras, r.carriedForward,
       ...(showPF ? [r.pass, r.fail] : []), r.remark, r.points, r.completion === null ? '' : `${r.completion}%`])];
     const blob = new Blob([lines.map((l) => l.map(esc).join(',')).join('\n')], {type: 'text/csv'});
     const a = document.createElement('a');
@@ -119,13 +118,13 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
               <th className={th}>Brought Fwd</th>
               <th className={th}>Additions</th>
               <th className={th}>Available</th>
-              <th className={th}>Done</th>
+              <th className={th}>QAT Done</th>
               <th className={th}>Carried Fwd</th>
               {showPF && <th className={th}>Pass</th>}
               {showPF && <th className={th}>Fail / Bugs</th>}
               <th className="py-2.5 px-3 text-left">Remark</th>
               <th className={th}>Pts</th>
-              <th className={th}>% Done</th>
+              <th className={th}>% Completion</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -147,12 +146,11 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
                   {editing === r.testerId ? (
                     <div className="flex flex-wrap items-center gap-1">
                       <input value={remark} onChange={(e) => setRemark(e.target.value)} maxLength={300} placeholder="Remark" className="min-h-[32px] w-36 rounded-lg border border-slate-300 px-2 text-xs" />
-                      <input value={extra} onChange={(e) => setExtra(e.target.value)} inputMode="numeric" placeholder="+ cases" title="Extra cases added today, not in the assignments" className="min-h-[32px] w-16 rounded-lg border border-slate-300 px-2 text-xs" />
                       <button
                         type="button"
                         disabled={busy}
                         onClick={async () => {
-                          if (await act({action: 'set_qat_note', testerId: r.testerId, date: day, comment: remark, additions: Number(extra) || 0})) setEditing(null);
+                          if (await act({action: 'set_qat_note', testerId: r.testerId, date: day, comment: remark})) setEditing(null);
                         }}
                         className="min-h-[32px] rounded-lg bg-slate-900 px-2 text-xs font-bold text-white cursor-pointer"
                       >
@@ -165,7 +163,6 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
                       onClick={() => {
                         setEditing(r.testerId);
                         setRemark(r.remark);
-                        setExtra(String(campaign.qatNotes?.[r.testerId]?.[day]?.additions || ''));
                       }}
                       className="inline-flex items-center gap-1 text-left text-xs text-slate-600 hover:text-slate-900 cursor-pointer"
                     >
@@ -198,7 +195,7 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
         </table>
       </div>
       <p className="text-[11px] text-slate-500">
-        Worked out for you from assigned cases and approved logs: Done counts each assigned case once, on the day it was first approved; “+N own” are cases testers added themselves. Remarks and “+ cases” are optional.
+        Worked out for you from assigned cases and approved logs: QAT Done counts each assigned case once, on the day it was first approved; “+N own” are cases testers logged themselves — they earn points but don't move Carried Forward or %. Additions come from imported or assigned cases.
       </p>
 
       {importing && (
