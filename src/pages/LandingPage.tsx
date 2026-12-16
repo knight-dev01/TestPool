@@ -466,9 +466,16 @@ export function LandingPage({onNavigate}: LandingPageProps) {
               Sync payouts and logs to a Sheet only you can see. Optional.
             </p>
 
-            <GoogleConnectControl
-              onAuthChange={(connected) => setGoogleConnected(connected)}
-            />
+            {companyDriveConnected ? (
+              <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+                Connected through your company Drive: each campaign’s sheet is created and kept in sync on the server, so
+                it stays connected when you switch pages, reload or open Workpool.
+              </p>
+            ) : (
+              <GoogleConnectControl
+                onAuthChange={(connected) => setGoogleConnected(connected)}
+              />
+            )}
 
             {googleConnected && (
               <div className="mt-5 pt-4 border-t border-slate-200">

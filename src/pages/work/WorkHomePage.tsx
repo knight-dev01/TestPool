@@ -2,6 +2,7 @@ import {ArrowRight, Check, ClipboardCheck, Clock, Copy, Flame, Plus, Trophy, Use
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {AppShell} from '../../components/AppShell.tsx';
 import {CompanyAdminsCard} from '../../components/CompanyAdminsCard.tsx';
+import {CompanyDriveCard} from '../../components/CompanyDriveCard.tsx';
 import {CompanyWhatsAppCard} from '../../components/CompanyWhatsAppCard.tsx';
 import {WorkLogArt} from '../../components/Illustrations.tsx';
 import {WhatsAppContactCard} from '../../components/WhatsAppContactCard.tsx';
@@ -238,6 +239,9 @@ export function WorkHomePage({onNavigate}: Props) {
           <>
             <WorkpoolStaffSection boards={rows ?? []} companyName={user?.companyName} onBoardsChanged={load} />
             <section className="grid gap-5 lg:grid-cols-2">
+              <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                <CompanyDriveCard product="workpool" />
+              </div>
               <CompanyWhatsAppCard />
               <CompanyAdminsCard />
             </section>

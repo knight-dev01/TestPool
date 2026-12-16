@@ -1733,6 +1733,27 @@ var DriveClient = class {
       { method: "POST", body: JSON.stringify({ role: "reader", type: "anyone" }) }
     );
   }
+  /** Create an empty Google Sheet inside a folder; returns its id. */
+  async createSpreadsheetIn(name, parentId, key) {
+    const data = await this.call(`${DRIVE_API}/files?fields=id`, {
+      method: "POST",
+      body: JSON.stringify({
+        name: safeDriveName(name),
+        mimeType: "application/vnd.google-apps.spreadsheet",
+        parents: [parentId],
+        appProperties: { tpKey: key }
+      })
+    });
+    return data.id;
+  }
+  /** A file TestPool created, found by its key (not trashed), or null. */
+  async findFileByKey(key) {
+    const query = `appProperties has { key='tpKey' and value='${q(key)}' } and trashed=false`;
+    const data = await this.call(
+      `${DRIVE_API}/files?${new URLSearchParams({ q: query, fields: "files(id)", pageSize: "1", spaces: "drive" })}`
+    );
+    return data.files?.[0]?.id ?? null;
+  }
   /** Move a file or folder (and everything in it) to the Drive trash. */
   async trashFile(fileId) {
     await this.call(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=id`, {
@@ -1804,6 +1825,465 @@ function isGoogleUploadSessionUrl(url) {
   } catch {
     return false;
   }
+}
+
+// src/lib/sheetValues.ts
+var QAT_SHEET_HEADER = [
+  "Date",
+  "QAT Name",
+  "QAT Count",
+  "QAT Brought Forward",
+  "Additions",
+  "Available",
+  "QAT Done",
+  "Carried Forward",
+  "Pass Count",
+  "Fail Count",
+  "Remark",
+  "Pts Earned",
+  "Percentage Completions",
+  "Own Cases",
+  "Waiting Review"
+];
+function buildQatRows(campaign, today = getLocalDateString()) {
+  const last = campaign.endDate && campaign.endDate < today ? campaign.endDate : today;
+  const rows = [QAT_SHEET_HEADER];
+  for (let d = campaign.startDate, n = 0; d <= last && n < 400; d = addDaysToDateStr(d, 1), n++) {
+    for (const r of qatRowsForDay(campaign, d)) {
+      rows.push([
+        d,
+        r.name,
+        r.qatCount,
+        r.broughtForward,
+        r.additions,
+        r.available,
+        r.done,
+        r.carriedForward,
+        r.pass,
+        r.fail,
+        r.remark,
+        r.points,
+        r.completion === null ? "" : `${r.completion}%`,
+        r.extras,
+        r.waiting
+      ]);
+    }
+  }
+  return rows;
+}
+function buildCaseRows(campaign) {
+  const rows = [
+    ["Case ID", "Title", "Module", "Priority", "Tester", "Assigned On", "Source", "Status", "Done On", "Log #"]
+  ];
+  for (const t of campaign.testers) {
+    const tasks = campaign.assignments?.[t.id]?.tasks ?? [];
+    if (!tasks.length) continue;
+    const mine = campaign.logs.filter((l) => l.testerId === t.id).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+    for (const task of tasks) {
+      const key = `task:${task.id}`;
+      const logs = mine.filter((l) => caseKeyOf(l, tasks) === key);
+      const done = logs.find((l) => isLogCounted(l));
+      const waiting = logs.find((l) => l.reviewStatus === "pending");
+      const sent = logs.find((l) => l.reviewStatus === "changes");
+      rows.push([
+        task.caseId || "",
+        task.title,
+        task.module || "",
+        task.priority || "",
+        t.name,
+        task.assignedOn || campaign.startDate,
+        task.source === "import" ? "Imported" : "Assigned",
+        done ? "Done" : waiting ? "Waiting review" : sent ? "Sent back" : "To do",
+        done ? done.date : "",
+        (done ?? waiting ?? sent)?.testCaseId || ""
+      ]);
+    }
+  }
+  return rows;
+}
+function buildSheetValues(campaign, summary) {
+  const sharingMode = campaign.sharingMode || "auto";
+  const sharingLabel = sharingMode === "manual_percent" ? "Manual % Split" : sharingMode === "manual_amount" ? "Manual Amounts" : "Automatic Formula";
+  const payoutsRows = [
+    [
+      "Rank",
+      "Tester",
+      "Role",
+      "Days Logged",
+      "Cases Logged",
+      "Total Points",
+      `Daily Allowance (${campaign.currency})`,
+      "Share %",
+      `Performance Share (${campaign.currency})`,
+      `Exact Total (${campaign.currency})`,
+      `Rounded Payout (${campaign.currency})`,
+      "Calculation Mode"
+    ],
+    ...summary.standings.map((s) => [
+      s.rank,
+      s.tester.name,
+      s.tester.role,
+      s.daysLogged,
+      s.casesCount,
+      s.totalXp,
+      Math.round(s.participationMoney),
+      typeof s.manualSharePercent === "number" ? `${s.manualSharePercent}%` : "Auto",
+      Math.round(s.performanceShare),
+      Math.round(s.totalEarnings),
+      s.roundedPayout,
+      sharingLabel
+    ])
+  ];
+  const sortedLogs = [...campaign.logs].sort(
+    (a, b) => a.createdAt.localeCompare(b.createdAt)
+  );
+  const latestLog = sortedLogs[sortedLogs.length - 1];
+  const customFields = campaign.customFields ?? [];
+  const logRows = [
+    [
+      "TestPool",
+      "Project Name:",
+      campaign.projectName || campaign.name,
+      "",
+      "Test Designed by:",
+      latestLog?.testDesignedBy || campaign.ownerName,
+      "",
+      "Pre-condition",
+      latestLog?.prerequisite || "See row"
+    ],
+    [
+      "",
+      "Module Name:",
+      campaign.moduleName || latestLog?.moduleName || "\u2014",
+      "",
+      "Test Designed date:",
+      latestLog?.testDesignedDate || campaign.startDate,
+      "",
+      "Dependencies:",
+      latestLog?.dependencies || "See row"
+    ],
+    [
+      "",
+      "Release Version:",
+      campaign.releaseVersion || latestLog?.releaseVersion || "v1.0",
+      "",
+      "Campaign Config:",
+      `v${campaign.version ?? 1}`,
+      "",
+      "Test Priority:",
+      "See row"
+    ],
+    [
+      "",
+      "Shared Evidence Drive:",
+      campaign.googleDriveFolderUrl || "Individual Drive links",
+      "",
+      "Test Execution date:",
+      `${campaign.startDate} to ${campaign.endDate}`
+    ],
+    [],
+    [
+      "Test Case#",
+      "Test Title",
+      "Test Summary",
+      "Test Steps",
+      "Test Data",
+      "Expected Result",
+      "Post-condition",
+      "Actual Result",
+      "Status",
+      "Module Name",
+      "Release Version",
+      "Test Designed by",
+      "Test Designed date",
+      "Test Executed by",
+      "Test Execution date",
+      "Pre-condition",
+      "Dependencies",
+      "Test Priority",
+      "Severity",
+      "Duplicate",
+      "Points",
+      "Google Drive Evidence",
+      "Evidence Shows",
+      "Log Version",
+      ...customFields.map((cf) => cf.label),
+      "Submitted At"
+    ],
+    ...sortedLogs.map((l) => [
+      l.testCaseId,
+      l.testTitle || "",
+      l.description,
+      l.steps,
+      l.inputs,
+      l.expectedOutput,
+      l.postCondition || "",
+      l.actualOutput,
+      l.testResult,
+      l.moduleName || campaign.moduleName || "",
+      l.releaseVersion || campaign.releaseVersion || "",
+      l.testDesignedBy || l.testerName,
+      l.testDesignedDate || l.date,
+      l.testerName,
+      l.date,
+      l.prerequisite,
+      l.dependencies || "",
+      l.priority,
+      l.severity,
+      l.isDuplicate ? "YES" : "NO",
+      l.xp,
+      [
+        l.screenshotUrl || "",
+        ...(l.evidenceFiles || []).slice(1).map(
+          (f) => f.fileId ? `https://drive.google.com/file/d/${encodeURIComponent(f.fileId)}/view` : ""
+        )
+      ].filter(Boolean).join(" "),
+      l.evidenceNote || "",
+      `v${l.version ?? 1}`,
+      ...customFields.map((cf) => l.customValues?.[cf.id] ?? ""),
+      l.createdAt
+    ])
+  ];
+  const p = campaign.pointsConfig;
+  const rulesRows = [
+    ["Setting", "Value"],
+    ["Campaign Name", campaign.name],
+    ["Campaign Version", `v${campaign.version ?? 1}`],
+    ["Project Name", campaign.projectName || campaign.name],
+    ["Module Name", campaign.moduleName || "\u2014"],
+    ["Release Version", campaign.releaseVersion || "v1.0"],
+    ["Shared Evidence Drive", campaign.googleDriveFolderUrl || "Not linked"],
+    ["Custom Fields Count", customFields.length],
+    ["Sharing Mode", sharingLabel],
+    ["Invite Code", campaign.inviteCode],
+    ["Dates", `${campaign.startDate} to ${campaign.endDate}`],
+    ["Team Pool (Offline)", formatCurrencyExact(campaign.totalPool, campaign.currency)],
+    [
+      "Daily Allowance",
+      campaign.allowanceMode === "shared" && (campaign.dailyPot ?? 0) > 0 ? `${formatCurrencyExact(campaign.dailyPot ?? 0, campaign.currency)} daily pot, shared by that day's loggers` : formatCurrencyExact(campaign.dailyRate, campaign.currency)
+    ],
+    [
+      "Max Participation",
+      formatCurrencyExact(campaign.maxParticipation, campaign.currency)
+    ],
+    ["Full-Sprint Bonus Pts", campaign.streakBonus],
+    ["Min Days to Qualify", campaign.minDaysToQualify],
+    ["Rounding Step", campaign.roundingStep],
+    ["Critical (Full / Dup)", `${p.criticalFull} / ${p.criticalDup}`],
+    ["Major (Full / Dup)", `${p.majorFull} / ${p.majorDup}`],
+    ["Improvement (Full / Dup)", `${p.improvementFull} / ${p.improvementDup}`],
+    ["Minor (Full / Dup)", `${p.minorFull} / ${p.minorDup}`],
+    ["Pass Pts", p.pass]
+  ];
+  return { payoutsRows, logRows, rulesRows, qatRows: buildQatRows(campaign), caseRows: buildCaseRows(campaign) };
+}
+
+// server/googleSheets.ts
+var SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets";
+var TABS = ["Payouts", "Logs", "Rules", "QAT", "Test cases"];
+function tabRange(tab, start = "A1") {
+  return `'${tab.replace(/'/g, "''")}'!${start}`;
+}
+function campaignTabPrefix(name) {
+  return name.replace(/[\[\]:*?/\\]+/g, "-").trim().slice(0, 60) || "Campaign";
+}
+function tabsFor(prefix) {
+  return prefix ? TABS.map((t) => `${prefix} \xB7 ${t}`) : TABS;
+}
+async function canOpenSpreadsheet(token, spreadsheetId) {
+  try {
+    const res = await fetch(
+      `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}?fields=spreadsheetId`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+async function createCampaignSpreadsheetServer(token, title) {
+  const res = await fetch(SHEETS_API, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      properties: { title },
+      sheets: TABS.map((t) => ({ properties: { title: t } }))
+    })
+  });
+  if (!res.ok) {
+    throw new Error(`Could not create a Google Sheet in the company Drive (${res.status}).`);
+  }
+  const data = await res.json();
+  if (!data.spreadsheetId) {
+    throw new Error("Google did not return a spreadsheet id.");
+  }
+  return {
+    id: data.spreadsheetId,
+    url: data.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${data.spreadsheetId}`
+  };
+}
+async function writeCampaignToSpreadsheet(spreadsheetId, token, campaign, summary, tabPrefix) {
+  const auth = { Authorization: `Bearer ${token}` };
+  const tabs = tabsFor(tabPrefix);
+  const metaRes = await fetch(
+    `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties.title`,
+    { headers: auth }
+  );
+  if (!metaRes.ok) {
+    throw new Error(`Could not open the linked Google Sheet (${metaRes.status}).`);
+  }
+  const meta = await metaRes.json();
+  const existingTitles = new Set(
+    (meta.sheets ?? []).map((s) => s.properties?.title).filter((t) => Boolean(t))
+  );
+  const needed = tabs.filter((title) => !existingTitles.has(title));
+  if (needed.length > 0) {
+    const addRes = await fetch(
+      `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+      {
+        method: "POST",
+        headers: { ...auth, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          requests: needed.map((title) => ({ addSheet: { properties: { title } } }))
+        })
+      }
+    );
+    if (!addRes.ok) {
+      throw new Error(`Could not add sheet tabs (${addRes.status}).`);
+    }
+  }
+  const clearRes = await fetch(
+    `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}/values:batchClear`,
+    {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ ranges: tabs.map((t) => tabRange(t, "A:Z")) })
+    }
+  );
+  if (!clearRes.ok) {
+    throw new Error(`Could not clear the sheet before syncing (${clearRes.status}).`);
+  }
+  const { payoutsRows, logRows, rulesRows, qatRows, caseRows } = buildSheetValues(campaign, summary);
+  const updateRes = await fetch(
+    `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}/values:batchUpdate`,
+    {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        valueInputOption: "USER_ENTERED",
+        data: [
+          { range: tabRange(tabs[0]), values: payoutsRows },
+          { range: tabRange(tabs[1]), values: logRows },
+          { range: tabRange(tabs[2]), values: rulesRows },
+          { range: tabRange(tabs[3]), values: qatRows },
+          { range: tabRange(tabs[4]), values: caseRows }
+        ]
+      })
+    }
+  );
+  if (!updateRes.ok) {
+    throw new Error(`Failed to write rows to the Google Sheet (${updateRes.status}).`);
+  }
+}
+async function writeTabsToSpreadsheet(spreadsheetId, token, tabs) {
+  const auth = { Authorization: `Bearer ${token}` };
+  const base = `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}`;
+  const metaRes = await fetch(`${base}?fields=sheets.properties.title`, { headers: auth });
+  if (!metaRes.ok) throw new Error(`Could not open the Workpool Google Sheet (${metaRes.status}).`);
+  const meta = await metaRes.json();
+  const existing = new Set((meta.sheets ?? []).map((s) => s.properties?.title).filter(Boolean));
+  const missing = tabs.map((t) => t.title).filter((t) => !existing.has(t));
+  if (missing.length) {
+    const r = await fetch(`${base}:batchUpdate`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ requests: missing.map((title) => ({ addSheet: { properties: { title } } })) })
+    });
+    if (!r.ok) throw new Error(`Could not add sheet tabs (${r.status}).`);
+  }
+  const clear = await fetch(`${base}/values:batchClear`, {
+    method: "POST",
+    headers: { ...auth, "Content-Type": "application/json" },
+    body: JSON.stringify({ ranges: tabs.map((t) => tabRange(t.title, "A:Z")) })
+  });
+  if (!clear.ok) throw new Error(`Could not clear the sheet before writing (${clear.status}).`);
+  const write = await fetch(`${base}/values:batchUpdate`, {
+    method: "POST",
+    headers: { ...auth, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      valueInputOption: "USER_ENTERED",
+      data: tabs.map((t) => ({ range: tabRange(t.title), values: t.rows }))
+    })
+  });
+  if (!write.ok) throw new Error(`Failed to write the Workpool Google Sheet (${write.status}).`);
+}
+
+// server/workSheets.ts
+var STATUS = {
+  pending: "Waiting for review",
+  approved: "Approved",
+  rejected: "Not approved",
+  changes: "Sent back"
+};
+function boardSheetTabs(board, summary, items, periods) {
+  const prefix = campaignTabPrefix(board.name);
+  const dept = (id) => board.members.find((m) => m.id === id)?.team ?? "";
+  const leaderboard = [
+    [`${board.name} \xB7 ${summary.from} to ${summary.to}`],
+    ["Rank", "Name", "Department", "Points", "Approved logs", "Waiting", "Active days", "Streak", "Level", "All-time points", "Qualifies"],
+    ...summary.standings.map((s) => [
+      s.rank,
+      s.member.name,
+      s.member.team ?? "",
+      s.points,
+      s.approvedCount,
+      s.pendingCount,
+      s.activeDays,
+      s.streak,
+      s.level.current.name,
+      s.allTimePoints,
+      s.qualifies ? "Yes" : "No"
+    ])
+  ];
+  if (summary.teams.length) {
+    leaderboard.push([], ["Department", "Points", "People"]);
+    for (const t of summary.teams) leaderboard.push([t.team, t.points, t.members]);
+  }
+  const logs = [
+    ["Day", "Person", "Department", "Task / type", "Title", "Quantity", "Status", "Points", "Reviewed by", "Review note", "Note", "Proof", "Logged at"],
+    ...[...items].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt)).map((i) => [
+      i.date,
+      i.memberName,
+      dept(i.memberId),
+      i.workTypeLabel,
+      i.title,
+      i.quantity,
+      STATUS[i.status],
+      i.status === "approved" ? i.points : 0,
+      i.reviewerName ?? "",
+      i.reviewNote ?? "",
+      i.note ?? "",
+      (i.evidence ?? []).map((e) => e.url).join(" "),
+      i.createdAt
+    ])
+  ];
+  const months = [
+    ["Period", "From", "To", "Rank", "Name", "Department", "Points", "Approved logs", "Active days", "Qualifies", "All-time points"]
+  ];
+  for (const p of periods) {
+    for (const r of p.results) {
+      months.push([p.key, p.from, p.to, r.rank, r.name, r.team ?? "", r.points, r.approvedCount, r.activeDays, r.qualifies ? "Yes" : "No", r.allTimePoints]);
+    }
+  }
+  if (months.length === 1) months.push(["No closed periods yet: totals are saved here when each week or month closes."]);
+  return [
+    { title: `${prefix} \xB7 Leaderboard`, rows: leaderboard },
+    { title: `${prefix} \xB7 Logs`, rows: logs },
+    { title: `${prefix} \xB7 Months`, rows: months }
+  ];
 }
 
 // server/workRoutes.ts
@@ -1953,7 +2433,7 @@ function registerWorkRoutes(app, deps) {
     ...board,
     canManage: admin,
     members: admin ? board.members : board.members.map(({ email: _e, ...m }) => m),
-    ...admin ? {} : { removedIds: void 0 }
+    ...admin ? {} : { removedIds: void 0, sheetUrl: void 0, sheetSyncedAt: void 0 }
   });
   async function closeDuePeriods(db, board, today) {
     const closed = new Set((await db.listPeriods(board.id)).map((p) => p.key));
@@ -2524,12 +3004,42 @@ function registerWorkRoutes(app, deps) {
       };
     }, statsDelta);
     const closed = new Set((await db.listPeriods(board.id)).map((p) => p.key));
+    if (decision === "approve") await maybeSyncSheet(db, board.id);
     res.json({
       item,
       // Reviewing work from a closed month changes all-time points, not that month's record.
       lateForClosedPeriod: !isDateOpen(board, existing.date, closed)
     });
   }));
+  async function syncBoardSheet(db, board) {
+    if (!deps.syncSheet) return null;
+    const today = getLocalDateString();
+    const summary = summarizeSprint(board, await db.listStats(board.id), today);
+    const items = await db.listItems(board.id, { limit: 5e3 });
+    const periods = await db.listPeriods(board.id);
+    const result = await deps.syncSheet(board, boardSheetTabs(board, summary, items, periods));
+    if (!result) return null;
+    await db.updateSprint(board.id, (b) => ({ ...b, sheetUrl: result.url, sheetSyncedAt: (/* @__PURE__ */ new Date()).toISOString() }));
+    return result.url;
+  }
+  app.post("/api/work/boards/:id/sheet", deps.requireAuth, handle(async (req, res, db) => {
+    const { board } = await loadBoard(db, req, true);
+    const url = await syncBoardSheet(db, board);
+    if (!url) {
+      throw new WorkError(409, "Connect the company Google Drive first (the \u201CCompany Google Drive\u201D card on the Workpool home), then try again.");
+    }
+    res.json({ url, syncedAt: (/* @__PURE__ */ new Date()).toISOString() });
+  }));
+  async function maybeSyncSheet(db, boardId) {
+    try {
+      const board = await db.getSprint(boardId);
+      if (!board?.sheetUrl) return;
+      if (board.sheetSyncedAt && Date.now() - Date.parse(board.sheetSyncedAt) < 2 * 6e4) return;
+      await syncBoardSheet(db, board);
+    } catch (err) {
+      console.error("Workpool sheet auto-sync failed:", err);
+    }
+  }
   app.get("/api/work/boards/:id/periods", deps.requireAuth, handle(async (req, res, db) => {
     const { board } = await loadBoard(db, req);
     await closeDuePeriods(db, board, getLocalDateString());
@@ -2795,368 +3305,6 @@ async function checkEmbeddable(url, ourOrigin) {
   }
 }
 
-// src/lib/sheetValues.ts
-var QAT_SHEET_HEADER = [
-  "Date",
-  "QAT Name",
-  "QAT Count",
-  "QAT Brought Forward",
-  "Additions",
-  "Available",
-  "QAT Done",
-  "Carried Forward",
-  "Pass Count",
-  "Fail Count",
-  "Remark",
-  "Pts Earned",
-  "Percentage Completions",
-  "Own Cases",
-  "Waiting Review"
-];
-function buildQatRows(campaign, today = getLocalDateString()) {
-  const last = campaign.endDate && campaign.endDate < today ? campaign.endDate : today;
-  const rows = [QAT_SHEET_HEADER];
-  for (let d = campaign.startDate, n = 0; d <= last && n < 400; d = addDaysToDateStr(d, 1), n++) {
-    for (const r of qatRowsForDay(campaign, d)) {
-      rows.push([
-        d,
-        r.name,
-        r.qatCount,
-        r.broughtForward,
-        r.additions,
-        r.available,
-        r.done,
-        r.carriedForward,
-        r.pass,
-        r.fail,
-        r.remark,
-        r.points,
-        r.completion === null ? "" : `${r.completion}%`,
-        r.extras,
-        r.waiting
-      ]);
-    }
-  }
-  return rows;
-}
-function buildCaseRows(campaign) {
-  const rows = [
-    ["Case ID", "Title", "Module", "Priority", "Tester", "Assigned On", "Source", "Status", "Done On", "Log #"]
-  ];
-  for (const t of campaign.testers) {
-    const tasks = campaign.assignments?.[t.id]?.tasks ?? [];
-    if (!tasks.length) continue;
-    const mine = campaign.logs.filter((l) => l.testerId === t.id).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
-    for (const task of tasks) {
-      const key = `task:${task.id}`;
-      const logs = mine.filter((l) => caseKeyOf(l, tasks) === key);
-      const done = logs.find((l) => isLogCounted(l));
-      const waiting = logs.find((l) => l.reviewStatus === "pending");
-      const sent = logs.find((l) => l.reviewStatus === "changes");
-      rows.push([
-        task.caseId || "",
-        task.title,
-        task.module || "",
-        task.priority || "",
-        t.name,
-        task.assignedOn || campaign.startDate,
-        task.source === "import" ? "Imported" : "Assigned",
-        done ? "Done" : waiting ? "Waiting review" : sent ? "Sent back" : "To do",
-        done ? done.date : "",
-        (done ?? waiting ?? sent)?.testCaseId || ""
-      ]);
-    }
-  }
-  return rows;
-}
-function buildSheetValues(campaign, summary) {
-  const sharingMode = campaign.sharingMode || "auto";
-  const sharingLabel = sharingMode === "manual_percent" ? "Manual % Split" : sharingMode === "manual_amount" ? "Manual Amounts" : "Automatic Formula";
-  const payoutsRows = [
-    [
-      "Rank",
-      "Tester",
-      "Role",
-      "Days Logged",
-      "Cases Logged",
-      "Total Points",
-      `Daily Allowance (${campaign.currency})`,
-      "Share %",
-      `Performance Share (${campaign.currency})`,
-      `Exact Total (${campaign.currency})`,
-      `Rounded Payout (${campaign.currency})`,
-      "Calculation Mode"
-    ],
-    ...summary.standings.map((s) => [
-      s.rank,
-      s.tester.name,
-      s.tester.role,
-      s.daysLogged,
-      s.casesCount,
-      s.totalXp,
-      Math.round(s.participationMoney),
-      typeof s.manualSharePercent === "number" ? `${s.manualSharePercent}%` : "Auto",
-      Math.round(s.performanceShare),
-      Math.round(s.totalEarnings),
-      s.roundedPayout,
-      sharingLabel
-    ])
-  ];
-  const sortedLogs = [...campaign.logs].sort(
-    (a, b) => a.createdAt.localeCompare(b.createdAt)
-  );
-  const latestLog = sortedLogs[sortedLogs.length - 1];
-  const customFields = campaign.customFields ?? [];
-  const logRows = [
-    [
-      "TestPool",
-      "Project Name:",
-      campaign.projectName || campaign.name,
-      "",
-      "Test Designed by:",
-      latestLog?.testDesignedBy || campaign.ownerName,
-      "",
-      "Pre-condition",
-      latestLog?.prerequisite || "See row"
-    ],
-    [
-      "",
-      "Module Name:",
-      campaign.moduleName || latestLog?.moduleName || "\u2014",
-      "",
-      "Test Designed date:",
-      latestLog?.testDesignedDate || campaign.startDate,
-      "",
-      "Dependencies:",
-      latestLog?.dependencies || "See row"
-    ],
-    [
-      "",
-      "Release Version:",
-      campaign.releaseVersion || latestLog?.releaseVersion || "v1.0",
-      "",
-      "Campaign Config:",
-      `v${campaign.version ?? 1}`,
-      "",
-      "Test Priority:",
-      "See row"
-    ],
-    [
-      "",
-      "Shared Evidence Drive:",
-      campaign.googleDriveFolderUrl || "Individual Drive links",
-      "",
-      "Test Execution date:",
-      `${campaign.startDate} to ${campaign.endDate}`
-    ],
-    [],
-    [
-      "Test Case#",
-      "Test Title",
-      "Test Summary",
-      "Test Steps",
-      "Test Data",
-      "Expected Result",
-      "Post-condition",
-      "Actual Result",
-      "Status",
-      "Module Name",
-      "Release Version",
-      "Test Designed by",
-      "Test Designed date",
-      "Test Executed by",
-      "Test Execution date",
-      "Pre-condition",
-      "Dependencies",
-      "Test Priority",
-      "Severity",
-      "Duplicate",
-      "Points",
-      "Google Drive Evidence",
-      "Evidence Shows",
-      "Log Version",
-      ...customFields.map((cf) => cf.label),
-      "Submitted At"
-    ],
-    ...sortedLogs.map((l) => [
-      l.testCaseId,
-      l.testTitle || "",
-      l.description,
-      l.steps,
-      l.inputs,
-      l.expectedOutput,
-      l.postCondition || "",
-      l.actualOutput,
-      l.testResult,
-      l.moduleName || campaign.moduleName || "",
-      l.releaseVersion || campaign.releaseVersion || "",
-      l.testDesignedBy || l.testerName,
-      l.testDesignedDate || l.date,
-      l.testerName,
-      l.date,
-      l.prerequisite,
-      l.dependencies || "",
-      l.priority,
-      l.severity,
-      l.isDuplicate ? "YES" : "NO",
-      l.xp,
-      [
-        l.screenshotUrl || "",
-        ...(l.evidenceFiles || []).slice(1).map(
-          (f) => f.fileId ? `https://drive.google.com/file/d/${encodeURIComponent(f.fileId)}/view` : ""
-        )
-      ].filter(Boolean).join(" "),
-      l.evidenceNote || "",
-      `v${l.version ?? 1}`,
-      ...customFields.map((cf) => l.customValues?.[cf.id] ?? ""),
-      l.createdAt
-    ])
-  ];
-  const p = campaign.pointsConfig;
-  const rulesRows = [
-    ["Setting", "Value"],
-    ["Campaign Name", campaign.name],
-    ["Campaign Version", `v${campaign.version ?? 1}`],
-    ["Project Name", campaign.projectName || campaign.name],
-    ["Module Name", campaign.moduleName || "\u2014"],
-    ["Release Version", campaign.releaseVersion || "v1.0"],
-    ["Shared Evidence Drive", campaign.googleDriveFolderUrl || "Not linked"],
-    ["Custom Fields Count", customFields.length],
-    ["Sharing Mode", sharingLabel],
-    ["Invite Code", campaign.inviteCode],
-    ["Dates", `${campaign.startDate} to ${campaign.endDate}`],
-    ["Team Pool (Offline)", formatCurrencyExact(campaign.totalPool, campaign.currency)],
-    [
-      "Daily Allowance",
-      campaign.allowanceMode === "shared" && (campaign.dailyPot ?? 0) > 0 ? `${formatCurrencyExact(campaign.dailyPot ?? 0, campaign.currency)} daily pot, shared by that day's loggers` : formatCurrencyExact(campaign.dailyRate, campaign.currency)
-    ],
-    [
-      "Max Participation",
-      formatCurrencyExact(campaign.maxParticipation, campaign.currency)
-    ],
-    ["Full-Sprint Bonus Pts", campaign.streakBonus],
-    ["Min Days to Qualify", campaign.minDaysToQualify],
-    ["Rounding Step", campaign.roundingStep],
-    ["Critical (Full / Dup)", `${p.criticalFull} / ${p.criticalDup}`],
-    ["Major (Full / Dup)", `${p.majorFull} / ${p.majorDup}`],
-    ["Improvement (Full / Dup)", `${p.improvementFull} / ${p.improvementDup}`],
-    ["Minor (Full / Dup)", `${p.minorFull} / ${p.minorDup}`],
-    ["Pass Pts", p.pass]
-  ];
-  return { payoutsRows, logRows, rulesRows, qatRows: buildQatRows(campaign), caseRows: buildCaseRows(campaign) };
-}
-
-// server/googleSheets.ts
-var SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets";
-var TABS = ["Payouts", "Logs", "Rules", "QAT", "Test cases"];
-function tabRange(tab, start = "A1") {
-  return `'${tab.replace(/'/g, "''")}'!${start}`;
-}
-function campaignTabPrefix(name) {
-  return name.replace(/[\[\]:*?/\\]+/g, "-").trim().slice(0, 60) || "Campaign";
-}
-function tabsFor(prefix) {
-  return prefix ? TABS.map((t) => `${prefix} \xB7 ${t}`) : TABS;
-}
-async function canOpenSpreadsheet(token, spreadsheetId) {
-  try {
-    const res = await fetch(
-      `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}?fields=spreadsheetId`,
-      { headers: { Authorization: `Bearer ${token}` } }
-    );
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
-async function createCampaignSpreadsheetServer(token, title) {
-  const res = await fetch(SHEETS_API, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      properties: { title },
-      sheets: TABS.map((t) => ({ properties: { title: t } }))
-    })
-  });
-  if (!res.ok) {
-    throw new Error(`Could not create a Google Sheet in the company Drive (${res.status}).`);
-  }
-  const data = await res.json();
-  if (!data.spreadsheetId) {
-    throw new Error("Google did not return a spreadsheet id.");
-  }
-  return {
-    id: data.spreadsheetId,
-    url: data.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${data.spreadsheetId}`
-  };
-}
-async function writeCampaignToSpreadsheet(spreadsheetId, token, campaign, summary, tabPrefix) {
-  const auth = { Authorization: `Bearer ${token}` };
-  const tabs = tabsFor(tabPrefix);
-  const metaRes = await fetch(
-    `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties.title`,
-    { headers: auth }
-  );
-  if (!metaRes.ok) {
-    throw new Error(`Could not open the linked Google Sheet (${metaRes.status}).`);
-  }
-  const meta = await metaRes.json();
-  const existingTitles = new Set(
-    (meta.sheets ?? []).map((s) => s.properties?.title).filter((t) => Boolean(t))
-  );
-  const needed = tabs.filter((title) => !existingTitles.has(title));
-  if (needed.length > 0) {
-    const addRes = await fetch(
-      `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
-      {
-        method: "POST",
-        headers: { ...auth, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          requests: needed.map((title) => ({ addSheet: { properties: { title } } }))
-        })
-      }
-    );
-    if (!addRes.ok) {
-      throw new Error(`Could not add sheet tabs (${addRes.status}).`);
-    }
-  }
-  const clearRes = await fetch(
-    `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}/values:batchClear`,
-    {
-      method: "POST",
-      headers: { ...auth, "Content-Type": "application/json" },
-      body: JSON.stringify({ ranges: tabs.map((t) => tabRange(t, "A:Z")) })
-    }
-  );
-  if (!clearRes.ok) {
-    throw new Error(`Could not clear the sheet before syncing (${clearRes.status}).`);
-  }
-  const { payoutsRows, logRows, rulesRows, qatRows, caseRows } = buildSheetValues(campaign, summary);
-  const updateRes = await fetch(
-    `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}/values:batchUpdate`,
-    {
-      method: "POST",
-      headers: { ...auth, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        valueInputOption: "USER_ENTERED",
-        data: [
-          { range: tabRange(tabs[0]), values: payoutsRows },
-          { range: tabRange(tabs[1]), values: logRows },
-          { range: tabRange(tabs[2]), values: rulesRows },
-          { range: tabRange(tabs[3]), values: qatRows },
-          { range: tabRange(tabs[4]), values: caseRows }
-        ]
-      })
-    }
-  );
-  if (!updateRes.ok) {
-    throw new Error(`Failed to write rows to the Google Sheet (${updateRes.status}).`);
-  }
-}
-
 // src/lib/versioning.ts
 function isValidGoogleDriveUrl(raw) {
   const trimmed = cleanPastedUrl(raw);
@@ -3283,6 +3431,8 @@ function sanitizeUser(user) {
     companyDrive: _cd,
     companySheetId: _csid,
     companySheetUrl: _csurl,
+    workpoolSheetId: _wsid,
+    workpoolSheetUrl: _wsurl,
     pushSubscriptions: _psub,
     companyWhatsapp: _cw,
     companyWhatsappLabel: _cwl,
@@ -3430,6 +3580,28 @@ async function ensureCompanySheet(record, drive) {
   }
   const created = await createCampaignSpreadsheetServer(token, "TestPool - All Campaigns");
   return adopt(created.id, created.url);
+}
+async function syncWorkpoolSheet(board, tabs) {
+  const drive = await companyDriveFor(board.companyId);
+  if (!drive) return null;
+  const token = await drive.client.getAccessToken();
+  const company = await getUserByUid(board.companyId);
+  let id = company?.workpoolSheetId && await canOpenSpreadsheet(token, company.workpoolSheetId) ? company.workpoolSheetId : "";
+  const key = `wp:sheet:${board.companyId}`;
+  if (!id) id = await drive.client.findFileByKey(key) ?? "";
+  if (!id) {
+    const folder = await drive.client.ensureFolder(`wp:root:${board.companyId}`, "Workpool", null);
+    id = await drive.client.createSpreadsheetIn("Workpool - All Boards", folder, key);
+  }
+  const url = `https://docs.google.com/spreadsheets/d/${id}`;
+  if (company && company.workpoolSheetId !== id) {
+    company.workpoolSheetId = id;
+    company.workpoolSheetUrl = url;
+    company.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    await saveUserRecord(company);
+  }
+  await writeTabsToSpreadsheet(id, token, tabs);
+  return { url };
 }
 async function ensureDayFolder(client, record, tester, date) {
   const root = evidenceFolders.root(campaignCompanyId(record));
@@ -6867,9 +7039,7 @@ function createApiApp() {
           });
           return;
         }
-        const root = evidenceFolders.root(board.companyId);
-        const rootId = await drive.client.ensureFolder(root.key, root.name, null);
-        const poolId = await drive.client.ensureFolder(`wp:root:${board.companyId}`, "Workpool", rootId);
+        const poolId = await drive.client.ensureFolder(`wp:root:${board.companyId}`, "Workpool", null);
         const boardFolder = await drive.client.ensureFolder(`wp:board:${board.id}`, board.name, poolId);
         const parentId = await drive.client.ensureFolder(
           `wp:member:${board.id}:${authUser.uid}`,
@@ -7308,7 +7478,8 @@ function createApiApp() {
     getUser: getUserByUid,
     saveUser: saveUserRecord,
     companyIdOfUser,
-    companyMembers: companyMemberAccounts
+    companyMembers: companyMemberAccounts,
+    syncSheet: syncWorkpoolSheet
   });
   const moveTo = (to) => (req, res) => {
     const q2 = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : "";

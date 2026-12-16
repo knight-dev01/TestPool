@@ -160,6 +160,7 @@ export const workApi = {
       {decision, note, points},
     ),
 
+  syncSheet: (id: string) => call<{url: string; syncedAt: string}>('POST', `${b(id)}/sheet`, {}),
   periods: (id: string) => call<{periods: WorkPeriodRecord[]}>('GET', `${b(id)}/periods`),
   closePeriod: (id: string, key?: string) =>
     call<{period: WorkPeriodRecord}>('POST', `${b(id)}/periods/close`, key ? {key} : {}),

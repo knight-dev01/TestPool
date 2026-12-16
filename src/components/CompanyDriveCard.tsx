@@ -36,8 +36,11 @@ const REASON_HINT: Record<string, string> = {
  */
 export function CompanyDriveCard({
   onStatus,
+  product = 'testpool',
 }: {
   onStatus?: (status: CompanyDriveStatus) => void;
+  /** Wording for where it's shown; the connection itself is the company's, shared. */
+  product?: 'testpool' | 'workpool';
 }) {
   const [status, setStatus] = useState<CompanyDriveStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -107,16 +110,33 @@ export function CompanyDriveCard({
     <div className="space-y-2.5">
       <div className="flex items-center gap-2">
         <HardDrive className="w-4 h-4 text-slate-900" />
-        <span className="text-sm font-bold text-slate-900">Company evidence Drive</span>
+        <span className="text-sm font-bold text-slate-900">
+          {product === 'workpool' ? 'Company Google Drive' : 'Company evidence Drive'}
+        </span>
         {status?.connected && (
           <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
             Connected
           </span>
         )}
+        {status?.configured && !status.connected && (
+          <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-800">
+            Not connected
+          </span>
+        )}
       </div>
       <p className="text-xs text-slate-600">
-        Testers upload evidence here, sorted by campaign, tester and day. They can't open the folder.
+        {product === 'workpool'
+          ? 'Proof files go to the Workpool folder (Workpool / board / person) and the “Workpool - All Boards” sheet lives there too. One connection for the company, shared with TestPool; it stays connected until someone disconnects it.'
+          : 'Testers upload evidence here, sorted by campaign, tester and day. They can\'t open the folder. It stays connected until someone disconnects it.'}
       </p>
+      {status?.configured && !status.connected && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+          <strong>Drive is disconnected.</strong>{' '}
+          {product === 'workpool'
+            ? 'File proof uploads and Google Sheet updates are paused. Links still work. Connect again to resume.'
+            : 'Evidence uploads and automatic Google Sheet sync are paused. Connect again to resume.'}
+        </div>
+      )}
 
       {!status ? (
         <div className="text-xs text-slate-500">Checking…</div>

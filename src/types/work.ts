@@ -93,6 +93,10 @@ export interface WorkSprint {
   removedIds?: string[];
   /** Set by the server for the viewer. */
   canManage?: boolean;
+  /** The company's Workpool Google Sheet, once this board has been sent to it. */
+  sheetUrl?: string;
+  /** When this board's tabs were last written to the sheet. */
+  sheetSyncedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

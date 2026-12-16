@@ -365,6 +365,29 @@ export class DriveClient {
     );
   }
 
+  /** Create an empty Google Sheet inside a folder; returns its id. */
+  async createSpreadsheetIn(name: string, parentId: string, key: string): Promise<string> {
+    const data = await this.call<DriveFileMeta>(`${DRIVE_API}/files?fields=id`, {
+      method: 'POST',
+      body: JSON.stringify({
+        name: safeDriveName(name),
+        mimeType: 'application/vnd.google-apps.spreadsheet',
+        parents: [parentId],
+        appProperties: {tpKey: key},
+      }),
+    });
+    return data.id;
+  }
+
+  /** A file TestPool created, found by its key (not trashed), or null. */
+  async findFileByKey(key: string): Promise<string | null> {
+    const query = `appProperties has { key='tpKey' and value='${q(key)}' } and trashed=false`;
+    const data = await this.call<{files?: DriveFileMeta[]}>(
+      `${DRIVE_API}/files?${new URLSearchParams({q: query, fields: 'files(id)', pageSize: '1', spaces: 'drive'})}`,
+    );
+    return data.files?.[0]?.id ?? null;
+  }
+
   /** Move a file or folder (and everything in it) to the Drive trash. */
   async trashFile(fileId: string): Promise<void> {
     await this.call(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=id`, {

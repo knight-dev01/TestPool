@@ -47,7 +47,7 @@ import {
   signPayload,
   verifyPayload,
 } from './server/googleDrive.ts';
-import {canOpenSpreadsheet, campaignTabPrefix, createCampaignSpreadsheetServer, writeCampaignToSpreadsheet} from './server/googleSheets.ts';
+import {canOpenSpreadsheet, campaignTabPrefix, createCampaignSpreadsheetServer, writeCampaignToSpreadsheet, writeTabsToSpreadsheet} from './server/googleSheets.ts';
 import {
   addDaysToDateStr,
   calculateCampaignSummary,
@@ -221,6 +221,8 @@ function sanitizeUser(user: ServerUserRecord): AuthUser {
     companyDrive: _cd,
     companySheetId: _csid,
     companySheetUrl: _csurl,
+    workpoolSheetId: _wsid,
+    workpoolSheetUrl: _wsurl,
     pushSubscriptions: _psub,
     companyWhatsapp: _cw,
     companyWhatsappLabel: _cwl,
@@ -437,6 +439,37 @@ async function ensureCompanySheet(
   }
   const created = await createCampaignSpreadsheetServer(token, 'TestPool - All Campaigns');
   return adopt(created.id, created.url);
+}
+
+/**
+ * Workpool's own Google Sheet ("Workpool - All Boards"), in the Workpool
+ * Drive folder, separate from TestPool's sheet; same company Google account.
+ * Created once, remembered on the company record, re-found by key if lost.
+ */
+async function syncWorkpoolSheet(
+  board: {companyId: string},
+  tabs: {title: string; rows: (string | number)[][]}[],
+): Promise<{url: string} | null> {
+  const drive = await companyDriveFor(board.companyId);
+  if (!drive) return null;
+  const token = await drive.client.getAccessToken();
+  const company = await getUserByUid(board.companyId);
+  let id = company?.workpoolSheetId && (await canOpenSpreadsheet(token, company.workpoolSheetId)) ? company.workpoolSheetId : '';
+  const key = `wp:sheet:${board.companyId}`;
+  if (!id) id = (await drive.client.findFileByKey(key)) ?? '';
+  if (!id) {
+    const folder = await drive.client.ensureFolder(`wp:root:${board.companyId}`, 'Workpool', null);
+    id = await drive.client.createSpreadsheetIn('Workpool - All Boards', folder, key);
+  }
+  const url = `https://docs.google.com/spreadsheets/d/${id}`;
+  if (company && company.workpoolSheetId !== id) {
+    company.workpoolSheetId = id;
+    company.workpoolSheetUrl = url;
+    company.updatedAt = new Date().toISOString();
+    await saveUserRecord(company);
+  }
+  await writeTabsToSpreadsheet(id, token, tabs);
+  return {url};
 }
 
 /** TestPool / Campaign / Tester / Day N — created on first use. */
@@ -4904,9 +4937,8 @@ export function createApiApp(): Express {
           });
           return;
         }
-        const root = evidenceFolders.root(board.companyId);
-        const rootId = await drive.client.ensureFolder(root.key, root.name, null);
-        const poolId = await drive.client.ensureFolder(`wp:root:${board.companyId}`, 'Workpool', rootId);
+        // Workpool has its own top-level folder (Workpool / board / person), next to TestPool's.
+        const poolId = await drive.client.ensureFolder(`wp:root:${board.companyId}`, 'Workpool', null);
         const boardFolder = await drive.client.ensureFolder(`wp:board:${board.id}`, board.name, poolId);
         const parentId = await drive.client.ensureFolder(
           `wp:member:${board.id}:${authUser.uid}`,
@@ -5418,6 +5450,7 @@ export function createApiApp(): Express {
     saveUser: saveUserRecord,
     companyIdOfUser,
     companyMembers: companyMemberAccounts,
+    syncSheet: syncWorkpoolSheet,
   });
 
   // Workpool: older links move to their current address, keeping the query.

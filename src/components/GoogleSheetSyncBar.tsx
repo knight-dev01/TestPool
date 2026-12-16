@@ -1,6 +1,6 @@
 import {ExternalLink, FileSpreadsheet, RefreshCw} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
-import {createCampaignSheetApi, saveCampaignApi, syncCampaignSheetApi} from '../lib/api.ts';
+import {createCampaignSheetApi, getCompanyDriveApi, saveCampaignApi, syncCampaignSheetApi} from '../lib/api.ts';
 import {useAuth} from '../lib/auth.ts';
 import {
   createCampaignSpreadsheet,
@@ -38,6 +38,18 @@ export function GoogleSheetSyncBar({
   const [connected, setConnected] = useState(() =>
     Boolean(getGoogleAccessToken()),
   );
+  // The company Drive (server-side, refresh token) is the lasting connection;
+  // the browser sign-in above lives in memory only and is just a fallback.
+  const [companyDrive, setCompanyDrive] = useState<{configured: boolean; connected: boolean} | null>(null);
+  useEffect(() => {
+    let active = true;
+    getCompanyDriveApi()
+      .then((s) => active && setCompanyDrive(s))
+      .catch(() => active && setCompanyDrive(null));
+    return () => {
+      active = false;
+    };
+  }, []);
   const [confirmCreate, setConfirmCreate] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -198,7 +210,7 @@ export function GoogleSheetSyncBar({
                 Sync now
               </button>
             </>
-          ) : !connected ? (
+          ) : !connected && !companyDrive?.connected ? (
             <GoogleConnectControl
               compact
               onAuthChange={(isConn) => setConnected(isConn)}
@@ -216,6 +228,12 @@ export function GoogleSheetSyncBar({
         </div>
       </div>
 
+      {companyDrive?.configured && !companyDrive.connected && (
+        <p className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+          <strong>Company Drive is disconnected.</strong> {linked ? 'Automatic sync is paused. ' : ''}Reconnect it on the admin
+          home (Google Drive &amp; Sheets) so evidence uploads and sheet sync keep working without signing in again.
+        </p>
+      )}
       {linked && (
         <div className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-t border-slate-100 pt-3">
           <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 cursor-pointer select-none">

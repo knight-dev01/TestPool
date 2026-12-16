@@ -65,6 +65,7 @@ import type {
 } from '../src/types/work.ts';
 import {WorkError, getWorkStorage, type WorkStorage} from './workStorage.ts';
 import {driveFileUrl} from './googleDrive.ts';
+import {boardSheetTabs} from './workSheets.ts';
 
 type AuthedRequest = Request & {authUser?: AuthUser};
 
@@ -76,6 +77,11 @@ export interface WorkRouteDeps {
   companyIdOfUser: (u: {uid: string; accountRole: AccountRole; companyOwnerId?: string}) => string;
   /** Non-admin accounts in the admin's company (the same people QA campaigns use). */
   companyMembers: (admin: AuthUser) => Promise<ServerUserRecord[]>;
+  /**
+   * Writes a board's tabs to the company's Workpool Google Sheet. Returns the
+   * sheet's link, or null when the company Google Drive isn't connected.
+   */
+  syncSheet?: (board: WorkSprint, tabs: {title: string; rows: (string | number)[][]}[]) => Promise<{url: string} | null>;
 }
 
 /* ------------------------------------------------------------------ input */
@@ -266,7 +272,7 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
     ...board,
     canManage: admin,
     members: admin ? board.members : board.members.map(({email: _e, ...m}) => m),
-    ...(admin ? {} : {removedIds: undefined}),
+    ...(admin ? {} : {removedIds: undefined, sheetUrl: undefined, sheetSyncedAt: undefined}),
   });
 
   /**
@@ -918,12 +924,49 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
       };
     }, statsDelta);
     const closed = new Set((await db.listPeriods(board.id)).map((p) => p.key));
+    if (decision === 'approve') await maybeSyncSheet(db, board.id);
     res.json({
       item,
       // Reviewing work from a closed month changes all-time points, not that month's record.
       lateForClosedPeriod: !isDateOpen(board, existing.date, closed),
     });
   }));
+
+  /* ---------------------------------------------------- Google Sheet */
+
+  /** Write this board to the company's Workpool Google Sheet and remember when. */
+  async function syncBoardSheet(db: WorkStorage, board: WorkSprint): Promise<string | null> {
+    if (!deps.syncSheet) return null;
+    const today = getLocalDateString();
+    const summary = summarizeSprint(board, await db.listStats(board.id), today);
+    const items = await db.listItems(board.id, {limit: 5000});
+    const periods = await db.listPeriods(board.id);
+    const result = await deps.syncSheet(board, boardSheetTabs(board, summary, items, periods));
+    if (!result) return null;
+    await db.updateSprint(board.id, (b) => ({...b, sheetUrl: result.url, sheetSyncedAt: new Date().toISOString()}));
+    return result.url;
+  }
+
+  app.post('/api/work/boards/:id/sheet', deps.requireAuth, handle(async (req, res, db) => {
+    const {board} = await loadBoard(db, req, true);
+    const url = await syncBoardSheet(db, board);
+    if (!url) {
+      throw new WorkError(409, 'Connect the company Google Drive first (the “Company Google Drive” card on the Workpool home), then try again.');
+    }
+    res.json({url, syncedAt: new Date().toISOString()});
+  }));
+
+  /** After approvals: keep the sheet current, at most every 2 minutes, once a board has a sheet. */
+  async function maybeSyncSheet(db: WorkStorage, boardId: string) {
+    try {
+      const board = await db.getSprint(boardId);
+      if (!board?.sheetUrl) return;
+      if (board.sheetSyncedAt && Date.now() - Date.parse(board.sheetSyncedAt) < 2 * 60_000) return;
+      await syncBoardSheet(db, board);
+    } catch (err) {
+      console.error('Workpool sheet auto-sync failed:', err);
+    }
+  }
 
   /* ------------------------------------------------- periods and repair */
 

@@ -146,3 +146,44 @@ export async function writeCampaignToSpreadsheet(
     throw new Error(`Failed to write rows to the Google Sheet (${updateRes.status}).`);
   }
 }
+
+/**
+ * Writes whole tabs (created when missing, cleared, then filled). Used by
+ * Workpool's sheet, one set of tabs per board.
+ */
+export async function writeTabsToSpreadsheet(
+  spreadsheetId: string,
+  token: string,
+  tabs: {title: string; rows: (string | number)[][]}[],
+): Promise<void> {
+  const auth = {Authorization: `Bearer ${token}`};
+  const base = `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}`;
+  const metaRes = await fetch(`${base}?fields=sheets.properties.title`, {headers: auth});
+  if (!metaRes.ok) throw new Error(`Could not open the Workpool Google Sheet (${metaRes.status}).`);
+  const meta = (await metaRes.json()) as {sheets?: Array<{properties?: {title?: string}}>};
+  const existing = new Set((meta.sheets ?? []).map((s) => s.properties?.title).filter(Boolean) as string[]);
+  const missing = tabs.map((t) => t.title).filter((t) => !existing.has(t));
+  if (missing.length) {
+    const r = await fetch(`${base}:batchUpdate`, {
+      method: 'POST',
+      headers: {...auth, 'Content-Type': 'application/json'},
+      body: JSON.stringify({requests: missing.map((title) => ({addSheet: {properties: {title}}}))}),
+    });
+    if (!r.ok) throw new Error(`Could not add sheet tabs (${r.status}).`);
+  }
+  const clear = await fetch(`${base}/values:batchClear`, {
+    method: 'POST',
+    headers: {...auth, 'Content-Type': 'application/json'},
+    body: JSON.stringify({ranges: tabs.map((t) => tabRange(t.title, 'A:Z'))}),
+  });
+  if (!clear.ok) throw new Error(`Could not clear the sheet before writing (${clear.status}).`);
+  const write = await fetch(`${base}/values:batchUpdate`, {
+    method: 'POST',
+    headers: {...auth, 'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      valueInputOption: 'USER_ENTERED',
+      data: tabs.map((t) => ({range: tabRange(t.title), values: t.rows})),
+    }),
+  });
+  if (!write.ok) throw new Error(`Failed to write the Workpool Google Sheet (${write.status}).`);
+}

@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.33.2',
+    title: 'Google Sheets Stay Connected',
+    highlights: [
+      'With the company Drive connected, campaign sheets are created and synced on the server, so nothing drops when you reload, switch pages or open Workpool. The browser Google sign-in is only needed when there is no company Drive.',
+      'A clear “Not connected” warning shows on the Drive card and the campaign’s sync bar when the company Drive is disconnected, saying what is paused.',
+    ],
+  },
+  {
     version: 'v1.33.1',
     title: 'Switch Between TestPool And Workpool',
     highlights: [
@@ -578,6 +586,17 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
 
 /** Workpool (daily task boards) release history, newest first. */
 export const WORKPOOL_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.5.0',
+    title: 'Task links, Workpool’s own Drive folder and Google Sheet',
+    highlights: [
+      'Share a task: admins (Manage tab) and workers (My tasks) can copy or WhatsApp a link to any task. The person it’s assigned to opens it ready to log.',
+      'Ask for review: after logging, a worker can send their admin a link that opens that exact log first on the Review tab.',
+      'Workpool’s own Google Sheet, “Workpool - All Boards”, separate from TestPool’s: each board gets Leaderboard, Logs and Months tabs. Send it from the Manage tab; it then updates itself after approvals.',
+      'Proof files now go to Workpool’s own top-level Drive folder (Workpool / board / person). Same company Google account as TestPool.',
+      'The company Google Drive card is on the Workpool home and says clearly when Drive is not connected, and what that pauses.',
+    ],
+  },
   {
     version: 'v1.4.0',
     title: 'Workpool’s own home, profile and guide',

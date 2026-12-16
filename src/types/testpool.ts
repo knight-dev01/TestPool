@@ -449,6 +449,9 @@ export interface ServerUserRecord extends AuthUser {
   /** The company's single shared Google Sheet (server-only), if created. */
   companySheetId?: string;
   companySheetUrl?: string;
+  /** The company's Workpool Google Sheet (server-only), separate from TestPool's. */
+  workpoolSheetId?: string;
+  workpoolSheetUrl?: string;
   /** Company WhatsApp line, on the primary admin's record; any company admin can set it. */
   companyWhatsapp?: string;
   companyWhatsappLabel?: string;

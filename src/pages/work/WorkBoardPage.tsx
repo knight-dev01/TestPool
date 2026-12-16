@@ -12,6 +12,7 @@ import {
   Paperclip,
   Pencil,
   Plus,
+  Share2,
   RefreshCw,
   Trash2,
   Trophy,
@@ -62,12 +63,31 @@ interface Props {
 
 type Tab = 'today' | 'board' | 'review' | 'manage';
 
-/** /work/:id — one Workpool board. */
+/** Full links into a board: a task to log, or a log to review. */
+const taskLink = (boardId: string, taskId: string) =>
+  `${window.location.origin}/workpool/boards/${encodeURIComponent(boardId)}?task=${encodeURIComponent(taskId)}`;
+const reviewItemLink = (boardId: string, itemId: string) =>
+  `${window.location.origin}/workpool/boards/${encodeURIComponent(boardId)}?tab=review&item=${encodeURIComponent(itemId)}`;
+
+/** A small sheet with one link to copy or send on WhatsApp. */
+function ShareSheet({title, hint, url, message, onClose}: {title: string; hint: string; url: string; message: string; onClose: () => void}) {
+  return (
+    <Sheet title={title} onClose={onClose}>
+      <p className="mb-3 text-sm text-slate-600">{hint}</p>
+      <ShareLink url={url} label="link" message={message} />
+    </Sheet>
+  );
+}
+
+/** /workpool/boards/:id — one Workpool board. */
 export function WorkBoardPage({boardId, onNavigate}: Props) {
   const {user} = useAuth();
   const uid = user?.uid ?? '';
   const [detail, setDetail] = useState<BoardDetail | null>(null);
   const [error, setError] = useState('');
+  // Deep links: ?task=<id> opens that task ready to log; ?item=<id> shows that log first in Review.
+  const [linkTask] = useState(() => new URLSearchParams(window.location.search).get('task'));
+  const [linkItem] = useState(() => new URLSearchParams(window.location.search).get('item'));
   const [tab, setTab] = useState<Tab | null>(() => {
     const t = new URLSearchParams(window.location.search).get('tab');
     return t === 'today' || t === 'board' || t === 'review' || t === 'manage' ? t : null;
@@ -108,7 +128,16 @@ export function WorkBoardPage({boardId, onNavigate}: Props) {
         ]
       : []),
   ];
-  const current: Tab = tab && tabs.some((t) => t.key === tab) ? tab : isMember ? 'today' : admin && toReview ? 'review' : 'board';
+  const current: Tab =
+    tab && tabs.some((t) => t.key === tab)
+      ? tab
+      : linkTask && isMember
+        ? 'today'
+        : isMember
+          ? 'today'
+          : admin && toReview
+            ? 'review'
+            : 'board';
 
   function pickTab(t: Tab) {
     setTab(t);
@@ -171,9 +200,9 @@ export function WorkBoardPage({boardId, onNavigate}: Props) {
                 be one. Here’s the board instead.
               </p>
             )}
-            {current === 'today' && <TodayTab detail={detail} uid={uid} onChanged={load} />}
+            {current === 'today' && <TodayTab detail={detail} uid={uid} onChanged={load} linkTask={linkTask} />}
             {current === 'board' && <LeaderboardTab detail={detail} uid={uid} admin={admin} />}
-            {current === 'review' && <ReviewTab detail={detail} onChanged={load} />}
+            {current === 'review' && <ReviewTab detail={detail} onChanged={load} linkItem={linkItem} />}
             {current === 'manage' && (
               <ManageTab detail={detail} uid={uid} onChanged={load} onDeleted={() => onNavigate(wp.boards)} />
             )}
@@ -186,12 +215,35 @@ export function WorkBoardPage({boardId, onNavigate}: Props) {
 
 /* ================================================================ My tasks */
 
-function TodayTab({detail, uid, onChanged}: {detail: BoardDetail; uid: string; onChanged: () => Promise<void>}) {
+function TodayTab({
+  detail,
+  uid,
+  onChanged,
+  linkTask,
+}: {
+  detail: BoardDetail;
+  uid: string;
+  onChanged: () => Promise<void>;
+  linkTask?: string | null;
+}) {
   const {board, summary, today} = detail;
   const myTasks = ((board.canManage ? detail.myTasks : detail.tasks) ?? []) as MyWorkTask[];
   const me = summary.standings.find((s) => s.member.id === uid);
   const [logs, setLogs] = useState<WorkItem[] | null>(null);
   const [sheet, setSheet] = useState<{task?: MyWorkTask; edit?: WorkItem} | null>(null);
+  const [share, setShare] = useState<{title: string; hint: string; url: string; message: string} | null>(null);
+  const [linkNote, setLinkNote] = useState('');
+  // A task link: open it ready to log (once), or say why it can't be.
+  const [linkUsed, setLinkUsed] = useState(false);
+  useEffect(() => {
+    if (!linkTask || linkUsed) return;
+    setLinkUsed(true);
+    const all = ((board.canManage ? detail.myTasks : detail.tasks) ?? []) as MyWorkTask[];
+    const t = all.find((x) => x.id === linkTask);
+    if (!t) setLinkNote('That task isn’t on your list today. It may be for someone else, or not due today.');
+    else if (t.myItem && t.myItem.status !== 'changes') setLinkNote(`You’ve already logged “${t.title}” for today.`);
+    else setSheet({task: t});
+  }, [linkTask, linkUsed, board.canManage, detail.myTasks, detail.tasks]);
   const otherAllowed = board.rules.allowOtherWork !== false && board.workTypes.length > 0;
 
   const loadLogs = useCallback(() => {
@@ -211,6 +263,9 @@ function TodayTab({detail, uid, onChanged}: {detail: BoardDetail; uid: string; o
 
   return (
     <div className="space-y-5">
+      {linkNote && (
+        <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{linkNote}</p>
+      )}
       {me && <MyHero me={me} total={summary.standings.length} period={board.cadence === 'ongoing' ? (board.period === 'week' ? 'this week' : 'this month') : 'this sprint'} />}
 
       <section>
@@ -238,7 +293,19 @@ function TodayTab({detail, uid, onChanged}: {detail: BoardDetail; uid: string; o
         ) : null}
         <ul className="mt-2 space-y-2">
           {[...todo, ...done].map((t) => (
-            <TaskRow key={t.id} task={t} onLog={() => setSheet({task: t})} />
+            <TaskRow
+              key={t.id}
+              task={t}
+              onLog={() => setSheet({task: t})}
+              onShare={() =>
+                setShare({
+                  title: 'Share this task',
+                  hint: 'Anyone it’s assigned to can open it and log it straight away.',
+                  url: taskLink(board.id, t.id),
+                  message: `“${t.title}” on Workpool (${board.name}). Open it and log it when it’s done:`,
+                })
+              }
+            />
           ))}
         </ul>
       </section>
@@ -287,6 +354,22 @@ function TodayTab({detail, uid, onChanged}: {detail: BoardDetail; uid: string; o
                       <Pencil className="h-3.5 w-3.5" /> {it.status === 'changes' ? 'Fix and resend' : 'Edit'}
                     </button>
                     {it.status === 'pending' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setShare({
+                            title: 'Ask for review',
+                            hint: 'Send your admin a link that opens this log on the Review tab.',
+                            url: reviewItemLink(board.id, it.id),
+                            message: `Please review my work “${it.title}” on Workpool (${board.name}):`,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"
+                      >
+                        <Share2 className="h-3.5 w-3.5" /> Ask for review
+                      </button>
+                    )}
+                    {it.status === 'pending' && (
                       <DeleteLogButton boardId={board.id} itemId={it.id} onDone={refresh} />
                     )}
                   </div>
@@ -298,6 +381,7 @@ function TodayTab({detail, uid, onChanged}: {detail: BoardDetail; uid: string; o
       </section>
 
       <WhatsAppContactCard context={board.name} />
+      {share && <ShareSheet {...share} onClose={() => setShare(null)} />}
 
       {sheet && (
         <LogSheet
@@ -349,7 +433,7 @@ function MyHero({me, total, period}: {me: WorkStanding; total: number; period: s
   );
 }
 
-function TaskRow({task, onLog}: {task: MyWorkTask; onLog: () => void}) {
+function TaskRow({task, onLog, onShare}: {task: MyWorkTask; onLog: () => void; onShare: () => void}) {
   const s = task.myItem?.status;
   const done = s && s !== 'changes';
   const prog = task.progress;
@@ -396,6 +480,15 @@ function TaskRow({task, onLog}: {task: MyWorkTask; onLog: () => void}) {
           </div>
         )}
       </div>
+      <button
+        type="button"
+        onClick={onShare}
+        aria-label={`Share “${task.title}”`}
+        title="Share this task"
+        className="shrink-0 rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+      >
+        <Share2 className="h-4 w-4" />
+      </button>
       {!done ? (
         <button type="button" onClick={onLog} className={`${primaryBtn} min-h-[40px] shrink-0 px-3`}>
           {s === 'changes' ? 'Fix' : prog ? 'Log' : 'Done'}
@@ -889,7 +982,7 @@ function PeriodCard({period, uid}: {period: WorkPeriodRecord; uid: string}) {
 
 /* ================================================================== Review */
 
-function ReviewTab({detail, onChanged}: {detail: BoardDetail; onChanged: () => Promise<void>}) {
+function ReviewTab({detail, onChanged, linkItem}: {detail: BoardDetail; onChanged: () => Promise<void>; linkItem?: string | null}) {
   const {board, today} = detail;
   const tasks = detail.tasks as WorkTask[];
   const [items, setItems] = useState<WorkItem[] | null>(null);
@@ -922,7 +1015,15 @@ function ReviewTab({detail, onChanged}: {detail: BoardDetail; onChanged: () => P
         </button>
       </div>
       {shareOpen && <ReviewerLinkCard board={board} compact />}
-      {[...items].reverse().map((it) => (
+      {linkItem && !items.some((x) => x.id === linkItem) && (
+        <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+          The log in your link has already been reviewed (or was deleted). Here’s what’s still waiting.
+        </p>
+      )}
+      {[...items]
+        .reverse()
+        .sort((a, b) => Number(b.id === linkItem) - Number(a.id === linkItem))
+        .map((it) => (
         <ReviewCard
           key={it.id}
           item={it}
@@ -1111,6 +1212,53 @@ function ReviewerLinkCard({board, compact = false}: {board: WorkSprint; compact?
   );
 }
 
+/** Admins: send this board to the company's Workpool Google Sheet. */
+function SheetCard({board, onChanged}: {board: WorkSprint; onChanged: () => Promise<void>}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [url, setUrl] = useState(board.sheetUrl || '');
+  const [at, setAt] = useState(board.sheetSyncedAt || '');
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-4">
+      <h2 className="font-semibold text-slate-900">Google Sheet</h2>
+      <p className="mb-3 text-xs text-slate-500">
+        Workpool’s own sheet, “Workpool - All Boards”, in the Workpool folder of your company Google Drive. This board gets three
+        tabs: Leaderboard, Logs and Months. It updates itself after approvals once it’s been created.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError('');
+            try {
+              const r = await workApi.syncSheet(board.id);
+              setUrl(r.url);
+              setAt(r.syncedAt);
+              await onChanged();
+            } catch (e) {
+              setError(e instanceof Error ? e.message : 'Could not update the sheet');
+            } finally {
+              setBusy(false);
+            }
+          }}
+          className={secondaryBtn}
+        >
+          {busy ? <Spinner /> : <RefreshCw className="h-4 w-4" />} {url ? 'Update Google Sheet' : 'Send to Google Sheet'}
+        </button>
+        {url && (
+          <a href={url} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-emerald-700 underline">
+            Open the sheet
+          </a>
+        )}
+      </div>
+      {at && <p className="mt-2 text-[11px] text-slate-500">Last updated {new Date(at).toLocaleString()}</p>}
+      <ErrorNote message={error} />
+    </section>
+  );
+}
+
 function ManageTab({
   detail,
   uid,
@@ -1125,6 +1273,7 @@ function ManageTab({
   const {board, today} = detail;
   const tasks = (detail.tasks as WorkTask[]).filter((t) => !t.archived);
   const [taskSheet, setTaskSheet] = useState<{task?: WorkTask; bulk?: boolean} | null>(null);
+  const [share, setShare] = useState<{title: string; hint: string; url: string; message: string} | null>(null);
   const inviteUrl = `${window.location.origin}${wp.join(board.inviteCode)}`;
 
   return (
@@ -1176,6 +1325,20 @@ function ManageTab({
                     <PointsChip points={t.points} muted />
                     <Pencil className="h-4 w-4 shrink-0 text-slate-400" />
                   </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setShare({
+                        title: 'Share this task',
+                        hint: 'People it’s assigned to open it and log it straight away. Others just see the board.',
+                        url: taskLink(board.id, t.id),
+                        message: `Task for you on Workpool: “${t.title}” (${board.name}). Open it and log it when it’s done:`,
+                      })
+                    }
+                    className="mx-3.5 mb-3 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"
+                  >
+                    <Share2 className="h-3.5 w-3.5" /> Share task link
+                  </button>
                 </li>
               );
             })}
@@ -1214,6 +1377,9 @@ function ManageTab({
 
       {/* Reviewer link */}
       <ReviewerLinkCard board={board} />
+
+      <SheetCard board={board} onChanged={onChanged} />
+      {share && <ShareSheet {...share} onClose={() => setShare(null)} />}
 
       <MembersSection board={board} uid={uid} onChanged={onChanged} />
       <SettingsSection board={board} onChanged={onChanged} onDeleted={onDeleted} />

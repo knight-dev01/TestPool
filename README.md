@@ -167,7 +167,13 @@ the same company, with its own name, logo, loading animation, tab icon and link 
   boards. Workpool has its own profile panel and guide (`/guide?product=work`); only the company's
   accounts and details are shared with TestPool. The account menu switches between the two.
 - **Sharing.** Invite links and the **reviewer link** (opens a board's Review tab after sign-in,
-  for a manager or another admin) can be copied or sent on WhatsApp in one tap.
+  for a manager or another admin) can be copied or sent on WhatsApp in one tap. **Task links**
+  (`/workpool/boards/<id>?task=<taskId>`, shared by admins or workers) open the task ready to log;
+  **Ask for review** (`?tab=review&item=<logId>`) opens that exact log first for the reviewer.
+- **Google Drive and Sheet.** Same company Google connection as TestPool, but Workpool keeps its own
+  top-level **Workpool** folder (Workpool / board / person) and its own **Workpool - All Boards**
+  sheet with Leaderboard, Logs and Months tabs per board (sent from the Manage tab, then updated
+  after approvals at most every 2 minutes).
 - **Screens** (`src/pages/WorkHomePage.tsx`, `WorkBoardPage.tsx`, `WorkJoinPage.tsx`): *My tasks*
   (today's checklist, one tap to mark done, "Log other work", recent logs), *Leaderboard* (this
   month plus saved past months), *Review* (approve with a points override, ask for a fix, reject)
