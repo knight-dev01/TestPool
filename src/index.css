@@ -296,6 +296,15 @@ html {
   .wp-r2, .wp-r3 { display: none; }
 }
 
+/* Fields filled from an assigned case are fixed: show them as locked. */
+input[readonly]:not([type='checkbox']):not([type='radio']),
+textarea[readonly],
+select:disabled {
+  background-color: #f1f5f9;
+  color: #475569;
+  cursor: not-allowed;
+}
+
 /* Never let one wide element make the whole page wobble sideways on phones
    (clip, unlike hidden, keeps sticky headers working). */
 html,

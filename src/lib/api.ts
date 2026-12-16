@@ -152,6 +152,8 @@ export async function runAdminActionApi(
       | 'import_tasks'
       | 'set_qat_note'
       | 'toggle_qat_passfail'
+      | 'toggle_own_cases'
+      | 'review_claim'
       | 'set_retention';
     logId?: string;
     severity?: TestSeverity;
@@ -159,6 +161,8 @@ export async function runAdminActionApi(
     comment?: string;
     decision?: 'approve' | 'reject' | 'changes';
     tasks?: unknown[];
+    source?: unknown;
+    taskId?: string;
     archiveAfterDays?: number;
     deleteAfterArchiveDays?: number;
     testerId?: string;
@@ -711,6 +715,17 @@ export async function uploadWorkFileApi(
   if (!proxied.ok) throw new Error(await parseError(proxied, 'Upload failed'));
   onProgress?.(100);
   return {fileId: ((await proxied.json()) as {id: string}).id};
+}
+
+/** Tester: link an earlier log to an assigned case (waits for the admin). */
+export async function claimCaseApi(campaignId: string, taskId: string, logId: string): Promise<Campaign> {
+  const res = await fetch(`/api/campaign/${encodeURIComponent(campaignId)}/case-claim`, {
+    method: 'POST',
+    headers: await authHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify({taskId, logId}),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Could not send the request'));
+  return ((await res.json()) as {campaign: Campaign}).campaign;
 }
 
 // -------------------------------------------------------------- co-admins ---

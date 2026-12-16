@@ -10,6 +10,21 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.34.0',
+    title: 'Cases You Can Trace Back To The Document',
+    highlights: [
+      'Three clear ways to add cases, each with what it’s best for and its trade-off: upload a table (Word, Excel, CSV), let an AI read any document, or add them one by one.',
+      'The AI returns the cases in our JSON format with the document’s name, its total and an exact quote per case. Upload the same document and every quote is looked up in it: if any case can’t be found, or the totals don’t match, nothing is imported. Checked imports keep the file’s fingerprint; PDFs and scans can be imported unchecked, recorded as “From AI, not checked”.',
+      'Every import is recorded for good (document, fingerprint, cases added, who and when, checked or not) under “Where the cases came from” on the QAT Sheet; testers see which documents their cases came from.',
+      'Re-importing can’t inflate QAT Count: a case ID already in the campaign is skipped.',
+      'A log of an assigned case keeps the document’s case ID (e.g. TC-101), and its title, steps, expected result, module and priority are locked to the document. In campaigns with imported cases, testers’ own cases are numbered OWN-001…; admins can turn own cases off. Existing logs and campaigns without imports are unchanged.',
+      'Cases done before they were imported: testers tap “Already done? Link my log” on an assigned case and pick the earlier log (closest title first). The admin approves it under Link requests on the QAT Sheet; the case then counts as done on that log’s day and the log keeps its points and ID.',
+      'The QAT Sheet shows Logged and Waiting next to QAT Done, so testers whose logs aren’t approved yet no longer just show 0.',
+      'Activity and the logs table now show the date with the time, and the test day when a log was sent on a different day.',
+      'The Test cases tab and the campaign bundle carry each case’s source document, check result and quote.',
+    ],
+  },
+  {
     version: 'v1.33.2',
     title: 'Google Sheets Stay Connected',
     highlights: [

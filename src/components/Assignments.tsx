@@ -1,7 +1,7 @@
 import {Avatar} from './Avatar.tsx';
 import {Check, ChevronDown, ChevronUp, ClipboardList, Copy, ExternalLink, Paperclip, Plus, Trash2, X} from 'lucide-react';
 import {useState} from 'react';
-import {removeTesterApi, saveAssignmentApi, uploadAssignmentFileApi} from '../lib/api.ts';
+import {removeTesterApi, saveAssignmentApi, uploadAssignmentFileApi, claimCaseApi} from '../lib/api.ts';
 import type {AssignedTask, Assignment, AssignmentFile, Campaign} from '../types/testpool.ts';
 
 /** Public Drive link for a file stored in the company Drive. */
@@ -49,10 +49,13 @@ export function MyAssignmentCard({
   campaign,
   testerId,
   onLogTask,
+  onCampaignUpdated,
 }: {
   campaign: Campaign;
   testerId?: string;
   onLogTask?: (task: AssignedTask) => void;
+  /** For "link my earlier log" requests. */
+  onCampaignUpdated?: (c: Campaign) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [taskFilter, setTaskFilter] = useState<'all' | 'todo' | 'done'>('all');
@@ -147,6 +150,9 @@ export function MyAssignmentCard({
                     {t.steps && <p className="mt-1 whitespace-pre-wrap">{t.steps}</p>}
                     {t.expected && <p className="mt-1 whitespace-pre-wrap"><strong>Expected:</strong> {t.expected}</p>}
                   </details>
+                )}
+                {!t.logId && testerId && (
+                  <LinkEarlierLog campaign={campaign} testerId={testerId} task={t} onUpdated={onCampaignUpdated} />
                 )}
                 {t.files && t.files.length > 0 && (
                   <ul className="mt-1.5 space-y-1">
@@ -593,5 +599,121 @@ export function AssignmentsAdminPanel({
         </ul>
       )}
     </section>
+  );
+}
+
+/** Words two titles share (for suggesting which earlier log matches a case). */
+function likeness(a: string, b: string): number {
+  const words = (x: string) => new Set(x.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2));
+  const A = words(a);
+  const B = words(b);
+  let n = 0;
+  for (const w of A) if (B.has(w)) n++;
+  return n / Math.max(1, Math.min(A.size, B.size));
+}
+
+/**
+ * Tester: "I already did this case in an earlier log". Sends the link to the
+ * admin; the case only counts once they approve it.
+ */
+function LinkEarlierLog({
+  campaign,
+  testerId,
+  task,
+  onUpdated,
+}: {
+  campaign: Campaign;
+  testerId: string;
+  task: AssignedTask;
+  onUpdated?: (c: Campaign) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [logId, setLogId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const tasks = campaign.assignments?.[testerId]?.tasks ?? [];
+  const taken = new Set(
+    tasks.flatMap((t) => [t.logId, t.claim?.status === 'pending' ? t.claim.logId : undefined]).filter(Boolean) as string[],
+  );
+  const mine = campaign.logs
+    .filter((l) => l.testerId === testerId && !l.assignmentTaskId && !taken.has(l.id) && l.reviewStatus !== 'rejected')
+    .map((l) => ({l, score: likeness(`${task.caseId ?? ''} ${task.title}`, `${l.testTitle ?? ''} ${l.description ?? ''}`)}))
+    .sort((a, b) => b.score - a.score || b.l.date.localeCompare(a.l.date));
+
+  if (task.claim?.status === 'pending') {
+    const l = campaign.logs.find((x) => x.id === task.claim!.logId);
+    return (
+      <p className="mt-1.5 text-[11px] font-semibold text-amber-800">
+        Waiting for your admin to confirm {l?.testCaseId ?? 'your log'} covers this case.
+      </p>
+    );
+  }
+  if (mine.length === 0 && task.claim?.status !== 'rejected') return null;
+  return (
+    <div className="mt-1.5">
+      {task.claim?.status === 'rejected' && (
+        <p className="text-[11px] text-rose-700">Not linked: {task.claim.note}</p>
+      )}
+      {!open ? (
+        mine.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(true);
+              setLogId(mine[0]?.l.id ?? '');
+            }}
+            className="text-[11px] font-semibold text-sky-700 hover:underline cursor-pointer"
+          >
+            Already done before this was assigned? Link my log
+          </button>
+        )
+      ) : (
+        <div className="mt-1 space-y-1.5 rounded-lg border border-sky-200 bg-sky-50 p-2">
+          <label className="block text-[11px] font-semibold text-slate-700" htmlFor={`link-${task.id}`}>
+            Which of your logs covers it? (closest match first)
+          </label>
+          <select
+            id={`link-${task.id}`}
+            value={logId}
+            onChange={(e) => setLogId(e.target.value)}
+            className="min-h-[36px] w-full rounded-lg border border-slate-300 bg-white px-2 text-xs"
+          >
+            {mine.map(({l, score}) => (
+              <option key={l.id} value={l.id}>
+                {l.testCaseId} · {l.testTitle || l.description} ({l.date}){score >= 0.5 ? ' · likely match' : ''}
+              </option>
+            ))}
+          </select>
+          <p className="text-[10px] text-slate-500">
+            Your admin confirms it. Once they do, the case counts as done on that log’s day and the log keeps its points.
+          </p>
+          {error && <p className="text-[11px] font-semibold text-rose-700">{error}</p>}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={busy || !logId}
+              onClick={async () => {
+                setBusy(true);
+                setError('');
+                try {
+                  onUpdated?.(await claimCaseApi(campaign.id, task.id, logId));
+                  setOpen(false);
+                } catch (e) {
+                  setError(e instanceof Error ? e.message : 'Could not send it');
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="min-h-[34px] rounded-lg bg-sky-700 px-3 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+            >
+              {busy ? 'Sending…' : 'Send to my admin'}
+            </button>
+            <button type="button" onClick={() => setOpen(false)} className="min-h-[34px] rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold cursor-pointer">
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

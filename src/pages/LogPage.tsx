@@ -904,7 +904,10 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         {assignedTask ? (
           <div className="mb-4 bg-sky-50 border border-sky-200 rounded-2xl p-3 flex items-center justify-between gap-2 text-sm">
             <span className="text-sky-900">
-              Logging assigned test: <strong>{assignedTask.title}</strong>
+              Logging assigned test: <strong>{assignedTask.caseId ? `${assignedTask.caseId} · ` : ''}{assignedTask.title}</strong>
+              <span className="block text-xs font-normal">
+                The case ID, title{assignedTask.steps ? ', steps' : ''}{assignedTask.expected ? ', expected result' : ''} come from your admin’s document and can’t be changed. Fill in what you did and what happened.
+              </span>
             </span>
             <button
               type="button"
@@ -919,6 +922,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
             <MyAssignmentCard
               campaign={campaign}
               testerId={campaign.testers.find((t) => t.userId === user?.uid)?.id}
+              onCampaignUpdated={setCampaign}
               onLogTask={(task) => {
                 setAssignedTask(task);
                 setTestTitle(task.title);
@@ -1008,6 +1012,8 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                       <input
                         type="text"
                         value={moduleName}
+                        readOnly={Boolean(assignedTask?.module)}
+                        title={assignedTask?.module ? 'Set by the assigned case' : undefined}
                         onChange={(e) => setModuleName(e.target.value)}
                         placeholder="e.g. Auth / Checkout"
                         className={inputClass}
@@ -1136,6 +1142,8 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                     </label>
                     <select
                       value={priority}
+                      disabled={Boolean(assignedTask?.priority)}
+                      title={assignedTask?.priority ? 'Set by the assigned case' : undefined}
                       onChange={(e) =>
                         setPriority(e.target.value as TestPriority)
                       }
@@ -1175,6 +1183,8 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                     <input
                       type="text"
                       value={testTitle}
+                      readOnly={Boolean(assignedTask)}
+                      title={assignedTask ? 'Set by the assigned case' : undefined}
                       onChange={(e) => setTestTitle(e.target.value)}
                       placeholder="e.g. Verify password reset email validation"
                       {...fieldProps('testTitle')}
@@ -1208,6 +1218,8 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                       <textarea
                         rows={3}
                         value={steps}
+                        readOnly={Boolean(assignedTask?.steps)}
+                        title={assignedTask?.steps ? 'Set by the assigned case' : undefined}
                         onChange={(e) => setSteps(e.target.value)}
                         placeholder="1. Open login&#10;2. Enter credentials&#10;3. Submit"
                         {...fieldProps('steps')}
@@ -1245,6 +1257,8 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                       <textarea
                         rows={2}
                         value={expectedOutput}
+                        readOnly={Boolean(assignedTask?.expected)}
+                        title={assignedTask?.expected ? 'Set by the assigned case' : undefined}
                         onChange={(e) => setExpectedOutput(e.target.value)}
                         placeholder="What should happen"
                         {...fieldProps('expectedOutput')}

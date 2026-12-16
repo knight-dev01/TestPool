@@ -14,6 +14,21 @@ export interface ImportedCase {
   details?: string;
   /** Tester's name, from a file that says who tests each case. */
   assignee?: string;
+  /** Exact words from the source document that show this case is in it. */
+  quote?: string;
+}
+
+/** Where an import came from, so every assigned case can be traced. */
+export interface CaseImportSource {
+  /** File name of the source document. */
+  document: string;
+  /** SHA-256 of the uploaded document, when it was checked. */
+  sha256?: string;
+  /** How many cases the AI said the document has (AI imports). */
+  totalCases: number;
+  /** Every case was found in the uploaded document. */
+  verified: boolean;
+  method: 'table' | 'json';
 }
 
 export type CaseField = keyof ImportedCase | 'ignore';
@@ -202,14 +217,17 @@ export function parseCsv(text: string): ParsedDoc {
  * that contains it); a file must follow it exactly or nothing is imported,
  * and every problem is listed by case so it can be fixed in one go.
  */
-export const QAT_JSON_FORMAT = 'testpool-qat-v1';
+export const QAT_JSON_FORMAT = 'testpool-qat-v2';
 
 export const QAT_JSON_EXAMPLE = `{
   "format": "${QAT_JSON_FORMAT}",
+  "document": "Sprint 12 test cases.docx",
+  "totalCases": 1,
   "cases": [
     {
       "caseId": "TC-001",
       "title": "Log in with a valid email and password",
+      "quote": "TC-001 Log in with a valid email and password",
       "module": "Login",
       "steps": ["Open the app", "Enter a valid email and password", "Tap Sign in"],
       "expected": "The home screen opens",
@@ -219,7 +237,16 @@ export const QAT_JSON_EXAMPLE = `{
   ]
 }`;
 
-const CASE_KEYS = ['caseId', 'title', 'module', 'steps', 'expected', 'priority', 'assignee'] as const;
+const CASE_KEYS = ['caseId', 'title', 'quote', 'module', 'steps', 'expected', 'priority', 'assignee'] as const;
+
+
+
+/** Parsed AI JSON: the cases plus what the AI said about the document. */
+export interface ParsedCasesJson {
+  cases: ImportedCase[];
+  document: string;
+  totalCases: number;
+}
 const PRIORITIES = ['High', 'Medium', 'Low'];
 
 export class CasesJsonError extends Error {
@@ -233,7 +260,7 @@ export class CasesJsonError extends Error {
  * listing every problem (wrong top level, unknown keys, missing or wrong
  * values, duplicate IDs) so nothing half-imports.
  */
-export function parseCasesJson(text: string): ImportedCase[] {
+export function parseCasesJsonFull(text: string): ParsedCasesJson {
   // AIs often wrap JSON in ``` fences; that's the only thing forgiven.
   const cleaned = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
   let data: unknown;
@@ -242,15 +269,24 @@ export function parseCasesJson(text: string): ImportedCase[] {
   } catch (e) {
     throw new CasesJsonError([`Not valid JSON: ${e instanceof Error ? e.message : 'could not read it'}. Paste exactly what the AI returned.`]);
   }
-  const top = data as {format?: unknown; cases?: unknown};
+  const top = data as {format?: unknown; cases?: unknown; document?: unknown; totalCases?: unknown};
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    throw new CasesJsonError([`The JSON must be an object: { "format": "${QAT_JSON_FORMAT}", "cases": [ … ] }.`]);
+    throw new CasesJsonError([`The JSON must be an object: { "format": "${QAT_JSON_FORMAT}", "document": …, "totalCases": …, "cases": [ … ] }.`]);
   }
   const problems: string[] = [];
   for (const k of Object.keys(top)) {
-    if (k !== 'format' && k !== 'cases') problems.push(`Unknown top-level key "${k}". Only "format" and "cases" are allowed.`);
+    if (!['format', 'document', 'totalCases', 'cases'].includes(k)) {
+      problems.push(`Unknown top-level key "${k}". Only "format", "document", "totalCases" and "cases" are allowed.`);
+    }
   }
-  if (top.format !== QAT_JSON_FORMAT) problems.push(`"format" must be "${QAT_JSON_FORMAT}".`);
+  // v2 adds optional document details; v1 files still work.
+  if (top.format !== QAT_JSON_FORMAT && top.format !== 'testpool-qat-v1') problems.push(`"format" must be "${QAT_JSON_FORMAT}".`);
+  const document = typeof top.document === 'string' ? top.document.trim().slice(0, 200) : '';
+  let totalCases = -1;
+  if (top.totalCases !== undefined) {
+    if (typeof top.totalCases === 'number' && Number.isInteger(top.totalCases) && top.totalCases >= 0) totalCases = top.totalCases;
+    else problems.push('"totalCases" must be a whole number (or left out).');
+  }
   if (!Array.isArray(top.cases)) {
     problems.push('"cases" must be a list.');
     throw new CasesJsonError(problems);
@@ -288,6 +324,7 @@ export function parseCasesJson(text: string): ImportedCase[] {
     };
     const caseId = text('caseId', 60, true);
     const title = text('title', 120, true);
+    const quote = text('quote', 300, false);
     const module = text('module', 80, false);
     const expected = text('expected', 600, false);
     const assignee = text('assignee', 80, false);
@@ -318,10 +355,65 @@ export function parseCasesJson(text: string): ImportedCase[] {
       ...(expected ? {expected} : {}),
       ...(priority ? {priority} : {}),
       ...(assignee ? {assignee} : {}),
+      ...(quote ? {quote} : {}),
     });
   });
+  if (totalCases >= 0 && Array.isArray(top.cases) && totalCases !== top.cases.length) {
+    problems.push(`"totalCases" says ${totalCases} but "cases" has ${top.cases.length}. Every test case in the document must be listed, once.`);
+  }
   if (problems.length) throw new CasesJsonError(problems);
-  return out;
+  return {cases: out, document, totalCases: totalCases >= 0 ? totalCases : out.length};
+}
+
+/** Just the cases (older callers). */
+export function parseCasesJson(text: string): ImportedCase[] {
+  return parseCasesJsonFull(text).cases;
+}
+
+/* ---------------------------------------------------- checking the source */
+
+/** Compare text loosely: case, spacing, quotes, dashes and bullets don't matter. */
+export function normalizeForMatch(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[\u2018\u2019\u201b`´]/g, "'")
+    .replace(/[\u201c\u201d\u201e]/g, '"')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/[\u2022\u25cf\u25aa\u2023\u2043]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Plain text of a source document, for checking quotes. */
+export async function documentText(file: File): Promise<string> {
+  const name = file.name.toLowerCase();
+  if (name.endsWith('.docx')) {
+    const d = await parseDocx(await file.arrayBuffer());
+    return [d.text, ...d.tables.flatMap((t) => [t.header, ...t.rows].map((r) => r.join(' ')))].join('\n');
+  }
+  if (name.endsWith('.xlsx')) {
+    const d = await parseXlsx(await file.arrayBuffer());
+    return d.tables.flatMap((t) => [t.header, ...t.rows].map((r) => r.join(' '))).join('\n');
+  }
+  if (/\.(txt|md|csv|tsv|text)$/.test(name)) return file.text();
+  throw new Error('To check the cases, upload the document as .docx, .xlsx or .txt. A PDF or scan can’t be read here: save it as .docx or .txt first.');
+}
+
+/** SHA-256 of a file, as hex: a fingerprint recorded with the import. */
+export async function sha256Hex(file: File): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Cases whose quote (or, failing that, title) can't be found in the document text. */
+export function casesNotInDocument(cases: ImportedCase[], text: string): {index: number; caseId?: string; quote: string}[] {
+  const doc = normalizeForMatch(text);
+  const missing: {index: number; caseId?: string; quote: string}[] = [];
+  cases.forEach((c, index) => {
+    const q = normalizeForMatch(c.quote || c.title);
+    if (!q || !doc.includes(q)) missing.push({index, caseId: c.caseId, quote: c.quote || c.title});
+  });
+  return missing;
 }
 
 /* -------------------------------------------------------------- mapping */
@@ -378,10 +470,15 @@ ${QAT_JSON_EXAMPLE}
 
 Rules:
 - "format" must be "${QAT_JSON_FORMAT}".
-- One object in "cases" per test case. Do not skip any; do not invent new ones.
+- "document": the attached document's file name.
+- "totalCases": how many test cases the document contains. It must equal the number of items in "cases".
+- One object in "cases" per test case, in document order. Do not skip any, do not merge any, and do not invent any.
 - "caseId" (required): the document's test case ID; if it has none, number them TC-001, TC-002, …
   Every caseId must be different.
 - "title" (required): a short name for the case, at most 120 characters.
+- "quote" (required): 5 to 25 words copied EXACTLY, character for character, from the document where this case
+  appears (for example its ID and title line). Do not rephrase, translate, fix typos or join separate lines.
+  TestPool checks every quote against the document and refuses cases it can't find.
 - "module", "steps", "expected" (optional): keep the document's wording. "steps" is a list, one step per item.
 - "priority" (optional): exactly "High", "Medium" or "Low".
 - "assignee" (optional): ${
@@ -389,7 +486,7 @@ Rules:
       ? `only if the document says who tests the case, or you are asked to share the cases out. Use one of these exact names: ${testerNames.map((n) => `"${n}"`).join(', ')}.`
       : 'leave it out.'
   }
-- Leave out a key rather than writing null or an empty string.`;
+- Leave out an optional key rather than writing null or an empty string.`;
 }
 
 /** The plain prompt (no tester names), kept for older callers. */
@@ -400,9 +497,8 @@ export async function parseImportFile(file: File): Promise<ParsedDoc | {cases: I
   if (name.endsWith('.docx')) return parseDocx(await file.arrayBuffer());
   if (name.endsWith('.xlsx')) return parseXlsx(await file.arrayBuffer());
   if (name.endsWith('.csv')) return parseCsv(await file.text());
-  if (name.endsWith('.json')) return {cases: parseCasesJson(await file.text())};
   if (name.endsWith('.doc') || name.endsWith('.xls')) {
     throw new Error('Old .doc/.xls files can’t be read. In Word or Excel use “Save as” .docx or .xlsx, or use the AI option.');
   }
-  throw new Error('Choose a Word (.docx), Excel (.xlsx), CSV or JSON file.');
+  throw new Error('Choose a Word (.docx), Excel (.xlsx) or CSV file. For any other document, use “Let an AI read any document”.');
 }

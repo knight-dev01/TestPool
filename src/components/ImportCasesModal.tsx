@@ -12,8 +12,12 @@ import {
   guessMapping,
   type ImportedCase,
   type ParsedDoc,
-  parseCasesJson,
+  type CaseImportSource,
+  casesNotInDocument,
+  documentText,
+  parseCasesJsonFull,
   parseImportFile,
+  sha256Hex,
   rowsToCases,
 } from '../lib/docImport.ts';
 import type {Tester} from '../types/testpool.ts';
@@ -27,6 +31,7 @@ const FIELD_LABEL: Record<CaseField, string> = {
   priority: 'Priority',
   details: 'Notes',
   assignee: 'Tester (name)',
+  quote: 'Quote from document',
   ignore: '— skip —',
 };
 
@@ -39,14 +44,21 @@ export function ImportCasesModal({
 }: {
   testers: Tester[];
   onClose: () => void;
-  onImport: (rows: (ImportedCase & {testerId: string})[]) => Promise<void>;
+  onImport: (rows: (ImportedCase & {testerId: string})[], source: CaseImportSource) => Promise<void>;
 }) {
   const people = testers.filter((t) => t.role !== 'admin');
-  const [mode, setMode] = useState<'file' | 'ai'>('file');
+  const [mode, setMode] = useState<'file' | 'ai' | 'manual'>('file');
   const [doc, setDoc] = useState<ParsedDoc | null>(null);
   const [tableIdx, setTableIdx] = useState(0);
   const [mapping, setMapping] = useState<CaseField[]>([]);
   const [jsonCases, setJsonCases] = useState<ImportedCase[] | null>(null);
+  // What the AI said about the document, and our check of it.
+  const [jsonMeta, setJsonMeta] = useState<{document: string; totalCases: number} | null>(null);
+  const [check, setCheck] = useState<{name: string; sha256: string; missing: {index: number; caseId?: string; quote: string}[]} | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [skipCheck, setSkipCheck] = useState(false);
+  // A Word/Excel/CSV table file is its own source: fingerprinted when picked.
+  const [tableSource, setTableSource] = useState<{name: string; sha256: string} | null>(null);
   const [jsonText, setJsonText] = useState('');
   const [split, setSplit] = useState<Split>('round');
   const [oneTester, setOneTester] = useState(people[0]?.id ?? '');
@@ -98,8 +110,11 @@ export function ImportCasesModal({
     );
   }, [cases, split, oneTester, roundTesters, perCase, people, byName]);
 
-  function applyJsonCases(list: ImportedCase[]) {
+  function applyJsonCases(list: ImportedCase[], meta: {document: string; totalCases: number}) {
     setJsonCases(list);
+    setJsonMeta(meta);
+    setCheck(null);
+    setSkipCheck(false);
     // A file that says who tests each case is used as it is.
     if (list.length && list.every((c) => c.assignee)) setSplit('file');
     else if (split === 'file') setSplit('round');
@@ -110,12 +125,18 @@ export function ImportCasesModal({
     setProblems([]);
     setDoc(null);
     setJsonCases(null);
+    setJsonMeta(null);
+    setCheck(null);
+    setTableSource(null);
     try {
-      const parsed = await parseImportFile(file);
-      if ('cases' in parsed) {
-        applyJsonCases(parsed.cases);
+      if (file.name.toLowerCase().endsWith('.json')) {
+        const full = parseCasesJsonFull(await file.text());
+        applyJsonCases(full.cases, {document: full.document, totalCases: full.totalCases});
         return;
       }
+      const parsed = await parseImportFile(file);
+      if ('cases' in parsed) return;
+      setTableSource({name: file.name, sha256: await sha256Hex(file)});
       if (parsed.tables.length === 0) {
         setError(
           'No table found in this file. If the cases are written as paragraphs, use “Let an AI read it” — it turns any document into cases.',
@@ -130,16 +151,50 @@ export function ImportCasesModal({
     }
   }
 
+  async function checkAgainst(file: File) {
+    if (!jsonCases) return;
+    setChecking(true);
+    setError('');
+    setProblems([]);
+    try {
+      const [text, sha256] = await Promise.all([documentText(file), sha256Hex(file)]);
+      setCheck({name: file.name, sha256, missing: casesNotInDocument(jsonCases, text)});
+    } catch (e) {
+      setCheck(null);
+      setError(e instanceof Error ? e.message : 'Could not read the document');
+    } finally {
+      setChecking(false);
+    }
+  }
+
   async function submit() {
     if (cases.length === 0) return setError('No cases to import yet.');
     if (split === 'file' && unknownNames.length) {
       return setError(`These testers aren’t in this campaign: ${unknownNames.join(', ')}. Fix the names or share the cases out another way.`);
     }
     if (assignees.some((a) => !a)) return setError('Choose a tester for every case.');
+    if (jsonCases && check && check.missing.length) {
+      return setError(`${check.missing.length} ${check.missing.length === 1 ? 'case wasn’t' : 'cases weren’t'} found in ${check.name}, so nothing was imported. Ask the AI again or fix the quotes.`);
+    }
+    const source: CaseImportSource = jsonCases
+      ? {
+          document: check?.name || jsonMeta?.document || 'JSON',
+          ...(check ? {sha256: check.sha256} : {}),
+          totalCases: jsonMeta?.totalCases ?? cases.length,
+          verified: Boolean(check && check.missing.length === 0),
+          method: 'json',
+        }
+      : {
+          document: tableSource?.name || 'Imported table',
+          ...(tableSource ? {sha256: tableSource.sha256} : {}),
+          totalCases: cases.length,
+          verified: Boolean(tableSource),
+          method: 'table',
+        };
     setBusy(true);
     setError('');
     try {
-      await onImport(cases.map((c, i) => ({...c, testerId: assignees[i]})));
+      await onImport(cases.map((c, i) => ({...c, testerId: assignees[i]})), source);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Import failed');
       setBusy(false);
@@ -164,32 +219,84 @@ export function ImportCasesModal({
           </button>
         </div>
 
-        <div className="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
-          <button type="button" onClick={() => setMode('file')} className={`min-h-[40px] rounded-lg text-sm font-semibold cursor-pointer ${mode === 'file' ? 'bg-white shadow-sm' : 'text-slate-500'}`}>
-            <FileUp className="mr-1 inline h-4 w-4" /> Upload a file
-          </button>
-          <button type="button" onClick={() => setMode('ai')} className={`min-h-[40px] rounded-lg text-sm font-semibold cursor-pointer ${mode === 'ai' ? 'bg-white shadow-sm' : 'text-slate-500'}`}>
-            <Sparkles className="mr-1 inline h-4 w-4" /> Let an AI read it
-          </button>
+        {/* The ways to add cases, each with what it's best for and its trade-off. */}
+        <p className="mb-2 text-xs font-semibold text-slate-600">How do you want to add the cases?</p>
+        <div className="mb-4 grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="How to add cases">
+          {(
+            [
+              {
+                key: 'file',
+                title: 'Upload a table (Word, Excel, CSV)',
+                best: 'Documents that already list cases in a table.',
+                trade: 'Needs a real table; paragraphs and bullet lists can’t be read.',
+                tracked: 'Read straight from the file, fingerprint kept.',
+              },
+              {
+                key: 'ai',
+                title: 'Let an AI read any document',
+                best: 'Cases written as text: paragraphs, lists, notes.',
+                trade: 'An AI can miss or invent cases. Check against the document to catch it. PDFs can’t be checked here.',
+                tracked: '“Checked against the document” when you upload it, otherwise “From AI, not checked”.',
+              },
+              {
+                key: 'manual',
+                title: 'One by one',
+                best: 'A handful of cases, or cases with files, per tester.',
+                trade: 'Slow for long lists.',
+                tracked: 'Each case is assigned by name, with its date.',
+              },
+            ] as const
+          ).map((o) => (
+            <button
+              key={o.key}
+              type="button"
+              role="radio"
+              aria-checked={mode === o.key}
+              onClick={() => setMode(o.key)}
+              className={`rounded-xl border p-3 text-left cursor-pointer ${
+                mode === o.key ? 'border-slate-900 bg-slate-50 ring-1 ring-slate-900' : 'border-slate-200 hover:border-slate-300'
+              }`}
+            >
+              <span className="block text-sm font-bold text-slate-900">{o.title}</span>
+              <span className="mt-1 block text-[11px] text-slate-700">
+                <strong>Best for:</strong> {o.best}
+              </span>
+              <span className="block text-[11px] text-slate-600">
+                <strong>Trade-off:</strong> {o.trade}
+              </span>
+              <span className="block text-[11px] text-emerald-800">
+                <strong>Tracked as:</strong> {o.tracked}
+              </span>
+            </button>
+          ))}
         </div>
 
-        {mode === 'file' ? (
+        {mode === 'manual' && (
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+            Close this window and open the campaign’s <strong>Overview</strong> page. Under <strong>Assignments</strong>, open a
+            tester and add cases one at a time, with any files they need. Each case counts as that day’s Additions on the QAT
+            sheet.
+          </div>
+        )}
+
+        {mode === 'manual' ? null : mode === 'file' ? (
           <label className="block cursor-pointer rounded-2xl border-2 border-dashed border-slate-300 p-5 text-center hover:border-slate-400">
             <input
               type="file"
-              accept=".docx,.xlsx,.csv,.json"
+              accept=".docx,.xlsx,.csv"
               className="sr-only"
               onChange={(e) => e.target.files?.[0] && void pickFile(e.target.files[0])}
             />
             <FileUp className="mx-auto h-6 w-6 text-slate-500" />
-            <span className="mt-1 block text-sm font-semibold text-slate-800">Choose a Word, Excel, CSV or JSON file</span>
+            <span className="mt-1 block text-sm font-semibold text-slate-800">Choose a Word, Excel or CSV file</span>
             <span className="block text-xs text-slate-500">Cases are read from the table in the document.</span>
           </label>
         ) : (
           <div className="space-y-3">
             <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-700">
-              <li>Copy the instruction and give it to any AI (ChatGPT, Claude, Gemini) with your document attached.</li>
-              <li>Paste the JSON it returns below, or upload it as a .json file. It must follow the TestPool format exactly.</li>
+              <li>Copy the AI instruction (it contains the exact format).</li>
+              <li>Give it to any AI (ChatGPT, Claude, Gemini) with your document attached.</li>
+              <li>Paste the JSON it returns below (or upload it as a .json file), then check it against the document.</li>
             </ol>
             <div className="flex flex-wrap gap-2">
               <button
@@ -200,14 +307,6 @@ export function ImportCasesModal({
                 {copied === 'prompt' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                 {copied === 'prompt' ? 'Copied' : 'Copy AI instruction'}
               </button>
-              <button
-                type="button"
-                onClick={() => copy('format', QAT_JSON_EXAMPLE)}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold cursor-pointer"
-              >
-                {copied === 'format' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                {copied === 'format' ? 'Copied' : 'Copy the JSON format only'}
-              </button>
             </div>
             <details className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
               <summary className="cursor-pointer font-semibold">See the TestPool JSON format</summary>
@@ -215,14 +314,15 @@ export function ImportCasesModal({
               <p className="mt-2">
                 Required: <code>format</code>, and for each case <code>caseId</code> (unique) and <code>title</code>. Optional:{' '}
                 <code>module</code>, <code>steps</code> (a list), <code>expected</code>, <code>priority</code> (High, Medium or
-                Low) and <code>assignee</code> (a tester’s exact name). Any other key is refused.
+                Low), <code>assignee</code> (a tester’s exact name), and for checking against a document{' '}
+                <code>document</code>, <code>totalCases</code> and a <code>quote</code> per case. Any other key is refused.
               </p>
             </details>
             <textarea
               rows={6}
               value={jsonText}
               onChange={(e) => setJsonText(e.target.value)}
-              placeholder={'{ "format": "testpool-qat-v1", "cases": [ … ] }'}
+              placeholder={'{ "format": "testpool-qat-v2", "cases": [ … ] }'}
               aria-label="JSON from the AI"
               className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
             />
@@ -234,7 +334,8 @@ export function ImportCasesModal({
                   setProblems([]);
                   setDoc(null);
                   try {
-                    applyJsonCases(parseCasesJson(jsonText));
+                    const full = parseCasesJsonFull(jsonText);
+                    applyJsonCases(full.cases, {document: full.document, totalCases: full.totalCases});
                   } catch (e) {
                     setJsonCases(null);
                     showError(e, 'Could not read the JSON');
@@ -314,6 +415,54 @@ export function ImportCasesModal({
               </table>
             </div>
           </div>
+        )}
+
+        {jsonCases && (
+          <section className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+            <p className="text-sm font-bold text-slate-900">
+              {jsonCases.length} {jsonCases.length === 1 ? 'case' : 'cases'} ready
+              {jsonMeta?.document ? ` from ${jsonMeta.document}` : ''}
+            </p>
+            <p className="text-xs text-slate-600">
+              Upload the document you gave the AI (.docx, .xlsx or .txt): every case’s quote is looked up in it, so nothing
+              the AI missed or made up gets in, and the import is recorded as <strong>checked</strong> with the file’s
+              fingerprint. For a PDF or scan you can import without it; it’s recorded as “From AI, not checked”.
+            </p>
+            <label className="mt-3 inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold">
+              <FileUp className="h-4 w-4" /> {checking ? 'Checking…' : check ? 'Check another file' : 'Check against a document (optional)'}
+              <input
+                type="file"
+                accept=".docx,.xlsx,.txt,.md,.csv"
+                className="sr-only"
+                disabled={checking}
+                onChange={(e) => {
+                  if (e.target.files?.[0]) void checkAgainst(e.target.files[0]);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            {check &&
+              (check.missing.length === 0 ? (
+                <p className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">
+                  <Check className="mr-1 inline h-4 w-4" />
+                  All {jsonCases.length} cases were found in {check.name}. Fingerprint {check.sha256.slice(0, 12)}…
+                </p>
+              ) : (
+                <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                  <p className="font-semibold">
+                    {check.missing.length} of {jsonCases.length} cases weren’t found in {check.name}:
+                  </p>
+                  <ul className="mt-1 max-h-32 list-disc space-y-0.5 overflow-y-auto pl-5">
+                    {check.missing.slice(0, 30).map((m) => (
+                      <li key={m.index}>
+                        Case {m.index + 1}
+                        {m.caseId ? ` (${m.caseId})` : ''}: “{m.quote}”
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+          </section>
         )}
 
         {cases.length > 0 && (

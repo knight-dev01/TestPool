@@ -135,6 +135,7 @@ export interface CampaignNotification {
     | 'admin_comment'
     | 'tester_reply'
     | 'log_reviewed'
+    | 'case_claim'
     | 'pool_updated';
   actorName: string;
   message: string;
@@ -282,6 +283,35 @@ export interface AssignedTask {
   steps?: string;
   expected?: string;
   priority?: string;
+  /** The import this case came from (Campaign.importHistory). */
+  importId?: string;
+  /** Exact words from the source document that show the case is in it. */
+  quote?: string;
+  /**
+   * The tester says an earlier log already covers this case (logged before
+   * the case was assigned). Counts only once the admin approves the link.
+   */
+  claim?: {logId: string; at: string; status: 'pending' | 'rejected'; note?: string};
+}
+
+/** One import of test cases: where they came from and whether it was checked. */
+export interface CaseImportRecord {
+  id: string;
+  at: string;
+  byName: string;
+  /** Source document's file name. */
+  document: string;
+  /** SHA-256 fingerprint of the document that was checked or read. */
+  sha256?: string;
+  /** How many cases the document has (as the AI or the table said). */
+  totalCases: number;
+  /** Cases added by this import. */
+  imported: number;
+  /** Cases skipped because their case ID was already in the campaign. */
+  skipped: number;
+  /** Every case was found in the uploaded document (or read straight from it). */
+  verified: boolean;
+  method: 'table' | 'json';
 }
 
 /** Private per-tester assignment: a note (e.g. their login) + tasks. */
@@ -318,6 +348,13 @@ export interface Campaign {
   qatNotes?: Record<string, Record<string, {remark?: string; additions?: number}>>;
   /** QAT sheet shows Pass and Fail/Bug columns (default true). */
   qatShowPassFail?: boolean;
+  /**
+   * Testers may also log cases that weren't assigned (shown as their own,
+   * OWN-001…). Default on; off = only assigned cases can be logged.
+   */
+  allowOwnCases?: boolean;
+  /** Every test case import, newest first: the audit trail behind QAT Count. */
+  importHistory?: CaseImportRecord[];
   /** Days after the end date before it is archived (read-only). 7 at least. */
   archiveAfterDays?: number;
   /** Delete this many days after archiving. Unset: never (admin deletes by hand). */

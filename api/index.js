@@ -749,7 +749,8 @@ function qatRowsForDay(c, day) {
       completion: qatCount > 0 ? Math.min(100, Math.round(doneUpTo(day) / qatCount * 100)) : null,
       extras: doneOn.filter(([k]) => !isAssigned(k)).length,
       doneToDate: doneUpTo(day),
-      waiting: waitingKeys.size
+      waiting: waitingKeys.size,
+      logged: c.logs.filter((l) => l.testerId === t.id && l.date === day && l.reviewStatus !== "rejected").length
     };
   });
 }
@@ -1843,7 +1844,8 @@ var QAT_SHEET_HEADER = [
   "Pts Earned",
   "Percentage Completions",
   "Own Cases",
-  "Waiting Review"
+  "Waiting Review",
+  "Logged"
 ];
 function buildQatRows(campaign, today = getLocalDateString()) {
   const last = campaign.endDate && campaign.endDate < today ? campaign.endDate : today;
@@ -1865,7 +1867,8 @@ function buildQatRows(campaign, today = getLocalDateString()) {
         r.points,
         r.completion === null ? "" : `${r.completion}%`,
         r.extras,
-        r.waiting
+        r.waiting,
+        r.logged
       ]);
     }
   }
@@ -1873,7 +1876,7 @@ function buildQatRows(campaign, today = getLocalDateString()) {
 }
 function buildCaseRows(campaign) {
   const rows = [
-    ["Case ID", "Title", "Module", "Priority", "Tester", "Assigned On", "Source", "Status", "Done On", "Log #"]
+    ["Case ID", "Title", "Module", "Priority", "Tester", "Assigned On", "Source", "Source document", "Checked against document", "Quote from document", "Status", "Done On", "Log #"]
   ];
   for (const t of campaign.testers) {
     const tasks = campaign.assignments?.[t.id]?.tasks ?? [];
@@ -1893,6 +1896,12 @@ function buildCaseRows(campaign) {
         t.name,
         task.assignedOn || campaign.startDate,
         task.source === "import" ? "Imported" : "Assigned",
+        campaign.importHistory?.find((r) => r.id === task.importId)?.document ?? "",
+        (() => {
+          const r = campaign.importHistory?.find((x) => x.id === task.importId);
+          return r ? r.verified ? "Yes" : "No" : "";
+        })(),
+        task.quote ?? "",
         done ? "Done" : waiting ? "Waiting review" : sent ? "Sent back" : "To do",
         done ? done.date : "",
         (done ?? waiting ?? sent)?.testCaseId || ""
@@ -4100,6 +4109,14 @@ function redactOthersLogs(logs, testers, viewerUid) {
     }
   );
 }
+function nextOwnCaseId(logs) {
+  let max = 0;
+  for (const l of logs) {
+    const m = /^OWN-(\d+)$/i.exec(l.testCaseId || "");
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `OWN-${String(max + 1).padStart(3, "0")}`;
+}
 function nextTestCaseId(logs) {
   let max = 0;
   for (const l of logs) {
@@ -6069,13 +6086,25 @@ function createApiApp() {
           const today = getLocalDateString();
           const testerIds = new Set(record.testers.filter((t) => t.role !== "admin").map((t) => t.id));
           const next = { ...record.assignments || {} };
+          const src = body.source || {};
+          const importId = generateId("imp");
+          const existingIds = new Set(
+            Object.values(next).flatMap((a) => a.tasks.map((t) => (t.caseId || "").trim().toLowerCase()).filter(Boolean))
+          );
           let added = 0;
+          let skipped = 0;
           for (const raw of rows) {
             const r = raw || {};
             const testerId = String(r.testerId || "");
             const title = String(r.title || "").trim().slice(0, 120);
             if (!testerIds.has(testerId) || !title) continue;
             const clip = (v, n) => String(v ?? "").trim().slice(0, n);
+            const idKey = clip(r.caseId, 60).toLowerCase();
+            if (idKey && existingIds.has(idKey)) {
+              skipped++;
+              continue;
+            }
+            if (idKey) existingIds.add(idKey);
             const cur = next[testerId] ?? { note: "", tasks: [], updatedAt: nowIsoAction };
             next[testerId] = {
               ...cur,
@@ -6091,7 +6120,9 @@ function createApiApp() {
                   ...clip(r.steps, 1200) ? { steps: clip(r.steps, 1200) } : {},
                   ...clip(r.expected, 600) ? { expected: clip(r.expected, 600) } : {},
                   ...clip(r.priority, 20) ? { priority: clip(r.priority, 20) } : {},
-                  ...clip(r.details, 600) ? { details: clip(r.details, 600) } : {}
+                  ...clip(r.details, 600) ? { details: clip(r.details, 600) } : {},
+                  ...clip(r.quote, 300) ? { quote: clip(r.quote, 300) } : {},
+                  importId
                 }
               ].slice(0, 2e3),
               updatedAt: nowIsoAction
@@ -6099,10 +6130,28 @@ function createApiApp() {
             added++;
           }
           if (!added) {
-            res.status(400).json({ error: "Nothing to import: give each case a title and a tester" });
+            res.status(400).json({
+              error: skipped ? `Nothing new to import: all ${skipped} case IDs are already in this campaign.` : "Nothing to import: give each case a title and a tester"
+            });
             return;
           }
           record.assignments = next;
+          const sha = String(src.sha256 || "");
+          record.importHistory = [
+            {
+              id: importId,
+              at: nowIsoAction,
+              byName: authUser.name,
+              document: String(src.document || "Imported cases").slice(0, 200),
+              .../^[a-f0-9]{64}$/.test(sha) ? { sha256: sha } : {},
+              totalCases: Math.max(0, Math.round(Number(src.totalCases) || rows.length)),
+              imported: added,
+              skipped,
+              verified: src.verified === true && /^[a-f0-9]{64}$/.test(sha),
+              method: src.method === "table" ? "table" : "json"
+            },
+            ...record.importHistory ?? []
+          ].slice(0, 200);
         } else if (body.action === "set_qat_note") {
           const testerId = String(body.testerId || "");
           const day = String(body.date || "");
@@ -6124,6 +6173,40 @@ function createApiApp() {
           const del = Math.round(Number(body.deleteAfterArchiveDays));
           if (Number.isFinite(del) && del > 0) record.deleteAfterArchiveDays = Math.min(3650, Math.max(7, del));
           else delete record.deleteAfterArchiveDays;
+        } else if (body.action === "review_claim") {
+          const testerId = String(body.testerId || "");
+          const task = record.assignments?.[testerId]?.tasks.find((t) => t.id === String(body.taskId || ""));
+          if (!task?.claim || task.claim.status !== "pending") {
+            res.status(404).json({ error: "No request waiting for that case" });
+            return;
+          }
+          const log = record.logs.find((l) => l.id === task.claim.logId);
+          const tester = record.testers.find((t) => t.id === testerId);
+          if (body.decision === "approve") {
+            if (!log) {
+              res.status(404).json({ error: "That log no longer exists" });
+              return;
+            }
+            task.logId = log.id;
+            task.testCaseId = log.testCaseId;
+            log.assignmentTaskId = task.id;
+            delete task.claim;
+          } else {
+            const note = String(body.comment || "").trim().slice(0, 300);
+            if (!note) {
+              res.status(400).json({ error: "Add a short reason so the tester knows why" });
+              return;
+            }
+            task.claim = { ...task.claim, status: "rejected", note };
+          }
+          record.notifications = appendNotification(record.notifications, {
+            type: "case_claim",
+            actorName: authUser.name,
+            testCaseId: log?.testCaseId,
+            message: body.decision === "approve" ? `${authUser.name} confirmed ${log?.testCaseId} covers ${task.caseId || task.title} for ${tester?.name ?? "the tester"}.` : `${authUser.name} didn\u2019t link ${task.caseId || task.title} for ${tester?.name ?? "the tester"}: ${task.claim?.note ?? ""}`
+          });
+        } else if (body.action === "toggle_own_cases") {
+          record.allowOwnCases = record.allowOwnCases === false;
         } else if (body.action === "toggle_qat_passfail") {
           record.qatShowPassFail = record.qatShowPassFail === false;
         } else if (body.action === "approve_all_pending") {
@@ -6278,6 +6361,25 @@ function createApiApp() {
           return;
         }
         const tester = record.testers.find((t) => t.userId === authUser.uid);
+        const caseTasks = tester ? record.assignments?.[tester.id]?.tasks ?? [] : [];
+        const linkedCase = caseTasks.find((t) => t.id === String(body.assignmentTaskId || ""));
+        if (linkedCase) {
+          body.testTitle = linkedCase.title;
+          if (linkedCase.steps) body.steps = linkedCase.steps;
+          if (linkedCase.expected) body.expectedOutput = linkedCase.expected;
+          if (linkedCase.module) body.moduleName = linkedCase.module;
+          const pr = (linkedCase.priority || "").toLowerCase();
+          if (pr.startsWith("h")) body.priority = "High";
+          else if (pr.startsWith("m")) body.priority = "Medium";
+          else if (pr.startsWith("l")) body.priority = "Low";
+        }
+        const usesDocCaseIds = Object.values(record.assignments ?? {}).some((a) => a.tasks.some((t) => t.caseId));
+        if (!linkedCase && usesDocCaseIds && record.allowOwnCases === false) {
+          res.status(400).json({
+            error: "In this campaign you can only log the cases assigned to you. Open one from \u201CAssigned to you\u201D."
+          });
+          return;
+        }
         if (!tester) {
           res.status(403).json({
             error: "Please join this campaign before submitting test cases."
@@ -6386,7 +6488,7 @@ function createApiApp() {
           });
           return;
         }
-        const testCaseId = nextTestCaseId(record.logs);
+        const testCaseId = linkedCase?.caseId ? linkedCase.caseId : usesDocCaseIds ? nextOwnCaseId(record.logs) : nextTestCaseId(record.logs);
         const description = String(body.description || "").trim().slice(0, 600);
         const missing = findMissingLogField(getLogFieldRules(record), {
           testTitle: String(body.testTitle || ""),
@@ -7074,6 +7176,59 @@ function createApiApp() {
     }
   );
   app.post(
+    "/api/campaign/:id/case-claim",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        const record = await getCampaignRecord(String(req.params.id || ""));
+        if (!record) {
+          res.status(404).json({ error: "Campaign not found" });
+          return;
+        }
+        if (refuseIfArchived(record, res)) return;
+        const tester = record.testers.find((t) => t.userId === authUser.uid);
+        if (!tester) {
+          res.status(403).json({ error: "Only testers in this campaign can do that" });
+          return;
+        }
+        const body = req.body || {};
+        const tasks = record.assignments?.[tester.id]?.tasks ?? [];
+        const task = tasks.find((t) => t.id === String(body.taskId || ""));
+        if (!task) {
+          res.status(404).json({ error: "That case isn\u2019t assigned to you" });
+          return;
+        }
+        if (task.logId) {
+          res.status(409).json({ error: "This case is already done" });
+          return;
+        }
+        const log = record.logs.find((l) => l.id === String(body.logId || "") && l.testerId === tester.id);
+        if (!log) {
+          res.status(404).json({ error: "Pick one of your own logs" });
+          return;
+        }
+        const linkedElsewhere = log.assignmentTaskId && log.assignmentTaskId !== task.id || tasks.some((t) => t.id !== task.id && (t.logId === log.id || t.claim?.status === "pending" && t.claim.logId === log.id));
+        if (linkedElsewhere) {
+          res.status(409).json({ error: "That log is already linked to another case" });
+          return;
+        }
+        task.claim = { logId: log.id, at: (/* @__PURE__ */ new Date()).toISOString(), status: "pending" };
+        record.notifications = appendNotification(record.notifications, {
+          type: "case_claim",
+          actorName: tester.name,
+          testCaseId: log.testCaseId,
+          message: `${tester.name} says ${task.caseId || task.title} was already done in ${log.testCaseId}. Confirm it on the QAT Sheet.`
+        });
+        await saveCampaignRecord(record);
+        res.json({ campaign: sanitizeCampaign(record, authUser) });
+      } catch (err) {
+        console.error("POST /api/campaign/:id/case-claim error:", err);
+        res.status(500).json({ error: "Could not send the request" });
+      }
+    }
+  );
+  app.post(
     "/api/assignment/upload-session",
     requireAuth,
     async (req, res) => {
@@ -7214,7 +7369,11 @@ function createApiApp() {
           ...done?.module ? { module: done.module } : {},
           ...done?.steps ? { steps: done.steps } : {},
           ...done?.expected ? { expected: done.expected } : {},
-          ...done?.priority ? { priority: done.priority } : {}
+          ...done?.priority ? { priority: done.priority } : {},
+          // Keep where it came from and any "already done" request.
+          ...done?.importId ? { importId: done.importId } : {},
+          ...done?.quote ? { quote: done.quote } : {},
+          ...done?.claim && !done.logId ? { claim: done.claim } : {}
         };
       }).filter((t) => Boolean(t));
       const note = typeof body.note === "string" ? body.note.slice(0, 2e3) : "";

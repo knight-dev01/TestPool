@@ -93,22 +93,37 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
   *On track*, *Behind* or *Complete*, plus who is behind pace. *How the QAT is measured* explains each
   column. Testers see their own read-only QAT sheet for any day; QAT Done only counts assigned cases
   the admin approved, so it can't be self-reported.
-- **Strict AI import.** Admins copy the AI instruction (or just the format) and get back JSON in the
-  `testpool-qat-v1` format:
+- **Adding cases: three ways.** Upload a table (Word, Excel, CSV), let an AI read any document, or add
+  them one by one (Overview → Assignments); the import window shows what each is best for, its
+  trade-off and how it's tracked. The AI returns JSON in the `testpool-qat-v2` format (from the copied
+  instruction) with the document's name, its total and an exact quote per case; uploading the same
+  document (.docx, .xlsx, .txt) checks every quote, and a case that can't be found, or a total that
+  doesn't match, blocks the import. Unchecked AI imports (PDFs, scans) are recorded as "From AI, not
+  checked". Every import is recorded (document,
+  SHA-256 fingerprint, cases added, who, when, checked or not), case IDs already in the campaign are
+  skipped, logs of assigned cases keep the document's case ID with their wording locked, and testers'
+  own cases are numbered `OWN-001…` (admins can turn them off). The format:
 
   ```json
   {
-    "format": "testpool-qat-v1",
+    "format": "testpool-qat-v2",
+    "document": "Sprint 12 test cases.docx",
+    "totalCases": 1,
     "cases": [
-      {"caseId": "TC-001", "title": "Log in with a valid email", "module": "Login",
+      {"caseId": "TC-001", "title": "Log in with a valid email",
+       "quote": "TC-001 Log in with a valid email and password", "module": "Login",
        "steps": ["Open the app", "Enter email and password", "Tap Sign in"],
        "expected": "The home screen opens", "priority": "High", "assignee": "Kemi Adeyemi"}
     ]
   }
   ```
 
-  `caseId` (unique) and `title` are required; anything else not listed is refused, and every problem
-  is shown by case so nothing half-imports. `assignee` must be a tester's exact name.
+  Per case only `caseId` (unique) and `title` are required; `document`, `totalCases` and `quote` are
+  optional (for the document check). Unknown keys are refused, and every problem is shown by case so
+  nothing half-imports. `assignee` must be a tester's exact name. Older `testpool-qat-v1` JSON still works.
+- **Linking earlier logs.** When cases are imported mid-campaign, testers can link a log they made
+  before ("Already done? Link my log"); the admin approves it under *Link requests* on the QAT Sheet,
+  and the case then counts as done on that log's day, keeping the log's points and ID.
 - **Activity by day.** The campaign's Activity shows one day at a time, 10 entries a page, with
   earlier/later days and a date picker. Submissions are read from the logs, so every day stays.
 - **Google Sheet.** Besides Payouts, Logs and Rules, the sheet has **QAT** (one row per tester per

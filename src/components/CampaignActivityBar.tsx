@@ -29,6 +29,8 @@ function shiftDay(day: string, by: number): string {
 interface ActivityEntry {
   id: string;
   at: string;
+  /** For logs: the day the test was for (can differ from when it was sent). */
+  testDay?: string;
   message: string;
   driveUrl?: string;
   kind: 'submission' | 'update';
@@ -44,6 +46,7 @@ function buildActivity(campaign: Campaign): ActivityEntry[] {
   const fromLogs: ActivityEntry[] = campaign.logs.map((l) => ({
     id: `log-${l.id}`,
     at: l.createdAt,
+    testDay: l.date,
     kind: 'submission',
     message: `${l.testerName} submitted ${l.testCaseId}${l.testTitle ? ` · ${l.testTitle}` : ''} (${l.testResult}${
       l.severity && l.severity !== 'None' ? ` · ${l.severity}` : ''
@@ -264,7 +267,12 @@ export function CampaignActivityBar({
                   <div className="min-w-0">
                     <span className="font-medium text-slate-900">{n.message}</span>
                     <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono-num text-[11px] text-slate-500">
-                      {new Date(n.at).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}
+                      {new Date(n.at).toLocaleString([], {weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})}
+                      {n.testDay && n.testDay !== localDay(n.at) && (
+                        <span className="font-sans font-semibold text-slate-600">
+                          · for {new Date(`${n.testDay}T12:00:00`).toLocaleDateString([], {weekday: 'short', day: 'numeric', month: 'short'})}
+                        </span>
+                      )}
                       {n.kind === 'submission' && n.review && REVIEW_LABEL[n.review] && (
                         <span className={`rounded-full px-2 py-0.5 font-sans font-semibold ${REVIEW_LABEL[n.review].cls}`}>
                           {REVIEW_LABEL[n.review].label}

@@ -1062,7 +1062,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-600">
-                      <th className="py-3 px-4">Execution</th>
+                      <th className="py-3 px-4">Test day · sent</th>
                       <th className="py-3 px-4">Tester</th>
                       <th className="py-3 px-4">Test Case# &amp; Summary</th>
                       <th className="py-3 px-4">Severity</th>
@@ -1078,9 +1078,14 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                       return (
                         <tr key={log.id} className="hover:bg-slate-50">
                           <td className="py-3 px-4 font-mono-num text-xs text-slate-500 whitespace-nowrap">
-                            <div>{log.date}</div>
-                            <div>
-                              {new Date(log.createdAt).toLocaleTimeString([], {
+                            <div className="font-semibold text-slate-700" title="The day the test was for">
+                              {new Date(`${log.date}T12:00:00`).toLocaleDateString([], {weekday: 'short', day: 'numeric', month: 'short'})}
+                            </div>
+                            <div title="When it was sent">
+                              Sent{' '}
+                              {new Date(log.createdAt).toLocaleString([], {
+                                day: 'numeric',
+                                month: 'short',
                                 hour: '2-digit',
                                 minute: '2-digit',
                               })}

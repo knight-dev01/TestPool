@@ -19,6 +19,7 @@ export const QAT_SHEET_HEADER = [
   'Percentage Completions',
   'Own Cases',
   'Waiting Review',
+  'Logged',
 ];
 
 /** Every campaign day so far (or to the end), one row per tester per day. */
@@ -43,6 +44,7 @@ export function buildQatRows(campaign: Campaign, today: string = getLocalDateStr
         r.completion === null ? '' : `${r.completion}%`,
         r.extras,
         r.waiting,
+        r.logged,
       ]);
     }
   }
@@ -52,7 +54,7 @@ export function buildQatRows(campaign: Campaign, today: string = getLocalDateStr
 /** Every imported or assigned test case with who has it and where it stands. */
 export function buildCaseRows(campaign: Campaign): (string | number)[][] {
   const rows: (string | number)[][] = [
-    ['Case ID', 'Title', 'Module', 'Priority', 'Tester', 'Assigned On', 'Source', 'Status', 'Done On', 'Log #'],
+    ['Case ID', 'Title', 'Module', 'Priority', 'Tester', 'Assigned On', 'Source', 'Source document', 'Checked against document', 'Quote from document', 'Status', 'Done On', 'Log #'],
   ];
   for (const t of campaign.testers) {
     const tasks = campaign.assignments?.[t.id]?.tasks ?? [];
@@ -74,6 +76,12 @@ export function buildCaseRows(campaign: Campaign): (string | number)[][] {
         t.name,
         task.assignedOn || campaign.startDate,
         task.source === 'import' ? 'Imported' : 'Assigned',
+        campaign.importHistory?.find((r) => r.id === task.importId)?.document ?? '',
+        (() => {
+          const r = campaign.importHistory?.find((x) => x.id === task.importId);
+          return r ? (r.verified ? 'Yes' : 'No') : '';
+        })(),
+        task.quote ?? '',
         done ? 'Done' : waiting ? 'Waiting review' : sent ? 'Sent back' : 'To do',
         done ? done.date : '',
         (done ?? waiting ?? sent)?.testCaseId || '',

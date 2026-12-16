@@ -7,7 +7,7 @@ import {useMemo, useState} from 'react';
 import {runAdminActionApi} from '../lib/api.ts';
 import {addDaysToDateStr, getLocalDateString} from '../lib/calculate.ts';
 import {qatOverview, qatRowsForDay} from '../lib/qat.ts';
-import {QatHelp, QatOverviewCard} from './QatParts.tsx';
+import {ImportHistoryCard, LinkRequestsCard, QatHelp, QatOverviewCard} from './QatParts.tsx';
 import type {Campaign} from '../types/testpool.ts';
 import {ImportCasesModal} from './ImportCasesModal.tsx';
 
@@ -101,8 +101,13 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
           <input type="checkbox" className="accent-emerald-600" checked={showPF} disabled={busy} onChange={() => void act({action: 'toggle_qat_passfail'})} />
           Pass &amp; Fail columns
         </label>
+        <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600" title="Their own cases are numbered OWN-001… and never count toward QAT Done or %.">
+          <input type="checkbox" className="accent-emerald-600" checked={campaign.allowOwnCases !== false} disabled={busy} onChange={() => void act({action: 'toggle_own_cases'})} />
+          Testers can log their own cases
+        </label>
       </div>
 
+      <LinkRequestsCard campaign={campaign} onChange={onChange} />
       <QatOverviewCard overview={overview} day={day} />
       {notice && <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">{notice}</p>}
       {error && <p role="alert" className="text-sm font-semibold text-rose-600">{error}</p>}
@@ -121,7 +126,8 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
               <th className={th}>Brought Fwd</th>
               <th className={th}>Additions</th>
               <th className={th}>Available</th>
-              <th className={th}>QAT Done</th>
+              <th className={th} title="Everything logged that day, approved or still waiting">Logged</th>
+              <th className={th} title="Assigned cases approved that day">QAT Done</th>
               <th className={th}>Carried Fwd</th>
               {showPF && <th className={th}>Pass</th>}
               {showPF && <th className={th}>Fail / Bugs</th>}
@@ -138,6 +144,10 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
                 <td className={td}>{r.broughtForward}</td>
                 <td className={td}>{r.additions}</td>
                 <td className={`${td} font-bold`}>{r.available}</td>
+                <td className={td}>
+                  {r.logged}
+                  {r.waiting ? <span className="ml-1 text-[10px] font-normal text-amber-700">{r.waiting} waiting</span> : null}
+                </td>
                 <td className={`${td} text-emerald-700 font-bold`}>
                   {r.done}
                   {r.extras ? <span className="ml-1 text-[10px] font-normal text-slate-500">+{r.extras} own</span> : null}
@@ -186,6 +196,7 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
               <td className={td}>{total.bf}</td>
               <td className={td}>{total.add}</td>
               <td className={td}>{total.av}</td>
+              <td className={td}>{rows.reduce((n, r) => n + r.logged, 0)}</td>
               <td className={td}>{total.done}</td>
               <td className={td}>{total.cf}</td>
               {showPF && <td className={td}>{total.pass}</td>}
@@ -197,7 +208,14 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
           </tfoot>
         </table>
       </div>
+      <ImportHistoryCard campaign={campaign} />
       <QatHelp />
+      {rows.some((r) => r.waiting > 0) && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          Some testers have logs waiting for your review, so QAT Done, Pass, Fail and Pts show 0 for them until you approve
+          those logs (Test Cases &amp; Points → Waiting).
+        </p>
+      )}
       <p className="text-[11px] text-slate-500">
         Worked out for you from assigned cases and approved logs: QAT Done counts each assigned case once, on the day it was first approved; “+N own” are cases testers logged themselves — they earn points but don't move Carried Forward or %. Additions come from imported or assigned cases.
       </p>
@@ -206,11 +224,16 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
         <ImportCasesModal
           testers={campaign.testers}
           onClose={() => setImporting(false)}
-          onImport={async (rowsIn) => {
-            const updated = await runAdminActionApi(campaign.id, {action: 'import_tasks', tasks: rowsIn});
+          onImport={async (rowsIn, source) => {
+            const updated = await runAdminActionApi(campaign.id, {action: 'import_tasks', tasks: rowsIn, source});
             onChange(updated);
             setImporting(false);
-            setNotice(`${rowsIn.length} ${rowsIn.length === 1 ? 'case' : 'cases'} imported and assigned. Testers see them in their assignments.`);
+            const last = updated.importHistory?.[0];
+            setNotice(
+              `${last?.imported ?? rowsIn.length} ${(last?.imported ?? rowsIn.length) === 1 ? 'case' : 'cases'} imported and assigned${
+                last?.skipped ? `; ${last.skipped} skipped (already in this campaign)` : ''
+              }. ${last?.verified ? 'Checked against the document.' : 'Recorded as not verified.'}`,
+            );
             window.setTimeout(() => setNotice(''), 6000);
           }}
         />

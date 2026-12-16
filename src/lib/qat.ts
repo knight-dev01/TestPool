@@ -39,6 +39,8 @@ export interface QatRow {
   doneToDate: number;
   /** Assigned cases logged but still waiting for the admin's review. */
   waiting: number;
+  /** Everything the tester logged for that day, approved or not (rejected excluded). */
+  logged: number;
 }
 
 type QatCampaign = Pick<
@@ -138,6 +140,7 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
         extras: doneOn.filter(([k]) => !isAssigned(k)).length,
         doneToDate: doneUpTo(day),
         waiting: waitingKeys.size,
+        logged: c.logs.filter((l) => l.testerId === t.id && l.date === day && l.reviewStatus !== 'rejected').length,
       };
     });
 }
@@ -234,6 +237,7 @@ export const QAT_COLUMN_HELP: [string, string][] = [
   ['QAT Brought Forward', 'Assigned cases still not done at the end of the day before.'],
   ['Additions', 'New cases assigned that day (imported or added per tester).'],
   ['Available', 'Brought Forward + Additions: what there is to do that day.'],
+  ['Logged', 'Everything the tester logged for that day, approved or still waiting (not counted until approved).'],
   ['QAT Done', 'Assigned cases approved that day. Each case counts once, on the day it is first approved.'],
   ['Carried Forward', 'Available − QAT Done: moves to the next day as Brought Forward.'],
   ['Pass Count', 'Approved passes that day (repeat passes of the same case don’t count).'],

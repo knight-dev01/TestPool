@@ -1209,6 +1209,16 @@ function redactOthersLogs(
 }
 
 /** Next campaign-wide test case ID: TC-001, TC-002, ... */
+/** Testers' own cases in campaigns with imported case IDs: OWN-001, OWN-002… */
+function nextOwnCaseId(logs: TestLog[]): string {
+  let max = 0;
+  for (const l of logs) {
+    const m = /^OWN-(\d+)$/i.exec(l.testCaseId || '');
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `OWN-${String(max + 1).padStart(3, '0')}`;
+}
+
 function nextTestCaseId(logs: TestLog[]): string {
   let max = 0;
   for (const l of logs) {
@@ -3582,6 +3592,8 @@ export function createApiApp(): Express {
           comment?: string;
           decision?: string;
           tasks?: unknown[];
+          source?: unknown;
+          taskId?: string;
           archiveAfterDays?: number;
           deleteAfterArchiveDays?: number;
           testerId?: string;
@@ -3763,13 +3775,27 @@ export function createApiApp(): Express {
           const today = getLocalDateString();
           const testerIds = new Set(record.testers.filter((t) => t.role !== 'admin').map((t) => t.id));
           const next = {...(record.assignments || {})};
+          // Where the cases came from (kept as the audit trail behind QAT Count).
+          const src = (body.source || {}) as Record<string, unknown>;
+          const importId = generateId('imp');
+          // A case ID already in the campaign is skipped, so re-importing can't inflate the count.
+          const existingIds = new Set(
+            Object.values(next).flatMap((a) => a.tasks.map((t) => (t.caseId || '').trim().toLowerCase()).filter(Boolean)),
+          );
           let added = 0;
+          let skipped = 0;
           for (const raw of rows) {
             const r = (raw || {}) as Record<string, unknown>;
             const testerId = String(r.testerId || '');
             const title = String(r.title || '').trim().slice(0, 120);
             if (!testerIds.has(testerId) || !title) continue;
             const clip = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n);
+            const idKey = clip(r.caseId, 60).toLowerCase();
+            if (idKey && existingIds.has(idKey)) {
+              skipped++;
+              continue;
+            }
+            if (idKey) existingIds.add(idKey);
             const cur = next[testerId] ?? {note: '', tasks: [], updatedAt: nowIsoAction};
             next[testerId] = {
               ...cur,
@@ -3786,6 +3812,8 @@ export function createApiApp(): Express {
                   ...(clip(r.expected, 600) ? {expected: clip(r.expected, 600)} : {}),
                   ...(clip(r.priority, 20) ? {priority: clip(r.priority, 20)} : {}),
                   ...(clip(r.details, 600) ? {details: clip(r.details, 600)} : {}),
+                  ...(clip(r.quote, 300) ? {quote: clip(r.quote, 300)} : {}),
+                  importId,
                 },
               ].slice(0, 2000),
               updatedAt: nowIsoAction,
@@ -3793,10 +3821,30 @@ export function createApiApp(): Express {
             added++;
           }
           if (!added) {
-            res.status(400).json({error: 'Nothing to import: give each case a title and a tester'});
+            res.status(400).json({
+              error: skipped
+                ? `Nothing new to import: all ${skipped} case IDs are already in this campaign.`
+                : 'Nothing to import: give each case a title and a tester',
+            });
             return;
           }
           record.assignments = next;
+          const sha = String(src.sha256 || '');
+          record.importHistory = [
+            {
+              id: importId,
+              at: nowIsoAction,
+              byName: authUser.name,
+              document: String(src.document || 'Imported cases').slice(0, 200),
+              ...(/^[a-f0-9]{64}$/.test(sha) ? {sha256: sha} : {}),
+              totalCases: Math.max(0, Math.round(Number(src.totalCases) || rows.length)),
+              imported: added,
+              skipped,
+              verified: src.verified === true && /^[a-f0-9]{64}$/.test(sha),
+              method: src.method === 'table' ? ('table' as const) : ('json' as const),
+            },
+            ...(record.importHistory ?? []),
+          ].slice(0, 200);
         } else if (body.action === 'set_qat_note') {
           const testerId = String(body.testerId || '');
           const day = String(body.date || '');
@@ -3825,6 +3873,44 @@ export function createApiApp(): Express {
           const del = Math.round(Number(body.deleteAfterArchiveDays));
           if (Number.isFinite(del) && del > 0) record.deleteAfterArchiveDays = Math.min(3650, Math.max(7, del));
           else delete record.deleteAfterArchiveDays;
+        } else if (body.action === 'review_claim') {
+          // Approve or turn down a tester's "this earlier log covers that case".
+          const testerId = String(body.testerId || '');
+          const task = record.assignments?.[testerId]?.tasks.find((t) => t.id === String(body.taskId || ''));
+          if (!task?.claim || task.claim.status !== 'pending') {
+            res.status(404).json({error: 'No request waiting for that case'});
+            return;
+          }
+          const log = record.logs.find((l) => l.id === task.claim!.logId);
+          const tester = record.testers.find((t) => t.id === testerId);
+          if (body.decision === 'approve') {
+            if (!log) {
+              res.status(404).json({error: 'That log no longer exists'});
+              return;
+            }
+            task.logId = log.id;
+            task.testCaseId = log.testCaseId;
+            log.assignmentTaskId = task.id;
+            delete task.claim;
+          } else {
+            const note = String(body.comment || '').trim().slice(0, 300);
+            if (!note) {
+              res.status(400).json({error: 'Add a short reason so the tester knows why'});
+              return;
+            }
+            task.claim = {...task.claim, status: 'rejected', note};
+          }
+          record.notifications = appendNotification(record.notifications, {
+            type: 'case_claim',
+            actorName: authUser.name,
+            testCaseId: log?.testCaseId,
+            message:
+              body.decision === 'approve'
+                ? `${authUser.name} confirmed ${log?.testCaseId} covers ${task.caseId || task.title} for ${tester?.name ?? 'the tester'}.`
+                : `${authUser.name} didn’t link ${task.caseId || task.title} for ${tester?.name ?? 'the tester'}: ${task.claim?.note ?? ''}`,
+          });
+        } else if (body.action === 'toggle_own_cases') {
+          record.allowOwnCases = record.allowOwnCases === false;
         } else if (body.action === 'toggle_qat_passfail') {
           record.qatShowPassFail = record.qatShowPassFail === false;
         } else if (body.action === 'approve_all_pending') {
@@ -4021,6 +4107,29 @@ export function createApiApp(): Express {
         }
 
         const tester = record.testers.find((t) => t.userId === authUser.uid);
+
+        // An assigned case comes from the admin's document: its ID and wording
+        // are fixed here, whatever the form sent, so they can't be changed.
+        const caseTasks = tester ? record.assignments?.[tester.id]?.tasks ?? [] : [];
+        const linkedCase = caseTasks.find((t) => t.id === String(body.assignmentTaskId || ''));
+        if (linkedCase) {
+          body.testTitle = linkedCase.title;
+          if (linkedCase.steps) body.steps = linkedCase.steps;
+          if (linkedCase.expected) body.expectedOutput = linkedCase.expected;
+          if (linkedCase.module) body.moduleName = linkedCase.module;
+          const pr = (linkedCase.priority || '').toLowerCase();
+          if (pr.startsWith('h')) body.priority = 'High';
+          else if (pr.startsWith('m')) body.priority = 'Medium';
+          else if (pr.startsWith('l')) body.priority = 'Low';
+        }
+        // Campaigns with imported case IDs number testers' own cases separately (OWN-001…).
+        const usesDocCaseIds = Object.values(record.assignments ?? {}).some((a) => a.tasks.some((t) => t.caseId));
+        if (!linkedCase && usesDocCaseIds && record.allowOwnCases === false) {
+          res.status(400).json({
+            error: 'In this campaign you can only log the cases assigned to you. Open one from “Assigned to you”.',
+          });
+          return;
+        }
         if (!tester) {
           res.status(403).json({
             error: 'Please join this campaign before submitting test cases.',
@@ -4145,8 +4254,14 @@ export function createApiApp(): Express {
           return;
         }
 
-        // IDs are assigned by the server so they stay consistent (TC-001...).
-        const testCaseId = nextTestCaseId(record.logs);
+        // IDs come from the server: an assigned case keeps its document ID
+        // (e.g. TC-101); anything else is numbered TC-001… or, in campaigns
+        // with imported cases, OWN-001… so it can't be mistaken for one.
+        const testCaseId = linkedCase?.caseId
+          ? linkedCase.caseId
+          : usesDocCaseIds
+            ? nextOwnCaseId(record.logs)
+            : nextTestCaseId(record.logs);
         const description = String(body.description || '').trim().slice(0, 600);
         const missing = findMissingLogField(getLogFieldRules(record), {
           testTitle: String(body.testTitle || ''),
@@ -4973,6 +5088,64 @@ export function createApiApp(): Express {
     },
   );
 
+  // Tester: "I already did this assigned case — it's my earlier log". The link
+  // waits for the admin; once approved the case counts as done on that log's day.
+  app.post(
+    '/api/campaign/:id/case-claim',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const authUser = req.authUser!;
+        const record = await getCampaignRecord(String(req.params.id || ''));
+        if (!record) {
+          res.status(404).json({error: 'Campaign not found'});
+          return;
+        }
+        if (refuseIfArchived(record, res)) return;
+        const tester = record.testers.find((t) => t.userId === authUser.uid);
+        if (!tester) {
+          res.status(403).json({error: 'Only testers in this campaign can do that'});
+          return;
+        }
+        const body = (req.body || {}) as {taskId?: string; logId?: string};
+        const tasks = record.assignments?.[tester.id]?.tasks ?? [];
+        const task = tasks.find((t) => t.id === String(body.taskId || ''));
+        if (!task) {
+          res.status(404).json({error: 'That case isn’t assigned to you'});
+          return;
+        }
+        if (task.logId) {
+          res.status(409).json({error: 'This case is already done'});
+          return;
+        }
+        const log = record.logs.find((l) => l.id === String(body.logId || '') && l.testerId === tester.id);
+        if (!log) {
+          res.status(404).json({error: 'Pick one of your own logs'});
+          return;
+        }
+        const linkedElsewhere =
+          (log.assignmentTaskId && log.assignmentTaskId !== task.id) ||
+          tasks.some((t) => t.id !== task.id && (t.logId === log.id || (t.claim?.status === 'pending' && t.claim.logId === log.id)));
+        if (linkedElsewhere) {
+          res.status(409).json({error: 'That log is already linked to another case'});
+          return;
+        }
+        task.claim = {logId: log.id, at: new Date().toISOString(), status: 'pending'};
+        record.notifications = appendNotification(record.notifications, {
+          type: 'case_claim',
+          actorName: tester.name,
+          testCaseId: log.testCaseId,
+          message: `${tester.name} says ${task.caseId || task.title} was already done in ${log.testCaseId}. Confirm it on the QAT Sheet.`,
+        });
+        await saveCampaignRecord(record);
+        res.json({campaign: sanitizeCampaign(record, authUser)});
+      } catch (err) {
+        console.error('POST /api/campaign/:id/case-claim error:', err);
+        res.status(500).json({error: 'Could not send the request'});
+      }
+    },
+  );
+
   // Admin: get a one-time URL to upload one file for a tester's assigned tasks.
   // The ticket works with the evidence proxy fallback too, so both upload paths
   // behave the same as evidence uploads.
@@ -5151,6 +5324,10 @@ export function createApiApp(): Express {
             ...(done?.steps ? {steps: done.steps} : {}),
             ...(done?.expected ? {expected: done.expected} : {}),
             ...(done?.priority ? {priority: done.priority} : {}),
+            // Keep where it came from and any "already done" request.
+            ...(done?.importId ? {importId: done.importId} : {}),
+            ...(done?.quote ? {quote: done.quote} : {}),
+            ...(done?.claim && !done.logId ? {claim: done.claim} : {}),
           };
         })
         .filter((t): t is NonNullable<typeof t> => Boolean(t));

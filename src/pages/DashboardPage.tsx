@@ -797,6 +797,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
             <MyAssignmentCard
               campaign={campaign}
               testerId={campaign.testers.find((t) => t.userId === user?.uid)?.id}
+              onCampaignUpdated={setCampaign}
               onLogTask={(task) => {
                 rememberTaskForLog(campaign.id, task);
                 onNavigate(`/campaign/${campaign.id}/log`);
