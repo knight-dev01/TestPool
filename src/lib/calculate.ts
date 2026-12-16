@@ -390,6 +390,18 @@ export function calculateCampaignSummary(
   // Points, days and payouts come from approved logs only.
   const campaign: Campaign = {...rawCampaign, logs: rawCampaign.logs.filter(isLogCounted)};
   const todayStr = getLocalDateString(now);
+  // "Logged today" (prompts, "haven't logged today" lists) means submitted
+  // today — execution date today, or sent today — in any review state except
+  // rejected. A log still waiting for review counts as logged; only points,
+  // streaks and payouts wait for approval.
+  const submittedToday = new Set<string>();
+  for (const l of rawCampaign.logs) {
+    if (l.reviewStatus === 'rejected') continue;
+    const created = l.createdAt ? new Date(l.createdAt) : null;
+    const createdDay =
+      created && !Number.isNaN(created.getTime()) ? getLocalDateString(created) : '';
+    if (l.date === todayStr || createdDay === todayStr) submittedToday.add(l.testerId);
+  }
   const totalDays = getActiveDays(campaign);
   const effectiveLocked =
     campaign.isLocked || isCampaignExpiredByClock(campaign, now);
@@ -553,8 +565,8 @@ export function calculateCampaignSummary(
       ruleChecks,
       daysLogged,
       streak: streakState.streak,
-      loggedToday: streakState.loggedToday,
-      needsLogToday: streakState.needsLogToday,
+      loggedToday: submittedToday.has(tester.id),
+      needsLogToday: streakState.needsLogToday && !submittedToday.has(tester.id),
       streakBroken: streakState.streakBroken,
       baseXp,
       streakBonusApplied,

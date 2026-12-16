@@ -10,6 +10,13 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.35.2',
+    title: '“Logged Today” Means Submitted',
+    highlights: [
+      'Fixed: testers who had already logged today still appeared under “Haven’t logged today” while their log was waiting for review. Logged today now means submitted today (any state except rejected); points, streaks and payouts still wait for approval.',
+    ],
+  },
+  {
     version: 'v1.35.1',
     title: 'Live Activity By Date',
     highlights: [

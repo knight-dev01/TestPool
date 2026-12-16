@@ -548,6 +548,7 @@ export interface TesterStanding {
   baseXp: number;
   streakBonusApplied: number;
   streak: number;
+  /** Submitted a log today (any review state except rejected), approved or still waiting. */
   loggedToday: boolean;
   needsLogToday: boolean;
   streakBroken: boolean;

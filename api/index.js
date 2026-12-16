@@ -412,6 +412,13 @@ function isLogCounted(log) {
 function calculateCampaignSummary(rawCampaign, now = /* @__PURE__ */ new Date()) {
   const campaign = { ...rawCampaign, logs: rawCampaign.logs.filter(isLogCounted) };
   const todayStr = getLocalDateString(now);
+  const submittedToday = /* @__PURE__ */ new Set();
+  for (const l of rawCampaign.logs) {
+    if (l.reviewStatus === "rejected") continue;
+    const created = l.createdAt ? new Date(l.createdAt) : null;
+    const createdDay = created && !Number.isNaN(created.getTime()) ? getLocalDateString(created) : "";
+    if (l.date === todayStr || createdDay === todayStr) submittedToday.add(l.testerId);
+  }
   const totalDays = getActiveDays(campaign);
   const effectiveLocked = campaign.isLocked || isCampaignExpiredByClock(campaign, now);
   const logsByTester = /* @__PURE__ */ new Map();
@@ -530,8 +537,8 @@ function calculateCampaignSummary(rawCampaign, now = /* @__PURE__ */ new Date())
       ruleChecks,
       daysLogged,
       streak: streakState.streak,
-      loggedToday: streakState.loggedToday,
-      needsLogToday: streakState.needsLogToday,
+      loggedToday: submittedToday.has(tester.id),
+      needsLogToday: streakState.needsLogToday && !submittedToday.has(tester.id),
       streakBroken: streakState.streakBroken,
       baseXp,
       streakBonusApplied,
