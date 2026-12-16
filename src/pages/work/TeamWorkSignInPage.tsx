@@ -133,7 +133,8 @@ export function TeamWorkSignInPage({onNavigate, returnTo}: Props) {
       <div className="hidden lg:flex flex-col justify-between bg-emerald-900 text-white p-10">
         <button
           type="button"
-          onClick={() => onNavigate('/')}
+          onClick={() => onNavigate(`/teamwork?returnTo=${encodeURIComponent(destination)}`)}
+          title="Team Work home"
           className="flex items-center gap-2.5 font-display text-lg font-bold cursor-pointer self-start"
         >
           <BrandLogo size="sm" />
@@ -157,7 +158,7 @@ export function TeamWorkSignInPage({onNavigate, returnTo}: Props) {
           <img
             src="/work-board.png"
             alt="A Team Work board with today's tasks"
-            className="mt-8 w-full max-h-52 object-cover object-top rounded-2xl border border-white/20 shadow-xl"
+            className="block mt-8 w-full max-w-[320px] mx-auto h-auto rounded-2xl border border-white/20 shadow-xl"
           />
         </div>
         <p className="text-xs text-emerald-200/70">Part of the TestPool family · private to your company</p>
@@ -185,10 +186,15 @@ export function TeamWorkSignInPage({onNavigate, returnTo}: Props) {
 
         <div className="flex-1 flex items-center justify-center py-8">
           <div className="w-full max-w-sm">
-            <div className="lg:hidden flex items-center gap-2.5 font-display text-lg font-bold mb-6">
+            <button
+              type="button"
+              onClick={() => onNavigate(`/teamwork?returnTo=${encodeURIComponent(destination)}`)}
+              title="Team Work home"
+              className="lg:hidden flex items-center gap-2.5 font-display text-lg font-bold mb-6 cursor-pointer"
+            >
               <BrandLogo size="sm" />
               <span>Team Work</span>
-            </div>
+            </button>
             <h2 className="font-display text-2xl font-extrabold">
               {pendingGoogle ? 'Finish signing up' : mode === 'signup' ? 'Create your account' : 'Sign in to Team Work'}
             </h2>

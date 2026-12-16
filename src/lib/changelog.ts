@@ -542,6 +542,14 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
 /** Team Work (daily task boards) release history, newest first. */
 export const TEAM_WORK_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.2.3',
+    title: 'Whole Screenshots, Smaller; Sign-In Links Stay In Team Work',
+    highlights: [
+      'Display pictures now shrink as a whole (width-capped, nothing cropped) so the entire app screen is still visible at a smaller ratio.',
+      'The Team Work logo links on the sign-in and landing pages now stay inside Team Work; “Back to website” / “TestPool website” remain the only exits to the main site.',
+    ],
+  },
+  {
     version: 'v1.2.2',
     title: 'Landing First, Then Sign-In',
     highlights: [

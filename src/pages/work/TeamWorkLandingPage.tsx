@@ -46,9 +46,15 @@ export function TeamWorkLandingPage({onNavigate, signedIn, returnTo}: Props) {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4">
           <button
             type="button"
-            onClick={() => onNavigate('/')}
+            onClick={() =>
+              onNavigate(
+                intended === '/work'
+                  ? '/teamwork'
+                  : `/teamwork?returnTo=${encodeURIComponent(intended)}`,
+              )
+            }
             className="flex items-center gap-2.5 font-display text-lg font-bold tracking-tight cursor-pointer"
-            title="Back to the TestPool website"
+            title="Team Work home"
           >
             <BrandLogo size="sm" />
             <span>
@@ -120,7 +126,7 @@ export function TeamWorkLandingPage({onNavigate, signedIn, returnTo}: Props) {
           <img
             src="/work-board.png"
             alt="A Team Work board with today's tasks and points"
-            className="w-full max-h-64 sm:max-h-80 object-cover object-top rounded-3xl border border-slate-200 shadow-lg"
+            className="block w-full max-w-[440px] mx-auto h-auto rounded-3xl border border-slate-200 shadow-lg"
           />
         </section>
 
@@ -159,7 +165,7 @@ export function TeamWorkLandingPage({onNavigate, signedIn, returnTo}: Props) {
           <img
             src="/work-review.png"
             alt="Admin reviewing logged work for approval"
-            className="w-full max-h-56 sm:max-h-64 object-cover object-top rounded-3xl border border-slate-200 shadow-lg order-2 lg:order-1"
+            className="block w-full max-w-[400px] mx-auto h-auto rounded-3xl border border-slate-200 shadow-lg order-2 lg:order-1"
           />
           <div className="order-1 lg:order-2">
             <h2 className="font-display text-2xl sm:text-3xl font-extrabold">Approval keeps scoring honest</h2>
