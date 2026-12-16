@@ -66,6 +66,7 @@ import {
 import {getCachedCampaign} from '../lib/storage.ts';
 import {isValidGoogleDriveUrl} from '../lib/versioning.ts';
 import type {
+  AssignedTask,
   Campaign,
   TestLog,
   TesterStanding,
@@ -110,20 +111,21 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
   const [description, setDescription] = useState('');
   // Task picked from "Assigned to you" (prefills the form, marks it done).
   const [assignedTask, setAssignedTask] = useState(() => takeTaskForLog(campaignId));
-  useEffect(() => {
-    if (assignedTask) {
-      setTestTitle((prev) => prev || assignedTask.title);
-      setDescription((prev) => prev || assignedTask.details || assignedTask.title);
-      // Imported cases carry their own ID, steps and expected result.
-      if (assignedTask.caseId) setTestCaseId((prev) => prev || assignedTask.caseId || '');
-      if (assignedTask.steps) setSteps((prev) => prev || assignedTask.steps || '');
-      if (assignedTask.expected) setExpectedOutput((prev) => prev || assignedTask.expected || '');
-      if (assignedTask.module) setModuleName((prev) => prev || assignedTask.module || '');
-      const p = (assignedTask.priority || '').toLowerCase();
-      if (p.startsWith('h')) setPriority('High' as TestPriority);
-      else if (p.startsWith('l')) setPriority('Low' as TestPriority);
-    }
-  }, [assignedTask]);
+  // The case's own fields (ID, title, steps, expected, module, priority) are
+  // locked, so they always win over a restored draft or an earlier case.
+  // `fresh`: a new case was just picked, so clear what the last one left.
+  function applyAssignedTask(task: AssignedTask, fresh: boolean) {
+    setTestTitle(task.title);
+    setDescription((prev) => (fresh ? task.details || task.title : prev || task.details || task.title));
+    if (task.caseId || fresh) setTestCaseId(task.caseId || '');
+    if (task.steps || fresh) setSteps(task.steps || '');
+    if (task.expected || fresh) setExpectedOutput(task.expected || '');
+    if (task.module) setModuleName(task.module);
+    const p = (task.priority || '').toLowerCase();
+    if (p.startsWith('h')) setPriority('High' as TestPriority);
+    else if (p.startsWith('l')) setPriority('Low' as TestPriority);
+    else if (p.startsWith('m') || fresh) setPriority('Medium' as TestPriority);
+  }
   const [steps, setSteps] = useState('');
   const [inputs, setInputs] = useState('');
   const [expectedOutput, setExpectedOutput] = useState('');
@@ -301,6 +303,9 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
       }
     } catch {
       // corrupted draft: start fresh
+    } finally {
+      // A case picked from "Assigned to you" beats whatever the draft held.
+      if (assignedTask) applyAssignedTask(assignedTask, false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey, user?.uid]);
@@ -980,8 +985,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
               onCampaignUpdated={setCampaign}
               onLogTask={(task) => {
                 setAssignedTask(task);
-                setTestTitle(task.title);
-                setDescription(task.details || task.title);
+                applyAssignedTask(task, true);
                 window.scrollTo({top: 0, behavior: 'smooth'});
               }}
             />

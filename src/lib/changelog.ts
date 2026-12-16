@@ -10,6 +10,13 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.35.3',
+    title: 'Assigned Cases Fill The Log Form',
+    highlights: [
+      'Fixed: picking an imported case left the case ID, steps, expected result and module empty or showing an earlier draft. The case’s own fields now always fill in, and picking another case replaces the last one’s.',
+    ],
+  },
+  {
     version: 'v1.35.2',
     title: '“Logged Today” Means Submitted',
     highlights: [
