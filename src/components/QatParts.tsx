@@ -202,7 +202,7 @@ export function ImportHistoryCard({campaign}: {campaign: Campaign}) {
                   : 'From AI, not checked'}
             </span>
             <span className="text-slate-600">
-              {r.imported} added{r.skipped ? ` · ${r.skipped} already in campaign` : ''} · document lists {r.totalCases}
+              {r.imported} added{r.updated ? ` · ${r.updated} updated` : ''}{r.skipped ? ` · ${r.skipped} already in campaign` : ''} · document lists {r.totalCases}
             </span>
             <span className="text-slate-500">
               {new Date(r.at).toLocaleString([], {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})} · {r.byName}

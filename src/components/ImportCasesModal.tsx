@@ -15,7 +15,9 @@ import {
   type CaseImportSource,
   casesNotInDocument,
   documentText,
+  normCaseTitle,
   parseCasesJsonFull,
+  qualifiedCaseId,
   parseImportFile,
   sha256Hex,
   rowsToCases,
@@ -39,10 +41,16 @@ type Split = 'one' | 'round' | 'each' | 'file';
 
 export function ImportCasesModal({
   testers,
+  existingCases = [],
+  knownShas = [],
   onClose,
   onImport,
 }: {
   testers: Tester[];
+  /** Cases already in the campaign, for honest preview badges. */
+  existingCases?: Array<{caseId?: string; sourceCaseId?: string; title: string}>;
+  /** Fingerprints of documents imported before (same-document re-imports update). */
+  knownShas?: string[];
   onClose: () => void;
   onImport: (rows: (ImportedCase & {testerId: string})[], source: CaseImportSource) => Promise<void>;
 }) {
@@ -109,6 +117,40 @@ export function ImportCasesModal({
             : perCase[i] || '',
     );
   }, [cases, split, oneTester, roundTesters, perCase, people, byName]);
+
+  // What will happen to each case: skipped (exact ID + title already in),
+  // updated (same document, wording corrected), or imported under a qualified
+  // ID (same document ID, different test). Mirrors the server import rules.
+  const caseBadges = useMemo(() => {
+    const currentSha = check?.sha256 || tableSource?.sha256 || '';
+    const sameDocument = Boolean(currentSha && knownShas.includes(currentSha));
+    const documentName = check?.name || tableSource?.name || jsonMeta?.document || 'Imported cases';
+    const baseOf = (e: {caseId?: string; sourceCaseId?: string}) =>
+      (e.sourceCaseId || e.caseId || '').trim().toLowerCase();
+    const exactKeys = new Set(existingCases.map((e) => `${baseOf(e)}|${normCaseTitle(e.title)}`));
+    const baseIds = new Set(existingCases.map(baseOf).filter(Boolean));
+    const taken = new Set(existingCases.map((e) => (e.caseId || '').trim().toLowerCase()).filter(Boolean));
+    return cases.map((c) => {
+      const base = (c.caseId || '').trim().toLowerCase();
+      const key = `${base}|${normCaseTitle(c.title || '')}`;
+      let badge: string | null = null;
+      if (base && exactKeys.has(key)) {
+        badge = sameDocument ? '↻ May update wording' : 'Skipped — already in';
+      } else if (base && sameDocument && baseIds.has(base)) {
+        badge = '↻ Updates existing';
+      } else if (base && (baseIds.has(base) || taken.has(base))) {
+        const q = qualifiedCaseId(documentName, c.caseId || '', taken);
+        badge = `Imports as ${q}`;
+        taken.add(q.toLowerCase());
+      }
+      if (base) {
+        exactKeys.add(key);
+        baseIds.add(base);
+        taken.add(base);
+      }
+      return badge;
+    });
+  }, [cases, check, tableSource, jsonMeta, existingCases, knownShas]);
 
   function applyJsonCases(list: ImportedCase[], meta: {document: string; totalCases: number}) {
     setJsonCases(list);
@@ -312,7 +354,7 @@ export function ImportCasesModal({
               <summary className="cursor-pointer font-semibold">See the TestPool JSON format</summary>
               <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap font-mono text-[11px]">{QAT_JSON_EXAMPLE}</pre>
               <p className="mt-2">
-                Required: <code>format</code>, and for each case <code>caseId</code> (unique) and <code>title</code>. Optional:{' '}
+                Required: <code>format</code>, and for each case <code>caseId</code> and <code>title</code>. Optional:{' '}
                 <code>module</code>, <code>steps</code> (a list), <code>expected</code>, <code>priority</code> (High, Medium or
                 Low), <code>assignee</code> (a tester’s exact name), and for checking against a document{' '}
                 <code>document</code>, <code>totalCases</code> and a <code>quote</code> per case. Any other key is refused.
@@ -515,6 +557,19 @@ export function ImportCasesModal({
                 <li key={i} className="flex items-center gap-3 px-3 py-2 text-sm">
                   <span className="font-mono-num w-20 shrink-0 truncate text-xs font-bold text-slate-500">{c.caseId || `#${i + 1}`}</span>
                   <span className="min-w-0 flex-1 truncate text-slate-800">{c.title}</span>
+                  {caseBadges[i] && (
+                    <span
+                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                        caseBadges[i]!.startsWith('Imports as')
+                          ? 'bg-amber-100 text-amber-800'
+                          : caseBadges[i]!.startsWith('↻')
+                            ? 'bg-sky-100 text-sky-800'
+                            : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {caseBadges[i]}
+                    </span>
+                  )}
                   {split === 'each' ? (
                     <select
                       value={perCase[i] || ''}

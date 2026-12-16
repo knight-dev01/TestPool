@@ -6106,11 +6106,42 @@ function createApiApp() {
           const next = { ...record.assignments || {} };
           const src = body.source || {};
           const importId = generateId("imp");
-          const existingIds = new Set(
-            Object.values(next).flatMap((a) => a.tasks.map((t) => (t.caseId || "").trim().toLowerCase()).filter(Boolean))
-          );
+          const sha = String(src.sha256 || "");
+          const validSha = /^[a-f0-9]{64}$/.test(sha);
+          const prevImport = validSha ? (record.importHistory ?? []).find((h) => h.sha256 === sha) : void 0;
+          const normTitle = (s) => s.trim().toLowerCase().replace(/\s+/g, " ").replace(/\.+$/, "");
+          const docSlug = (name) => {
+            const base = name.replace(/\.[^.]+$/, "");
+            const slug2 = base.split(/[^a-zA-Z0-9]+/).filter(Boolean).slice(0, 2).join("-").toUpperCase().slice(0, 12);
+            return slug2 || "IMP";
+          };
+          const slug = docSlug(String(src.document || ""));
+          const existing = [];
+          for (const [tid, a] of Object.entries(next)) {
+            for (const t of a.tasks) {
+              existing.push({
+                testerId: tid,
+                taskId: t.id,
+                importId: t.importId,
+                baseId: (t.sourceCaseId || t.caseId || "").trim().toLowerCase(),
+                titleKey: normTitle(t.title || ""),
+                displayId: (t.caseId || "").trim().toLowerCase()
+              });
+            }
+          }
+          const takenIds = new Set(existing.map((e) => e.displayId).filter(Boolean));
           let added = 0;
           let skipped = 0;
+          let updated2 = 0;
+          const patchTask = (testerId, taskId, fields) => {
+            const cur = next[testerId];
+            if (!cur) return;
+            next[testerId] = {
+              ...cur,
+              tasks: cur.tasks.map((t) => t.id === taskId ? { ...t, ...fields } : t),
+              updatedAt: nowIsoAction
+            };
+          };
           for (const raw of rows) {
             const r = raw || {};
             const testerId = String(r.testerId || "");
@@ -6118,43 +6149,79 @@ function createApiApp() {
             if (!testerIds.has(testerId) || !title) continue;
             const clip = (v, n) => String(v ?? "").trim().slice(0, n);
             const idKey = clip(r.caseId, 60).toLowerCase();
-            if (idKey && existingIds.has(idKey)) {
-              skipped++;
+            const titleKey = normTitle(title);
+            const wording = {
+              ...clip(r.module, 80) ? { module: clip(r.module, 80) } : {},
+              ...clip(r.steps, 1200) ? { steps: clip(r.steps, 1200) } : {},
+              ...clip(r.expected, 600) ? { expected: clip(r.expected, 600) } : {},
+              ...clip(r.priority, 20) ? { priority: clip(r.priority, 20) } : {},
+              ...clip(r.details, 600) ? { details: clip(r.details, 600) } : {},
+              ...clip(r.quote, 300) ? { quote: clip(r.quote, 300) } : {}
+            };
+            const differs = (t) => (t.module || "") !== (wording.module || "") || (t.steps || "") !== (wording.steps || "") || (t.expected || "") !== (wording.expected || "") || (t.priority || "") !== (wording.priority || "") || (t.details || "") !== (wording.details || "") || (t.quote || "") !== (wording.quote || "");
+            const exact = idKey ? existing.find((e) => e.baseId === idKey && e.titleKey === titleKey) : void 0;
+            if (exact) {
+              const cur2 = next[exact.testerId]?.tasks.find((t) => t.id === exact.taskId);
+              if (prevImport && cur2 && differs(cur2)) {
+                patchTask(exact.testerId, exact.taskId, wording);
+                updated2++;
+              } else {
+                skipped++;
+              }
               continue;
             }
-            if (idKey) existingIds.add(idKey);
+            if (idKey && prevImport) {
+              const mine = existing.find((e) => e.baseId === idKey && e.importId === prevImport.id);
+              if (mine) {
+                patchTask(mine.testerId, mine.taskId, { title, ...wording });
+                mine.titleKey = titleKey;
+                updated2++;
+                continue;
+              }
+            }
+            let caseIdOut = clip(r.caseId, 60);
+            let sourceCaseId;
+            if (idKey && existing.some((e) => e.baseId === idKey)) {
+              sourceCaseId = caseIdOut || void 0;
+              let q2 = `${slug}-${caseIdOut}`;
+              let n = 2;
+              while (takenIds.has(q2.toLowerCase())) q2 = `${slug}-${caseIdOut}-${n++}`;
+              caseIdOut = q2;
+            }
+            const newTask = {
+              id: generateId("task"),
+              title,
+              assignedOn: today,
+              source: "import",
+              ...caseIdOut ? { caseId: caseIdOut } : {},
+              ...sourceCaseId ? { sourceCaseId } : {},
+              ...wording,
+              importId
+            };
             const cur = next[testerId] ?? { note: "", tasks: [], updatedAt: nowIsoAction };
             next[testerId] = {
               ...cur,
-              tasks: [
-                ...cur.tasks,
-                {
-                  id: generateId("task"),
-                  title,
-                  assignedOn: today,
-                  source: "import",
-                  ...clip(r.caseId, 60) ? { caseId: clip(r.caseId, 60) } : {},
-                  ...clip(r.module, 80) ? { module: clip(r.module, 80) } : {},
-                  ...clip(r.steps, 1200) ? { steps: clip(r.steps, 1200) } : {},
-                  ...clip(r.expected, 600) ? { expected: clip(r.expected, 600) } : {},
-                  ...clip(r.priority, 20) ? { priority: clip(r.priority, 20) } : {},
-                  ...clip(r.details, 600) ? { details: clip(r.details, 600) } : {},
-                  ...clip(r.quote, 300) ? { quote: clip(r.quote, 300) } : {},
-                  importId
-                }
-              ].slice(0, 2e3),
+              tasks: [...cur.tasks, newTask].slice(0, 2e3),
               updatedAt: nowIsoAction
             };
+            existing.push({
+              testerId,
+              taskId: newTask.id,
+              importId,
+              baseId: idKey,
+              titleKey,
+              displayId: caseIdOut.toLowerCase()
+            });
+            if (caseIdOut) takenIds.add(caseIdOut.toLowerCase());
             added++;
           }
-          if (!added) {
+          if (!added && !updated2) {
             res.status(400).json({
-              error: skipped ? `Nothing new to import: all ${skipped} case IDs are already in this campaign.` : "Nothing to import: give each case a title and a tester"
+              error: skipped ? `Nothing new to import: all ${skipped} cases are already in this campaign.` : "Nothing to import: give each case a title and a tester"
             });
             return;
           }
           record.assignments = next;
-          const sha = String(src.sha256 || "");
           record.importHistory = [
             {
               id: importId,
@@ -6165,7 +6232,8 @@ function createApiApp() {
               totalCases: Math.max(0, Math.round(Number(src.totalCases) || rows.length)),
               imported: added,
               skipped,
-              verified: src.verified === true && /^[a-f0-9]{64}$/.test(sha),
+              ...updated2 ? { updated: updated2 } : {},
+              verified: src.verified === true && validSha,
               method: src.method === "table" ? "table" : "json"
             },
             ...record.importHistory ?? []

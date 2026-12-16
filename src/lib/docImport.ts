@@ -258,7 +258,7 @@ export class CasesJsonError extends Error {
 /**
  * Reads JSON in the TestPool QAT format, strictly. Throws CasesJsonError
  * listing every problem (wrong top level, unknown keys, missing or wrong
- * values, duplicate IDs) so nothing half-imports.
+ * values, exact duplicate cases) so nothing half-imports.
  */
 export function parseCasesJsonFull(text: string): ParsedCasesJson {
   // AIs often wrap JSON in ``` fences; that's the only thing forgiven.
@@ -343,8 +343,10 @@ export function parseCasesJsonFull(text: string): ParsedCasesJson {
       } else priority = o.priority;
     }
     if (caseId) {
-      const key = caseId.toLowerCase();
-      if (seen.has(key)) problems.push(`${name}: same caseId as case ${seen.get(key)! + 1}.`);
+      // A case is its ID + title: a document may reuse one ID for different
+      // tests. Only the exact same ID and title twice is a duplicate.
+      const key = `${caseId.toLowerCase()}|${normCaseTitle(title)}`;
+      if (seen.has(key)) problems.push(`${name}: same caseId and title as case ${seen.get(key)! + 1}.`);
       else seen.set(key, i);
     }
     out.push({
@@ -371,6 +373,30 @@ export function parseCasesJson(text: string): ImportedCase[] {
 }
 
 /* ---------------------------------------------------- checking the source */
+
+/** A title normalised for case identity: case, spacing and a trailing full stop don't matter. */
+export function normCaseTitle(s: string): string {
+  return s.trim().toLowerCase().replace(/\s+/g, ' ').replace(/\.+$/, '');
+}
+
+/** Short tag from a document name, e.g. "Login Tests.docx" → "LOGIN". */
+export function docSlug(name: string): string {
+  const base = name.replace(/\.[^.]+$/, '');
+  const slug = base.split(/[^a-zA-Z0-9]+/).filter(Boolean).slice(0, 2).join('-').toUpperCase().slice(0, 12);
+  return slug || 'IMP';
+}
+
+/**
+ * Display ID for a case whose document ID is already taken by a different
+ * test: `<DOC>-<ID>`, numbered if that is taken too ("LOGIN-TC-001-2").
+ */
+export function qualifiedCaseId(document: string, caseId: string, taken: ReadonlySet<string>): string {
+  const takenLower = new Set([...taken].map((x) => x.toLowerCase()));
+  let q = `${docSlug(document)}-${caseId}`;
+  let n = 2;
+  while (takenLower.has(q.toLowerCase())) q = `${docSlug(document)}-${caseId}-${n++}`;
+  return q;
+}
 
 /** Compare text loosely: case, spacing, quotes, dashes and bullets don't matter. */
 export function normalizeForMatch(s: string): string {
@@ -473,8 +499,8 @@ Rules:
 - "document": the attached document's file name.
 - "totalCases": how many test cases the document contains. It must equal the number of items in "cases".
 - One object in "cases" per test case, in document order. Do not skip any, do not merge any, and do not invent any.
-- "caseId" (required): the document's test case ID; if it has none, number them TC-001, TC-002, …
-  Every caseId must be different.
+- "caseId" (required): the document's test case ID exactly as written; if it has none, number them TC-001, TC-002, …
+  Keep IDs exactly as in the document even if the same ID appears for different tests — never renumber or invent IDs.
 - "title" (required): a short name for the case, at most 120 characters.
 - "quote" (required): 5 to 25 words copied EXACTLY, character for character, from the document where this case
   appears (for example its ID and title line). Do not rephrase, translate, fix typos or join separate lines.

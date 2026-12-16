@@ -10,6 +10,15 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.36.5',
+    title: 'Same ID, Different Test — Now Imports Fine',
+    highlights: [
+      'A case is now identified by its ID plus its title. A second document reusing TC-001 for a different test imports as its own case under a qualified ID (e.g. LOGIN-TC-001, original ID kept for the audit trail) instead of being skipped; the same ID repeated inside one document with different titles also imports.',
+      'Re-importing the same document (same fingerprint) with corrected wording updates those cases in place — assignees and completions stay — and the import history counts them as updated.',
+      'The AI instruction now says to keep document IDs exactly as written, even when they repeat. The import preview badges each case: skipped (already in), updates existing, or imports as its qualified ID.',
+    ],
+  },
+  {
     version: 'v1.36.4',
     title: 'Shorter Assignment Lists',
     highlights: [

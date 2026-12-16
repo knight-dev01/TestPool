@@ -281,6 +281,11 @@ export interface AssignedTask {
   source?: 'import' | 'manual';
   /** Imported case fields. */
   caseId?: string;
+  /**
+   * The document's original ID when `caseId` had to be qualified (the same ID
+   * in another document, or repeated in one document, for a different test).
+   */
+  sourceCaseId?: string;
   module?: string;
   steps?: string;
   expected?: string;
@@ -309,8 +314,10 @@ export interface CaseImportRecord {
   totalCases: number;
   /** Cases added by this import. */
   imported: number;
-  /** Cases skipped because their case ID was already in the campaign. */
+  /** Cases skipped because that case (ID + title) was already in the campaign. */
   skipped: number;
+  /** Cases from this same document whose wording was refreshed in place. */
+  updated?: number;
   /** Every case was found in the uploaded document (or read straight from it). */
   verified: boolean;
   method: 'table' | 'json';

@@ -77,6 +77,7 @@ import {
   MAX_CAMPAIGN_USERS,
   MIN_CAMPAIGN_USERS,
   type AccountRole,
+  type AssignedTask,
   type AuthUser,
   type Campaign,
   type CampaignJoinPreview,
@@ -3783,12 +3784,63 @@ export function createApiApp(): Express {
           // Where the cases came from (kept as the audit trail behind QAT Count).
           const src = (body.source || {}) as Record<string, unknown>;
           const importId = generateId('imp');
-          // A case ID already in the campaign is skipped, so re-importing can't inflate the count.
-          const existingIds = new Set(
-            Object.values(next).flatMap((a) => a.tasks.map((t) => (t.caseId || '').trim().toLowerCase()).filter(Boolean)),
-          );
+          // A case is identified by its document ID + title: the exact same
+          // case re-imported is skipped (no count inflation), the same ID with
+          // a different title is a different test and imports under a qualified
+          // ID, and re-importing the same document (same fingerprint) with
+          // corrected wording updates that case in place.
+          const sha = String(src.sha256 || '');
+          const validSha = /^[a-f0-9]{64}$/.test(sha);
+          const prevImport = validSha
+            ? (record.importHistory ?? []).find((h) => h.sha256 === sha)
+            : undefined;
+          const normTitle = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ').replace(/\.+$/, '');
+          const docSlug = (name: string) => {
+            const base = name.replace(/\.[^.]+$/, '');
+            const slug = base
+              .split(/[^a-zA-Z0-9]+/)
+              .filter(Boolean)
+              .slice(0, 2)
+              .join('-')
+              .toUpperCase()
+              .slice(0, 12);
+            return slug || 'IMP';
+          };
+          const slug = docSlug(String(src.document || ''));
+          interface ExistingCase {
+            testerId: string;
+            taskId: string;
+            importId?: string;
+            baseId: string;
+            titleKey: string;
+            displayId: string;
+          }
+          const existing: ExistingCase[] = [];
+          for (const [tid, a] of Object.entries(next)) {
+            for (const t of a.tasks) {
+              existing.push({
+                testerId: tid,
+                taskId: t.id,
+                importId: t.importId,
+                baseId: (t.sourceCaseId || t.caseId || '').trim().toLowerCase(),
+                titleKey: normTitle(t.title || ''),
+                displayId: (t.caseId || '').trim().toLowerCase(),
+              });
+            }
+          }
+          const takenIds = new Set(existing.map((e) => e.displayId).filter(Boolean));
           let added = 0;
           let skipped = 0;
+          let updated = 0;
+          const patchTask = (testerId: string, taskId: string, fields: Partial<AssignedTask>) => {
+            const cur = next[testerId];
+            if (!cur) return;
+            next[testerId] = {
+              ...cur,
+              tasks: cur.tasks.map((t) => (t.id === taskId ? {...t, ...fields} : t)),
+              updatedAt: nowIsoAction,
+            };
+          };
           for (const raw of rows) {
             const r = (raw || {}) as Record<string, unknown>;
             const testerId = String(r.testerId || '');
@@ -3796,45 +3848,94 @@ export function createApiApp(): Express {
             if (!testerIds.has(testerId) || !title) continue;
             const clip = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n);
             const idKey = clip(r.caseId, 60).toLowerCase();
-            if (idKey && existingIds.has(idKey)) {
-              skipped++;
+            const titleKey = normTitle(title);
+            const wording: Partial<AssignedTask> = {
+              ...(clip(r.module, 80) ? {module: clip(r.module, 80)} : {}),
+              ...(clip(r.steps, 1200) ? {steps: clip(r.steps, 1200)} : {}),
+              ...(clip(r.expected, 600) ? {expected: clip(r.expected, 600)} : {}),
+              ...(clip(r.priority, 20) ? {priority: clip(r.priority, 20)} : {}),
+              ...(clip(r.details, 600) ? {details: clip(r.details, 600)} : {}),
+              ...(clip(r.quote, 300) ? {quote: clip(r.quote, 300)} : {}),
+            };
+            const differs = (t: AssignedTask) =>
+              (t.module || '') !== (wording.module || '') ||
+              (t.steps || '') !== (wording.steps || '') ||
+              (t.expected || '') !== (wording.expected || '') ||
+              (t.priority || '') !== (wording.priority || '') ||
+              (t.details || '') !== (wording.details || '') ||
+              (t.quote || '') !== (wording.quote || '');
+
+            // Exact same case (ID + title) already here.
+            const exact = idKey
+              ? existing.find((e) => e.baseId === idKey && e.titleKey === titleKey)
+              : undefined;
+            if (exact) {
+              const cur = next[exact.testerId]?.tasks.find((t) => t.id === exact.taskId);
+              if (prevImport && cur && differs(cur)) {
+                patchTask(exact.testerId, exact.taskId, wording);
+                updated++;
+              } else {
+                skipped++;
+              }
               continue;
             }
-            if (idKey) existingIds.add(idKey);
+            // Same document re-imported with a corrected title: update in place.
+            if (idKey && prevImport) {
+              const mine = existing.find((e) => e.baseId === idKey && e.importId === prevImport.id);
+              if (mine) {
+                patchTask(mine.testerId, mine.taskId, {title, ...wording});
+                mine.titleKey = titleKey;
+                updated++;
+                continue;
+              }
+            }
+            // A new case. If its document ID is already used by a different
+            // test, qualify it with this document so IDs stay unique.
+            let caseIdOut = clip(r.caseId, 60);
+            let sourceCaseId: string | undefined;
+            if (idKey && existing.some((e) => e.baseId === idKey)) {
+              sourceCaseId = caseIdOut || undefined;
+              let q = `${slug}-${caseIdOut}`;
+              let n = 2;
+              while (takenIds.has(q.toLowerCase())) q = `${slug}-${caseIdOut}-${n++}`;
+              caseIdOut = q;
+            }
+            const newTask: AssignedTask = {
+              id: generateId('task'),
+              title,
+              assignedOn: today,
+              source: 'import' as const,
+              ...(caseIdOut ? {caseId: caseIdOut} : {}),
+              ...(sourceCaseId ? {sourceCaseId} : {}),
+              ...wording,
+              importId,
+            };
             const cur = next[testerId] ?? {note: '', tasks: [], updatedAt: nowIsoAction};
             next[testerId] = {
               ...cur,
-              tasks: [
-                ...cur.tasks,
-                {
-                  id: generateId('task'),
-                  title,
-                  assignedOn: today,
-                  source: 'import' as const,
-                  ...(clip(r.caseId, 60) ? {caseId: clip(r.caseId, 60)} : {}),
-                  ...(clip(r.module, 80) ? {module: clip(r.module, 80)} : {}),
-                  ...(clip(r.steps, 1200) ? {steps: clip(r.steps, 1200)} : {}),
-                  ...(clip(r.expected, 600) ? {expected: clip(r.expected, 600)} : {}),
-                  ...(clip(r.priority, 20) ? {priority: clip(r.priority, 20)} : {}),
-                  ...(clip(r.details, 600) ? {details: clip(r.details, 600)} : {}),
-                  ...(clip(r.quote, 300) ? {quote: clip(r.quote, 300)} : {}),
-                  importId,
-                },
-              ].slice(0, 2000),
+              tasks: [...cur.tasks, newTask].slice(0, 2000),
               updatedAt: nowIsoAction,
             };
+            existing.push({
+              testerId,
+              taskId: newTask.id,
+              importId,
+              baseId: idKey,
+              titleKey,
+              displayId: caseIdOut.toLowerCase(),
+            });
+            if (caseIdOut) takenIds.add(caseIdOut.toLowerCase());
             added++;
           }
-          if (!added) {
+          if (!added && !updated) {
             res.status(400).json({
               error: skipped
-                ? `Nothing new to import: all ${skipped} case IDs are already in this campaign.`
+                ? `Nothing new to import: all ${skipped} cases are already in this campaign.`
                 : 'Nothing to import: give each case a title and a tester',
             });
             return;
           }
           record.assignments = next;
-          const sha = String(src.sha256 || '');
           record.importHistory = [
             {
               id: importId,
@@ -3845,7 +3946,8 @@ export function createApiApp(): Express {
               totalCases: Math.max(0, Math.round(Number(src.totalCases) || rows.length)),
               imported: added,
               skipped,
-              verified: src.verified === true && /^[a-f0-9]{64}$/.test(sha),
+              ...(updated ? {updated} : {}),
+              verified: src.verified === true && validSha,
               method: src.method === 'table' ? ('table' as const) : ('json' as const),
             },
             ...(record.importHistory ?? []),

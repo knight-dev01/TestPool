@@ -227,6 +227,10 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
       {importing && (
         <ImportCasesModal
           testers={campaign.testers}
+          existingCases={Object.values(campaign.assignments ?? {}).flatMap((a) =>
+            a.tasks.map((t) => ({caseId: t.caseId, sourceCaseId: t.sourceCaseId, title: t.title})),
+          )}
+          knownShas={(campaign.importHistory ?? []).map((h) => h.sha256).filter((s): s is string => Boolean(s))}
           onClose={() => setImporting(false)}
           onImport={async (rowsIn, source) => {
             const updated = await runAdminActionApi(campaign.id, {action: 'import_tasks', tasks: rowsIn, source});
@@ -235,7 +239,8 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
             const last = updated.importHistory?.[0];
             setNotice(
               `${last?.imported ?? rowsIn.length} ${(last?.imported ?? rowsIn.length) === 1 ? 'case' : 'cases'} imported and assigned${
-                last?.skipped ? `; ${last.skipped} skipped (already in this campaign)` : ''
+                last?.updated ? `; ${last.updated} updated` : ''
+              }${last?.skipped ? `; ${last.skipped} skipped (already in this campaign)` : ''
               }. ${last?.verified ? 'Checked against the document.' : 'Recorded as not verified.'}`,
             );
             window.setTimeout(() => setNotice(''), 6000);
