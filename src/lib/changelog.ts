@@ -533,6 +533,13 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
 /** Team Work (daily task boards) release history, newest first. */
 export const TEAM_WORK_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.2.1',
+    title: 'Smaller Display Pictures',
+    highlights: [
+      'Board screenshots on the Team Work landing and sign-in pages are height-capped so they display smaller and the text stays the focus.',
+    ],
+  },
+  {
     version: 'v1.2.0',
     title: 'Its Own Site, Sign-In And Story',
     highlights: [

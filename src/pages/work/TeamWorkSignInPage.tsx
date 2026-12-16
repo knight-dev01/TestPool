@@ -143,7 +143,7 @@ export function TeamWorkSignInPage({onNavigate, returnTo = '/work'}: Props) {
           <img
             src="/work-board.png"
             alt="A Team Work board with today's tasks"
-            className="mt-8 w-full rounded-2xl border border-white/20 shadow-xl"
+            className="mt-8 w-full max-h-52 object-cover object-top rounded-2xl border border-white/20 shadow-xl"
           />
         </div>
         <p className="text-xs text-emerald-200/70">Part of the TestPool family · private to your company</p>
