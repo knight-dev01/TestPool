@@ -40,8 +40,28 @@ export function takeTaskForLog(campaignId: string): AssignedTask | null {
   }
 }
 
-/** Assigned cases shown per page on the tester's card. */
-const TASKS_PER_PAGE = 5;
+/** Assigned cases shown per page (tester's card and the admin's editor). */
+const TASKS_PER_PAGE = 10;
+
+/** Previous / Next with "1–10 of N"; hidden when everything fits on one page. */
+function Pager({page, pages, perPage, total, onPage}: {page: number; pages: number; perPage: number; total: number; onPage: (p: number) => void}) {
+  if (pages <= 1) return null;
+  const btn =
+    'min-h-[36px] px-3 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed';
+  return (
+    <div className="flex items-center justify-between gap-2 text-xs">
+      <button type="button" disabled={page === 0} onClick={() => onPage(page - 1)} className={btn}>
+        Previous
+      </button>
+      <span className="font-mono-num text-slate-600">
+        {page * perPage + 1}–{Math.min((page + 1) * perPage, total)} of {total}
+      </span>
+      <button type="button" disabled={page >= pages - 1} onClick={() => onPage(page + 1)} className={btn}>
+        Next
+      </button>
+    </div>
+  );
+}
 
 function newTaskId(): string {
   return `task-${Math.random().toString(36).slice(2, 10)}`;
@@ -208,29 +228,7 @@ export function MyAssignmentCard({
           ))}
         </ul>
       )}
-      {pages > 1 && (
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <button
-            type="button"
-            disabled={current === 0}
-            onClick={() => setPage(current - 1)}
-            className="min-h-[36px] px-3 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            Previous
-          </button>
-          <span className="font-mono-num text-slate-600">
-            {current * TASKS_PER_PAGE + 1}–{Math.min((current + 1) * TASKS_PER_PAGE, filteredTasks.length)} of {filteredTasks.length}
-          </span>
-          <button
-            type="button"
-            disabled={current >= pages - 1}
-            onClick={() => setPage(current + 1)}
-            className="min-h-[36px] px-3 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            Next
-          </button>
-        </div>
-      )}
+      <Pager page={current} pages={pages} perPage={TASKS_PER_PAGE} total={filteredTasks.length} onPage={setPage} />
     </div>
   );
 }
@@ -252,7 +250,11 @@ export function AssignmentsAdminPanel({
   const [savedNotice, setSavedNotice] = useState('');
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [uploadingTaskId, setUploadingTaskId] = useState<string | null>(null);
+  const [editPage, setEditPage] = useState(0);
   const testers = campaign.testers.filter((t) => t.userId);
+  const editPages = Math.max(1, Math.ceil(draft.tasks.length / TASKS_PER_PAGE));
+  const editCurrent = Math.min(editPage, editPages - 1);
+  const editFrom = editCurrent * TASKS_PER_PAGE;
 
   function open(testerId: string) {
     if (openId === testerId) {
@@ -260,6 +262,7 @@ export function AssignmentsAdminPanel({
       return;
     }
     const a = campaign.assignments?.[testerId];
+    setEditPage(0);
     setDraft({
       note: a?.note ?? '',
       tasks: a?.tasks.map((t) => ({...t, files: t.files?.map((f) => ({...f}))})) ?? [],
@@ -496,7 +499,9 @@ export function AssignmentsAdminPanel({
                       placeholder={`Private note for ${t.name}, e.g. their test login`}
                       className={`${inputClass} py-2 font-mono-num`}
                     />
-                    {draft.tasks.map((task, i) => (
+                    {draft.tasks.slice(editFrom, editFrom + TASKS_PER_PAGE).map((task, k) => {
+                      const i = editFrom + k;
+                      return (
                       <div key={task.id} className="space-y-1.5">
                         <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-start">
                           <input
@@ -570,13 +575,17 @@ export function AssignmentsAdminPanel({
                           />
                         </label>
                       </div>
-                    ))}
+                      );
+                    })}
+                    <Pager page={editCurrent} pages={editPages} perPage={TASKS_PER_PAGE} total={draft.tasks.length} onPage={setEditPage} />
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() =>
-                          setDraft((d) => ({...d, tasks: [...d.tasks, {id: newTaskId(), title: ''}]}))
-                        }
+                        onClick={() => {
+                          // Jump to the last page so the new empty row is in view.
+                          setEditPage(Math.floor(draft.tasks.length / TASKS_PER_PAGE));
+                          setDraft((d) => ({...d, tasks: [...d.tasks, {id: newTaskId(), title: ''}]}));
+                        }}
                         className="min-h-[38px] px-3 py-1.5 bg-white hover:bg-slate-50 border border-dashed border-slate-300 text-slate-700 text-xs font-semibold rounded-xl inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />

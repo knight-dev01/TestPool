@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.36.4',
+    title: 'Shorter Assignment Lists',
+    highlights: [
+      'Admins: opening a tester under Assignments now shows their cases 10 at a time with Previous and Next, instead of one long list. “Add test case” jumps to the last page so the new row is in view.',
+      'Testers: “Assigned to you” now shows 10 cases a page (was 5).',
+    ],
+  },
+  {
     version: 'v1.36.3',
     title: 'Assigned Cases, A Page At A Time',
     highlights: [
