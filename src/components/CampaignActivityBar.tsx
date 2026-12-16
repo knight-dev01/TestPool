@@ -10,62 +10,15 @@ import {
 } from 'lucide-react';
 import {useEffect, useMemo, useState} from 'react';
 import type {Campaign} from '../types/testpool.ts';
+import {REVIEW_LABEL, buildActivity, localDay} from '../lib/activity.ts';
 
 const PAGE_SIZE = 10;
-
-/** Local calendar day (YYYY-MM-DD) of an ISO time. */
-function localDay(iso: string): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
 
 function shiftDay(day: string, by: number): string {
   const d = new Date(`${day}T12:00:00`);
   d.setDate(d.getDate() + by);
   return localDay(d.toISOString());
 }
-
-interface ActivityEntry {
-  id: string;
-  at: string;
-  /** For logs: the day the test was for (can differ from when it was sent). */
-  testDay?: string;
-  message: string;
-  driveUrl?: string;
-  kind: 'submission' | 'update';
-  review?: string;
-}
-
-/**
- * Activity for the feed. Submissions come from the logs themselves (kept
- * for good, so every day can be looked back on); other campaign changes come
- * from the notifications list.
- */
-function buildActivity(campaign: Campaign): ActivityEntry[] {
-  const fromLogs: ActivityEntry[] = campaign.logs.map((l) => ({
-    id: `log-${l.id}`,
-    at: l.createdAt,
-    testDay: l.date,
-    kind: 'submission',
-    message: `${l.testerName} submitted ${l.testCaseId}${l.testTitle ? ` · ${l.testTitle}` : ''} (${l.testResult}${
-      l.severity && l.severity !== 'None' ? ` · ${l.severity}` : ''
-    })`,
-    ...(l.screenshotUrl && /^https?:\/\//.test(l.screenshotUrl) ? {driveUrl: l.screenshotUrl} : {}),
-    review: l.reviewStatus ?? 'approved',
-  }));
-  const fromNotes: ActivityEntry[] = (campaign.notifications ?? [])
-    .filter((n) => n.type !== 'evidence_added') // the log itself is listed above
-    .map((n) => ({id: n.id, at: n.createdAt, kind: 'update', message: n.message, ...(n.driveUrl ? {driveUrl: n.driveUrl} : {})}));
-  return [...fromLogs, ...fromNotes].sort((a, b) => b.at.localeCompare(a.at));
-}
-
-const REVIEW_LABEL: Record<string, {label: string; cls: string}> = {
-  pending: {label: 'Waiting', cls: 'bg-amber-100 text-amber-900'},
-  approved: {label: 'Approved', cls: 'bg-emerald-100 text-emerald-800'},
-  rejected: {label: 'Not approved', cls: 'bg-rose-100 text-rose-800'},
-  changes: {label: 'Sent back', cls: 'bg-sky-100 text-sky-800'},
-};
 
 interface CampaignActivityBarProps {
   campaign: Campaign;

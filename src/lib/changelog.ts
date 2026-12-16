@@ -10,6 +10,15 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.35.1',
+    title: 'Live Activity By Date',
+    highlights: [
+      'The admin’s live Activity (under “Haven’t logged today”) is grouped by date (Today, Yesterday, then each day), with the time on every entry.',
+      'Each log says what was added: who, the case ID and title, the result they saw, Pass/Fail and severity, whether it’s waiting, approved or sent back, and the test day when it was sent on a different day.',
+      'Shows logs by default; “Everything” adds campaign updates (reviews, imports, link requests). New entries still arrive live.',
+    ],
+  },
+  {
     version: 'v1.35.0',
     title: 'Works Offline',
     highlights: [

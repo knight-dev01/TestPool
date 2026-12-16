@@ -1,4 +1,5 @@
 import {Pause, Play, RotateCcw} from 'lucide-react';
+import {REVIEW_LABEL, buildActivity, dayHeading, groupByDay, localDay} from '../lib/activity.ts';
 import {campaignTimerApi} from '../lib/api.ts';
 import {Avatar} from './Avatar.tsx';
 import {PoolArt} from './PoolArt.tsx';
@@ -148,12 +149,14 @@ export function AdminTodayPanel({
   const missing = testers.filter((s) => !s.loggedToday);
   const logsToday = campaign.logs.filter((l) => l.date === today).length;
   const [feedVisible, setFeedVisible] = useState(20);
-  const feed = [...campaign.logs]
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, feedVisible);
-  const newCount = lastSeen
-    ? campaign.logs.filter((l) => l.createdAt > lastSeen).length
-    : 0;
+  const [showAll, setShowAll] = useState(false);
+  // Everything that happened (logs and other changes), newest first, by day.
+  const allActivity = buildActivity(campaign);
+  // Logs (what testers added) by default; everything else on request.
+  const activity = showAll ? allActivity : allActivity.filter((e) => e.kind === 'submission');
+  const feed = activity.slice(0, feedVisible);
+  const groups = groupByDay(feed);
+  const newCount = lastSeen ? allActivity.filter((e) => e.kind === 'submission' && e.at > lastSeen).length : 0;
 
   return (
     <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-5">
@@ -225,66 +228,125 @@ export function AdminTodayPanel({
       )}
 
       <div>
-        <div className="text-xs font-bold text-slate-900 mb-2">Activity</div>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="text-xs font-bold text-slate-900">Activity</div>
+          <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold" role="group" aria-label="What to show">
+            {(
+              [
+                [false, 'Logs'],
+                [true, 'Everything'],
+              ] as const
+            ).map(([v, label]) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={showAll === v}
+                onClick={() => {
+                  setShowAll(v);
+                  setFeedVisible(20);
+                }}
+                className={`rounded-md px-2.5 py-1 cursor-pointer ${showAll === v ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
         {feed.length === 0 ? (
           <div className="flex items-center gap-3 text-xs text-slate-500 py-2">
             <PoolArt scale={0.45} animated={false} />
             No logs yet. The first one makes a splash.
           </div>
         ) : (
-          <ol className="divide-y divide-slate-100">
-            {feed.map((log) => {
-              const isNew = lastSeen !== '' && log.createdAt > lastSeen;
-              return (
-                <li key={log.id} className="py-2.5 flex items-start gap-3">
-                  <span className="font-mono-num text-[11px] text-slate-500 w-12 shrink-0 pt-0.5">
-                    {new Date(log.createdAt).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
+          <div className="space-y-3">
+            {groups.map((g) => (
+              <section key={g.day}>
+                <h3 className="sticky top-14 z-[1] -mx-1 mb-1 flex items-center justify-between rounded-lg bg-slate-100/95 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-600 backdrop-blur sm:top-16">
+                  <span>{dayHeading(g.day)}</span>
+                  <span className="font-mono-num normal-case">
+                    {(() => {
+                      // The whole day, not just what's loaded so far.
+                      const day = allActivity.filter((e) => localDay(e.at) === g.day);
+                      const logs = day.filter((e) => e.kind === 'submission').length;
+                      const updates = day.length - logs;
+                      return `${logs} ${logs === 1 ? 'log' : 'logs'}${showAll && updates ? ` · ${updates} updates` : ''}`;
+                    })()}
                   </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm text-slate-900 truncate">
-                      {isNew && (
-                        <span
-                          className="inline-block w-2 h-2 rounded-full bg-rose-500 mr-1.5 align-middle"
-                          aria-label="New"
-                        />
-                      )}
-                      <strong>{log.testerName}</strong>{' '}
-                      <span className="font-mono-num text-slate-600">{log.testCaseId}</span>{' '}
-                      <span className="text-slate-600">
-                        {log.testTitle || log.description}
-                      </span>
-                    </div>
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      <ResultPill result={log.testResult} />
-                      <SeverityPill severity={log.severity} />
-                      {log.isDuplicate && <DuplicatePill />}
-                    </div>
-                  </div>
-                  {log.screenshotUrl && (
-                    <a
-                      href={log.screenshotUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-xs font-semibold text-slate-900 underline shrink-0 py-1"
-                    >
-                      Proof
-                    </a>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
+                </h3>
+                <ol className="divide-y divide-slate-100">
+                  {g.entries.map((e) => {
+                    const isNew = lastSeen !== '' && e.at > lastSeen;
+                    const time = new Date(e.at).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+                    const log = e.log;
+                    return (
+                      <li key={e.id} className="py-2.5 flex items-start gap-3">
+                        <span className="font-mono-num text-[11px] text-slate-500 w-12 shrink-0 pt-0.5">{time}</span>
+                        <div className="min-w-0 flex-1">
+                          {log ? (
+                            <>
+                              <div className="text-sm text-slate-900">
+                                {isNew && (
+                                  <span className="inline-block w-2 h-2 rounded-full bg-rose-500 mr-1.5 align-middle" aria-label="New" />
+                                )}
+                                <strong>{log.testerName}</strong> added{' '}
+                                <span className="font-mono-num text-slate-600">{log.testCaseId}</span>{' '}
+                                <span className="text-slate-700">{log.testTitle || log.description}</span>
+                              </div>
+                              {log.actualOutput && (
+                                <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">
+                                  <span className="font-semibold">Result:</span> {log.actualOutput}
+                                </p>
+                              )}
+                              <div className="mt-1 flex flex-wrap items-center gap-1">
+                                <ResultPill result={log.testResult} />
+                                <SeverityPill severity={log.severity} />
+                                {log.isDuplicate && <DuplicatePill />}
+                                {e.review && REVIEW_LABEL[e.review] && (
+                                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${REVIEW_LABEL[e.review].cls}`}>
+                                    {REVIEW_LABEL[e.review].label}
+                                  </span>
+                                )}
+                                {e.testDay && e.testDay !== localDay(e.at) && (
+                                  <span className="text-[11px] font-semibold text-slate-500">
+                                    for {new Date(`${e.testDay}T12:00:00`).toLocaleDateString([], {weekday: 'short', day: 'numeric', month: 'short'})}
+                                  </span>
+                                )}
+                              </div>
+                            </>
+                          ) : (
+                            <div className="text-sm text-slate-700">
+                              {isNew && (
+                                <span className="inline-block w-2 h-2 rounded-full bg-rose-500 mr-1.5 align-middle" aria-label="New" />
+                              )}
+                              {e.message}
+                            </div>
+                          )}
+                        </div>
+                        {e.driveUrl && (
+                          <a
+                            href={e.driveUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs font-semibold text-slate-900 underline shrink-0 py-1"
+                          >
+                            Proof
+                          </a>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ol>
+              </section>
+            ))}
+          </div>
         )}
-        {campaign.logs.length > feedVisible && (
+        {activity.length > feedVisible && (
           <button
             type="button"
             onClick={() => setFeedVisible((n) => n + 20)}
             className="mt-2 min-h-[34px] px-3 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer"
           >
-            Show more ({campaign.logs.length - feedVisible} more)
+            Show more ({activity.length - feedVisible} more)
           </button>
         )}
       </div>
