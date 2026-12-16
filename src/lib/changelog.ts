@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.33.1',
+    title: 'Switch Between TestPool And Workpool',
+    highlights: [
+      'The account menu (top right, now also on phones) has a “Switch product” section: TestPool and Workpool, each with its logo, showing which one you are in.',
+      'Deleting a staff account also takes them off your Workpool boards.',
+    ],
+  },
+  {
     version: 'v1.33.0',
     title: 'Activity By Day, QAT Status, Strict AI Import, Campaign Bundle',
     highlights: [
@@ -570,6 +578,18 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
 
 /** Workpool (daily task boards) release history, newest first. */
 export const WORKPOOL_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.4.0',
+    title: 'Workpool’s own home, profile and guide',
+    highlights: [
+      'A proper Workpool home, built like the TestPool admin home: your company card with New board, My profile and a box to paste an invite link; this period at a glance (boards, points earned, waiting for review, active today); and every board as a card with Open, Review, Copy invite and WhatsApp.',
+      'Staff get their own version: points, best rank, streak and logs waiting for review across their boards, and a “My tasks” button.',
+      'Admins manage everything from Workpool: staff (add, import, add to a board, remove), other admins and the company WhatsApp numbers. Only the company’s accounts and details are shared with TestPool.',
+      'My profile inside Workpool (name, avatar, WhatsApp for admins), and a “How Workpool works” guide for admins and staff.',
+      'Workpool’s menus stay in Workpool: Home, Guide and Profile on phones; Home and How it works on desktop.',
+      'The account menu (now on phones too) switches between TestPool and Workpool and shows which one you are in.',
+    ],
+  },
   {
     version: 'v1.3.0',
     title: 'Earn points for work done: Workpool’s own name, links and look',

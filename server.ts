@@ -2444,8 +2444,9 @@ export function createApiApp(): Express {
     },
   );
 
-  // Admin: delete a staff/tester account of the company. It is signed out
-  // and taken out of the company's campaigns along with its logs.
+  // Admin: delete a staff/tester account of the company (shared by TestPool
+  // and Workpool). It is signed out, taken out of the company's campaigns
+  // along with its logs, and off its Workpool boards.
   app.delete(
     '/api/admin/staff/:uid',
     requireAuth,
@@ -2473,8 +2474,26 @@ export function createApiApp(): Express {
           await saveCampaignRecord(record);
           campaigns += 1;
         }
+        // Workpool: take them off the company's boards too (closed months keep their totals).
+        let boards = 0;
+        try {
+          const work = await getWorkStorage(FIREBASE_PROJECT_ID);
+          for (const b of await work.listSprintsByCompany(companyId)) {
+            if (!b.memberIds.includes(target.uid)) continue;
+            await work.updateSprint(b.id, (cur) => ({
+              ...cur,
+              members: cur.members.filter((m) => m.id !== target.uid),
+              memberIds: cur.memberIds.filter((id) => id !== target.uid),
+              removedIds: [...new Set([...(cur.removedIds ?? []), target.uid])],
+              updatedAt: new Date().toISOString(),
+            }));
+            boards += 1;
+          }
+        } catch (err) {
+          console.error('Removing deleted account from Workpool boards failed:', err);
+        }
         await (await storage()).deleteUser(target.uid);
-        res.json({success: true, campaigns, logsRemoved});
+        res.json({success: true, campaigns, logsRemoved, boards});
       } catch (err) {
         console.error('DELETE /api/admin/staff error:', err);
         res.status(500).json({error: 'Failed to remove account'});

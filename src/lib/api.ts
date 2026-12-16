@@ -804,7 +804,7 @@ export async function saveAssignmentApi(
 
 export async function deleteStaffAccountApi(
   uid: string,
-): Promise<{campaigns: number; logsRemoved: number}> {
+): Promise<{campaigns: number; logsRemoved: number; boards?: number}> {
   const res = await fetch(`/api/admin/staff/${encodeURIComponent(uid)}`, {
     method: 'DELETE',
     headers: await authHeaders(),

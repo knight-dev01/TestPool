@@ -12,6 +12,8 @@ interface StaffAccountModalProps {
   fixedCampaign?: Campaign;
   onClose: () => void;
   onCreated: (result: {staff: AuthUser; campaign?: Campaign}) => void;
+  /** Which product the account is being made from (wording and sign-in link). */
+  product?: 'testpool' | 'workpool';
 }
 
 function generateTempPassword(): string {
@@ -27,7 +29,9 @@ export function StaffAccountModal({
   fixedCampaign,
   onClose,
   onCreated,
+  product = 'testpool',
 }: StaffAccountModalProps) {
+  const workpool = product === 'workpool';
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState(() => generateTempPassword());
@@ -79,14 +83,14 @@ export function StaffAccountModal({
 
   function handleCopyDetails() {
     if (!createdInfo) return;
-    const loginUrl = window.location.origin;
+    const loginUrl = workpool ? `${window.location.origin}/workpool/signin` : window.location.origin;
     const text = [
-      `TestPool Staff Login`,
+      workpool ? 'Workpool Staff Login' : `TestPool Staff Login`,
       `Name: ${createdInfo.staff.name}`,
       `Email: ${createdInfo.staff.email}`,
       `Password: ${createdInfo.password}`,
       createdInfo.campaignName ? `Campaign: ${createdInfo.campaignName}` : '',
-      `Sign in at: ${loginUrl} (choose Staff / Tester)`,
+      workpool ? `Sign in at: ${loginUrl}` : `Sign in at: ${loginUrl} (choose Staff / Tester)`,
     ]
       .filter(Boolean)
       .join('\n');
@@ -121,7 +125,9 @@ export function StaffAccountModal({
               <p className="text-xs text-slate-500">
                 {fixedCampaign
                   ? `Creates login and enrolls in ${fixedCampaign.name}`
-                  : 'Create a staff tester login you can assign to campaigns'}
+                  : workpool
+                    ? 'Create a staff login: they log work on your boards and earn points'
+                    : 'Create a staff tester login you can assign to campaigns'}
               </p>
             </div>
           </div>

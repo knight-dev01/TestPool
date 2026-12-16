@@ -250,7 +250,8 @@ function AppRoutes() {
     return <WorkJoinPage code={decodeURIComponent(workInviteMatch[1])} signedIn onNavigate={navigate} />;
   }
   if (cleanPath === wp.boards) {
-    return <WorkHomePage onNavigate={navigate} />;
+    // Keyed by the full route so ?profile=1 opens the profile even when already here.
+    return <WorkHomePage key={route} onNavigate={navigate} />;
   }
   const workBoardMatch = cleanPath.match(/^\/workpool\/boards\/([^/]+)$/);
   if (workBoardMatch) {

@@ -15,6 +15,7 @@ import {
   Trophy,
   User,
   ClipboardCheck,
+  UserRound,
 } from 'lucide-react';
 import type {ReactNode} from 'react';
 import {useEffect, useState} from 'react';
@@ -123,9 +124,10 @@ export function AppShell({
   const inWork = activeTab === 'work';
   const mobileTabs: MobileTab[] = inWork
     ? [
-        {key: 'home', label: 'Company', path: isAdminAccount ? '/' : '/my', icon: <Home className={icon} />, active: false},
-        {key: 'boards', label: 'Boards', path: wp.boards, icon: <ClipboardCheck className={icon} />, primary: true, active: false},
+        // Workpool stands on its own: home, guide and profile all stay inside it.
         {key: 'guide', label: 'Guide', path: '/guide?product=work', icon: <BookOpen className={icon} />, active: false},
+        {key: 'boards', label: 'Home', path: wp.boards, icon: <ClipboardCheck className={icon} />, primary: true, active: false},
+        {key: 'profile', label: 'Profile', path: `${wp.boards}?profile=1`, icon: <UserRound className={icon} />, active: false},
       ]
     : campaignId
     ? isCampaignAdmin
@@ -223,6 +225,113 @@ export function AppShell({
   );
 
   // Mini log window (side-by-side testing): content only, plus the live clock.
+  // Account menu (desktop pill and phone avatar): who you are, a switch
+  // between TestPool and Workpool, the guide, and sign out.
+  const productBtn = (opts: {current: boolean; logo: React.ReactNode; name: string; hint: string; to: string}) => (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={() => {
+        setAvatarOpen(false);
+        onNavigate(opts.to);
+      }}
+      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left cursor-pointer ${
+        opts.current ? 'bg-slate-50' : 'hover:bg-slate-100'
+      }`}
+    >
+      {opts.logo}
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold text-slate-900">{opts.name}</span>
+        <span className="block truncate text-[11px] text-slate-500">{opts.hint}</span>
+      </span>
+      {opts.current && (
+        <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Here</span>
+      )}
+    </button>
+  );
+  const accountMenu =
+    avatarOpen && user ? (
+      <>
+        <button
+          type="button"
+          aria-label="Close account menu"
+          className="fixed inset-0 z-40 cursor-default"
+          onClick={() => setAvatarOpen(false)}
+        />
+        <div
+          role="menu"
+          className="absolute right-0 top-full mt-2 z-50 w-72 max-w-[calc(100vw-1.5rem)] bg-white border border-slate-200 rounded-2xl shadow-xl p-2 spring-enter"
+        >
+          <div className="px-3 py-2">
+            <p className="text-sm font-bold text-slate-900 truncate">{user.name}</p>
+            <p className="text-xs text-slate-500 truncate">{user.email}</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              {user.accountRole === 'admin' ? 'Admin' : 'Staff'}
+              {user.companyName ? ` · ${user.companyName}` : ''}
+            </p>
+          </div>
+          <div className="border-t border-slate-100 pt-1">
+            <p className="px-3 pt-1 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">Switch product</p>
+            {productBtn({
+              current: !inWork,
+              logo: <BrandLogo size="sm" />,
+              name: 'TestPool',
+              hint: isAdminAccount ? 'QA campaigns · your admin home' : 'QA testing · your page',
+              to: isAdminAccount ? '/' : '/my',
+            })}
+            {productBtn({
+              current: inWork,
+              logo: <WorkpoolLogo size="sm" />,
+              name: 'Workpool',
+              hint: 'Earn points for work done',
+              to: wp.boards,
+            })}
+          </div>
+          <div className="border-t border-slate-100 pt-1 mt-1">
+            {(inWork || !isAdminAccount) && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setAvatarOpen(false);
+                  onNavigate(inWork ? `${wp.boards}?profile=1` : '/my');
+                }}
+                className="w-full text-left px-3 py-2 rounded-xl text-sm text-slate-800 hover:bg-slate-100 cursor-pointer"
+              >
+                {inWork ? 'My profile' : 'My page & settings'}
+              </button>
+            )}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setAvatarOpen(false);
+                onNavigate(inWork ? '/guide?product=work' : '/guide');
+              }}
+              className="w-full text-left px-3 py-2 rounded-xl text-sm text-slate-800 hover:bg-slate-100 cursor-pointer"
+            >
+              How it works
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setAvatarOpen(false);
+                void signOutAccount();
+              }}
+              className="w-full text-left px-3 py-2 rounded-xl text-sm font-semibold text-rose-600 hover:bg-rose-50 inline-flex items-center gap-2 cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              Sign out
+            </button>
+          </div>
+          <p className="font-mono-num text-[10px] text-slate-400 px-3 pt-1.5 pb-1">
+            TestPool {PLATFORM_VERSION} · Workpool {WORKPOOL_VERSION}
+          </p>
+        </div>
+      </>
+    ) : null;
+
   if (isCompactWindow()) {
     return (
       <div className="min-h-screen bg-[#F8FAFC]">
@@ -264,14 +373,14 @@ export function AppShell({
                 onClick={() => onNavigate(wp.boards)}
                 className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-slate-900 hover:border-slate-300 transition-colors cursor-pointer"
               >
-                All boards
+                Home
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate(isAdminAccount ? '/' : '/my')}
+                onClick={() => onNavigate('/guide?product=work')}
                 className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-slate-900 hover:border-slate-300 transition-colors cursor-pointer"
               >
-                Company home
+                How it works
               </button>
             </nav>
           ) : campaignId ? (
@@ -448,23 +557,18 @@ export function AppShell({
             <NotificationBell onNavigate={onNavigate} />
             <ThemeSwitcher />
             {user && (
-              <div className="flex sm:hidden items-center gap-1.5 min-w-0">
+              <div className="relative flex sm:hidden items-center min-w-0">
                 <button
                   type="button"
-                  onClick={() => onNavigate(isAdminAccount ? '/' : '/my')}
+                  onClick={() => setAvatarOpen((o) => !o)}
+                  aria-haspopup="menu"
+                  aria-expanded={avatarOpen}
                   className="cursor-pointer rounded-xl"
-                  aria-label={`Signed in as ${user.name}`}
+                  aria-label={`Account menu for ${user.name}`}
                 >
                   <Avatar seed={user.avatarSeed} fallback={user.uid} size={32} />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void signOutAccount()}
-                  aria-label="Sign out"
-                  className="w-10 h-10 -mr-2 rounded-lg text-slate-500 active:bg-slate-100 flex items-center justify-center cursor-pointer"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
+                {accountMenu}
               </div>
             )}
             {user && (
@@ -483,77 +587,7 @@ export function AppShell({
                   </span>
                   <ChevronDown className={`w-3.5 h-3.5 text-slate-500 transition-transform ${avatarOpen ? 'rotate-180' : ''}`} />
                 </button>
-                {avatarOpen && (
-                  <>
-                    <button
-                      type="button"
-                      aria-label="Close account menu"
-                      className="fixed inset-0 z-40 cursor-default"
-                      onClick={() => setAvatarOpen(false)}
-                    />
-                    <div
-                      role="menu"
-                      className="absolute right-0 top-full mt-2 z-50 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl p-2 spring-enter"
-                    >
-                      <div className="px-3 py-2">
-                        <p className="text-sm font-bold text-slate-900 truncate">{user.name}</p>
-                        <p className="text-xs text-slate-500 truncate">{user.email}</p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          {user.accountRole === 'admin' ? 'Admin' : 'Tester'}
-                          {user.companyName ? ` · ${user.companyName}` : ''}
-                        </p>
-                      </div>
-                      <div className="border-t border-slate-100 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAvatarOpen(false);
-                            onNavigate(isAdminAccount ? '/' : '/my');
-                          }}
-                          className="w-full text-left px-3 py-2 rounded-xl text-sm text-slate-800 hover:bg-slate-100 cursor-pointer"
-                        >
-                          {isAdminAccount ? 'Admin campaigns' : 'My Page'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAvatarOpen(false);
-                            onNavigate(wp.home);
-                          }}
-                          className="w-full text-left px-3 py-2 rounded-xl text-sm text-slate-800 hover:bg-slate-100 cursor-pointer"
-                        >
-                          Workpool
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAvatarOpen(false);
-                            onNavigate('/guide');
-                          }}
-                          className="w-full text-left px-3 py-2 rounded-xl text-sm text-slate-800 hover:bg-slate-100 cursor-pointer"
-                        >
-                          How It Works
-                        </button>
-                      </div>
-                      <div className="border-t border-slate-100 pt-1 mt-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAvatarOpen(false);
-                            void signOutAccount();
-                          }}
-                          className="w-full text-left px-3 py-2 rounded-xl text-sm font-semibold text-rose-600 hover:bg-rose-50 inline-flex items-center gap-2 cursor-pointer"
-                        >
-                          <LogOut className="w-4 h-4" />
-                          Sign out
-                        </button>
-                      </div>
-                      <p className="font-mono-num text-[10px] text-slate-400 px-3 pt-1.5 pb-1">
-                        QA {PLATFORM_VERSION} · Workpool {WORKPOOL_VERSION}
-                      </p>
-                    </div>
-                  </>
-                )}
+                {accountMenu}
               </div>
             )}
 

@@ -1,4 +1,6 @@
 import {BackButton} from '../components/BackButton.tsx';
+import {WorkpoolGuide} from '../components/work/WorkpoolGuide.tsx';
+import {wp} from '../lib/workpoolLinks.ts';
 import {
   Bell,
   CheckCircle2,
@@ -31,15 +33,19 @@ export function GuidePage({onNavigate}: GuidePageProps) {
   const productName = product === 'work' ? 'Workpool' : 'QA Testing';
 
   return (
-    <AppShell activeTab="guide" onNavigate={onNavigate}>
+    <AppShell activeTab={product === 'work' ? 'work' : 'guide'} onNavigate={onNavigate}>
       <div className="max-w-4xl mx-auto space-y-6 spring-enter">
         <div className="flex items-center justify-between gap-3">
-          <BackButton to={homePath} label="Back" onNavigate={onNavigate} className="mb-0" />
+          <BackButton to={product === 'work' ? wp.boards : homePath} label="Back" onNavigate={onNavigate} className="mb-0" />
           <span className="font-mono-num text-xs font-semibold text-slate-600 bg-white border border-slate-200 px-3 py-1 rounded-lg">
             QA {PLATFORM_VERSION} · Workpool {WORKPOOL_VERSION}
           </span>
         </div>
 
+        {product === 'work' ? (
+          <WorkpoolGuide />
+        ) : (
+          <>
         {/* TestPool — The Idea */}
         <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 spring-card">
           <div className="flex items-center gap-3 mb-4">
@@ -194,6 +200,9 @@ export function GuidePage({onNavigate}: GuidePageProps) {
             </p>
           </div>
         </section>
+
+          </>
+        )}
 
         {/* Platform Release Versioning History */}
         <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 spring-card">

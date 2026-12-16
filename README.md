@@ -160,6 +160,12 @@ the same company, with its own name, logo, loading animation, tab icon and link 
   `/workpool/boards` (`/workpool/boards/<id>`, with `?tab=board|review|manage`), and invites
   `/workpool/join/<code>`, which show a preview before sign-in and bring the person back to join
   afterwards. Older links (`/teamwork`, `/work`, `/w/<code>`) redirect to these.
+- **Its own home.** `/workpool/boards` works like the TestPool admin home but stands on its own:
+  a company card (New board, My profile, paste an invite link), this period at a glance, board
+  cards (Open, Review, Copy invite, WhatsApp), and for admins the company's staff (add, import, add
+  to a board, remove), admins and WhatsApp numbers. Staff see their points, rank and streak across
+  boards. Workpool has its own profile panel and guide (`/guide?product=work`); only the company's
+  accounts and details are shared with TestPool. The account menu switches between the two.
 - **Sharing.** Invite links and the **reviewer link** (opens a board's Review tab after sign-in,
   for a manager or another admin) can be copied or sent on WhatsApp in one tap.
 - **Screens** (`src/pages/WorkHomePage.tsx`, `WorkBoardPage.tsx`, `WorkJoinPage.tsx`): *My tasks*
