@@ -102,6 +102,8 @@ export interface TaskInput {
 }
 
 export interface LogInput {
+  /** From the offline outbox, so a resend never creates a second log. */
+  clientRef?: string;
   /** Log an assigned task... */
   taskId?: string;
   /** ...or other work of this type. */

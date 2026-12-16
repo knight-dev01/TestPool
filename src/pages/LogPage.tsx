@@ -1,4 +1,5 @@
 import {SideBySideBar} from '../components/SideBySideBar.tsx';
+import {addToOutbox, isNetworkError} from '../lib/offline.ts';
 import {
   canCaptureScreen,
   canRecordScreen,
@@ -137,6 +138,9 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     DriveVisibility | 'checking' | null
   >(null);
   const [submitted, setSubmitted] = useState<TestLog | null>(null);
+  // Offline: evidence kept on this device until it can be uploaded, and a note after saving.
+  const [localFiles, setLocalFiles] = useState<File[]>([]);
+  const [savedOffline, setSavedOffline] = useState('');
   // Automatic timer: starts when the form opens, stops on submit. Testers
   // can't see or control it; admins see it in reports only. Kept per tab so
   // a refresh doesn't restart it.
@@ -464,6 +468,10 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
   async function uploadEvidenceFile(file: File) {
     if (!campaign) return;
     setError('');
+    if (!navigator.onLine) {
+      setLocalFiles((prev) => [...prev, file]);
+      return;
+    }
     setUploadingName(file.name);
     setUploadPct(0);
     try {
@@ -478,7 +486,8 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         },
       ]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Upload failed');
+      if (isNetworkError(err)) setLocalFiles((prev) => [...prev, file]);
+      else setError(err instanceof Error ? err.message : 'Upload failed');
     } finally {
       setUploadPct(null);
       setUploadingName('');
@@ -562,7 +571,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         setError('Wait for the upload to finish');
         return;
       }
-      if (evidenceFiles.length === 0) {
+      if (evidenceFiles.length === 0 && localFiles.length === 0) {
         setError('Upload your evidence');
         return;
       }
@@ -581,8 +590,8 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
 
     setSubmitting(true);
     setError('');
-    try {
-      const result = await submitLogApi({
+    setSavedOffline('');
+    const body = {
         campaignId: campaign.id,
         testerName: testerName.trim(),
         date,
@@ -611,16 +620,49 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
           // Over 8 hours means the tab was left open: don't report a time.
           return sec > 0 && sec <= 8 * 3600 ? {durationSec: sec} : {};
         })(),
-        ...(useCompanyDrive
-          ? {
-              evidenceFileId: evidenceFiles[0].fileId,
-              evidenceFileIds: evidenceFiles.map((f) => f.fileId),
-              screenshotUrl: '',
-            }
-          : {screenshotUrl: cleanPastedUrl(screenshotUrl)}),
+        ...(useCompanyDrive ? {screenshotUrl: ''} : {screenshotUrl: cleanPastedUrl(screenshotUrl)}),
         comments: comments.trim(),
         evidenceNote: evidenceNote.trim(),
         ...(Object.keys(customValues).length > 0 ? {customValues} : {}),
+      };
+    // Keep this log on the device; it's sent (files first) when the connection is back.
+    const saveOffline = async () => {
+      await addToOutbox({
+        kind: 'qa-log',
+        label: `${testTitle.trim() || 'Test log'} · ${campaign.name}`,
+        payload: {campaignId: campaign.id, date, body, fileIds: evidenceFiles.map((f) => f.fileId), useCompanyDrive},
+        files: localFiles.map((f) => ({name: f.name, type: f.type || 'application/octet-stream', blob: f})),
+      });
+      clearLogDraft();
+      sessionStorage.setItem(timerKey, String(Date.now()));
+      setSavedOffline(`“${testTitle.trim() || 'Your log'}” is saved on this device. It will be sent automatically when you’re back online.`);
+      setTestTitle('');
+      setDescription('');
+      setSteps('');
+      setInputs('');
+      setExpectedOutput('');
+      setActualOutput('');
+      setEvidenceNote('');
+      setComments('');
+      setScreenshotUrl('');
+      setEvidenceFiles([]);
+      setLocalFiles([]);
+      setAssignedTask(null);
+      setAttempted(false);
+      window.scrollTo({top: 0, behavior: 'smooth'});
+    };
+    try {
+      if (!navigator.onLine) {
+        await saveOffline();
+        return;
+      }
+      // Evidence picked while offline uploads now.
+      const lateIds: string[] = [];
+      for (const f of localFiles) lateIds.push((await uploadEvidenceApi(campaign.id, f, date || todayStr)).fileId);
+      const ids = [...evidenceFiles.map((f) => f.fileId), ...lateIds];
+      const result = await submitLogApi({
+        ...body,
+        ...(useCompanyDrive ? {evidenceFileId: ids[0], evidenceFileIds: ids} : {}),
       });
       const mine = (c: Campaign) =>
         calculateCampaignSummary(c).standings.find((st) => st.tester.id === result.log.testerId);
@@ -643,7 +685,15 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
       sessionStorage.setItem(timerKey, String(Date.now()));
       window.scrollTo({top: 0, behavior: 'smooth'});
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to submit test log');
+      if (isNetworkError(err)) {
+        try {
+          await saveOffline();
+        } catch (e2) {
+          setError(e2 instanceof Error ? e2.message : 'Could not save it on this device');
+        }
+      } else {
+        setError(err instanceof Error ? err.message : 'Failed to submit test log');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -899,6 +949,11 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         {campaign.appUrl && !compact && (
           <div className="mb-4">
             <AppPreviewCard url={campaign.appUrl} preview={campaign.appPreview} compact />
+          </div>
+        )}
+        {savedOffline && (
+          <div role="status" className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <strong>Saved offline.</strong> {savedOffline}
           </div>
         )}
         {assignedTask ? (
@@ -1381,6 +1436,28 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                     Screenshots, videos or PDFs — add as many as you need. Goes to the team Drive.
                   </p>
                 </div>
+                {localFiles.length > 0 && (
+                  <ul className="flex flex-wrap gap-1.5">
+                    {localFiles.map((f, i) => (
+                      <li
+                        key={`${f.name}-${i}`}
+                        className="inline-flex items-center gap-1.5 pl-2.5 pr-1 py-1 rounded-full bg-amber-50 border border-amber-200 text-xs font-medium text-amber-900 max-w-full"
+                        title="Saved on this device: uploads when you're back online"
+                      >
+                        <span className="truncate max-w-[200px]">{f.name}</span>
+                        <span className="text-[10px]">· on this device</span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${f.name}`}
+                          onClick={() => setLocalFiles((prev) => prev.filter((_, j) => j !== i))}
+                          className="min-h-[24px] min-w-[24px] inline-flex items-center justify-center rounded-full hover:bg-amber-100 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {evidenceFiles.length > 0 && (
                   <ul className="flex flex-wrap gap-1.5">
                     {evidenceFiles.map((f) => (

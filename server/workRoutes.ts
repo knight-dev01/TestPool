@@ -748,6 +748,15 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
     const note = str(body.note, WORK_LIMITS.maxNote);
     const evidence = readEvidence(body.evidence);
     const now = new Date().toISOString();
+    // A log saved offline and sent again is recorded once.
+    const clientRef = str(body.clientRef, 60);
+    if (clientRef) {
+      const already = (await db.listItems(board.id, {memberId: user.uid, limit: 1000})).find((i) => i.clientRef === clientRef);
+      if (already) {
+        res.status(201).json({item: already});
+        return;
+      }
+    }
 
     let itemId: string;
     let base: Pick<WorkItem, 'workTypeId' | 'workTypeLabel' | 'title' | 'quantity'> & {taskId?: string; occurrence?: string};
@@ -810,6 +819,7 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
         memberName: user.name,
         ...base,
         ...(note ? {note} : {}),
+        ...(clientRef ? {clientRef} : {}),
         date,
         ...(evidence.length ? {evidence} : {}),
         status: 'pending',

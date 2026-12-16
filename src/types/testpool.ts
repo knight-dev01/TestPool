@@ -165,6 +165,8 @@ export interface Tester {
 }
 
 export interface TestLog {
+  /** Set by the device for logs saved offline: the server records each one once. */
+  clientRef?: string;
   /** Seconds from opening the log form to submitting (automatic; reports only). */
   durationSec?: number;
   id: string;

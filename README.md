@@ -208,6 +208,25 @@ Locally, without Firestore, Workpool data goes to `.testpool-work.json`.
 
 ---
 
+## Offline mode
+
+Both TestPool and Workpool keep working without a connection:
+
+- **The app opens offline.** `public/sw.js` saves every app file listed in `dist/precache.json`
+  (written by `scripts/precache.mjs` after `vite build`) on the first visit; pages fall back to the
+  saved app when the network is down.
+- **Last-seen data.** `GET /api/...` responses are saved (network first) and shown while offline.
+  Sign-out clears them.
+- **Signed in offline.** The last profile (no password or token) is kept in `localStorage` and used
+  only when the server can't be reached.
+- **Logging offline.** QA test logs and Workpool logs, with evidence files, go into an IndexedDB
+  outbox (`src/lib/offline.ts`, senders in `src/lib/outboxSenders.ts`) and are sent in order when
+  the connection returns. Each carries a `clientRef`, so the server records it once even if it's
+  sent twice. Entries only go out under the person who made them.
+- **Installable.** `public/manifest.webmanifest` lets the app be added to a phone's home screen.
+
+---
+
 ## Versions
 
 QA Testing and Workpool are versioned separately. The badge next to the logo shows the version of

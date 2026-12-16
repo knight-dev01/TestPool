@@ -11,6 +11,23 @@ import type {AccountRole, AuthUser} from '../types/testpool.ts';
 import {signOutGoogleWorkspace} from './googleWorkspace.ts';
 import {clearStorageOnSignOut} from './storage.ts';
 import {deleteAccountApi, fetchMeApi, updateProfileApi} from './api.ts';
+import {clearOfflineData, setOutboxUser} from './offline.ts';
+
+/*
+ * Offline: the last signed-in profile is kept on this device (no password or
+ * token) so a lost connection doesn't sign anyone out. It's only used when the
+ * server can't be reached, never when the server says the session ended, and
+ * it's removed on sign-out.
+ */
+const LAST_USER_KEY = 'tp-last-user';
+function lastUser(): AuthUser | null {
+  try {
+    const raw = localStorage.getItem(LAST_USER_KEY);
+    return raw ? (JSON.parse(raw) as AuthUser) : null;
+  } catch {
+    return null;
+  }
+}
 import {setMoneyHidden, syncMoneyHidden} from './money.ts';
 
 const primaryApp = getApps().some((a) => a.name === '[DEFAULT]')
@@ -48,6 +65,12 @@ function notify() {
   // Money visibility is a company setting carried on the user profile; keep
   // the global formatter in step with whoever is signed in.
   syncMoneyHidden(currentUser);
+  try {
+    if (currentUser) localStorage.setItem(LAST_USER_KEY, JSON.stringify(currentUser));
+  } catch {
+    // storage full or blocked: offline sign-in just won't be available
+  }
+  setOutboxUser(currentUser?.uid ?? null);
   for (const fn of listeners) {
     fn();
   }
@@ -113,7 +136,8 @@ export function initAuth(): void {
             currentUser = null;
           }
         } catch {
-          currentUser = null;
+          // Couldn't reach the server (offline): carry on as the last signed-in person.
+          currentUser = lastUser();
         } finally {
           pendingGoogle = null;
           authReady = true;
@@ -145,7 +169,9 @@ export function initAuth(): void {
           pendingGoogle = null;
         }
       } catch {
-        currentUser = null;
+        // Offline: the same Google account that signed in last time carries on.
+        const last = lastUser();
+        currentUser = last && last.uid === fbUser.uid ? last : null;
       } finally {
         authReady = true;
         notify();
@@ -314,6 +340,12 @@ export async function signOutAccount(): Promise<void> {
   currentUser = null;
   pendingGoogle = null;
   clearStorageOnSignOut();
+  try {
+    localStorage.removeItem(LAST_USER_KEY);
+  } catch {
+    // ignore
+  }
+  await clearOfflineData();
   try {
     await fetch('/api/auth/logout', {method: 'POST', credentials: 'same-origin'});
   } catch {

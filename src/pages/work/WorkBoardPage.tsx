@@ -1,6 +1,7 @@
 import {wp} from '../../lib/workpoolLinks.ts';
 import {ShareLink} from '../../components/work/ShareLink.tsx';
 import {uploadWorkFileApi} from '../../lib/api.ts';
+import {addToOutbox, isNetworkError} from '../../lib/offline.ts';
 import {
   Check,
   CheckCircle2,
@@ -44,7 +45,7 @@ import {
 } from '../../components/work/WorkUi.tsx';
 import {useAuth} from '../../lib/auth.ts';
 import {WORK_BADGES} from '../../lib/work.ts';
-import {type BoardDetail, type TaskInput, workApi} from '../../lib/workApi.ts';
+import {type BoardDetail, type LogInput, type TaskInput, workApi} from '../../lib/workApi.ts';
 import type {
   MyWorkTask,
   WorkEvidence,
@@ -574,6 +575,9 @@ function LogSheet({
   const [link, setLink] = useState(edit?.evidence?.find((e) => !e.fileId)?.url || '');
   const [files, setFiles] = useState<WorkEvidence[]>(edit?.evidence?.filter((e) => e.fileId) ?? []);
   const [uploading, setUploading] = useState<{name: string; pct: number} | null>(null);
+  // Offline: files kept on this device until they can be uploaded.
+  const [localFiles, setLocalFiles] = useState<File[]>([]);
+  const [savedOffline, setSavedOffline] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const type = board.workTypes.find((t) => t.id === typeId);
@@ -591,12 +595,20 @@ function LogSheet({
   async function addFiles(list: FileList | null) {
     if (!list?.length) return;
     setError('');
-    for (const file of Array.from(list).slice(0, 5 - files.length)) {
+    for (const file of Array.from(list).slice(0, 5 - files.length - localFiles.length)) {
+      if (!navigator.onLine) {
+        setLocalFiles((cur) => [...cur, file]);
+        continue;
+      }
       setUploading({name: file.name, pct: 0});
       try {
         const {fileId} = await uploadWorkFileApi(board.id, file, (pct) => setUploading({name: file.name, pct}));
         setFiles((cur) => [...cur, {url: `https://drive.google.com/file/d/${fileId}/view`, fileId, label: file.name, mimeType: file.type}]);
       } catch (err) {
+        if (isNetworkError(err)) {
+          setLocalFiles((cur) => [...cur, file]);
+          continue;
+        }
         setError(err instanceof Error ? err.message : 'Upload failed');
         break;
       }
@@ -611,7 +623,7 @@ function LogSheet({
       setError('Wait for the file to finish uploading.');
       return;
     }
-    if (needsProof && !url && files.length === 0) {
+    if (needsProof && !url && files.length === 0 && localFiles.length === 0) {
       setError('Add proof: a file, or a link to a ticket, document, photo or post.');
       return;
     }
@@ -622,28 +634,46 @@ function LogSheet({
     setBusy(true);
     setError('');
     const evidence: WorkEvidence[] = [...files, ...(url ? [{url}] : [])];
+    const input: LogInput = editId
+      ? {note: note.trim(), evidence, ...(isTask ? (prog ? {quantity} : {}) : {workTypeId: typeId, title: title.trim() || type?.label, quantity, date})}
+      : task
+        ? {taskId: task.id, note: note.trim(), evidence, date: today, ...(prog ? {quantity} : {})}
+        : {workTypeId: typeId, title: title.trim() || type?.label, quantity, date, note: note.trim(), evidence};
+    // No connection: keep it on this device; it's sent (files first) when back online.
+    const saveOffline = async () => {
+      await addToOutbox({
+        kind: 'work-log',
+        label: `${task?.title || edit?.title || title.trim() || type?.label || 'Work'} · ${board.name}`,
+        payload: {boardId: board.id, input, ...(editId ? {editId} : {})},
+        files: localFiles.map((f) => ({name: f.name, type: f.type || 'application/octet-stream', blob: f})),
+      });
+      setSavedOffline(true);
+      window.setTimeout(() => void onDone().catch(() => onClose()), 1600);
+    };
     try {
-      if (editId) {
-        await workApi.editLog(board.id, editId, {
-          note: note.trim(),
-          evidence,
-          ...(isTask ? (prog ? {quantity} : {}) : {workTypeId: typeId, title: title.trim() || type?.label, quantity, date}),
-        });
-      } else if (task) {
-        await workApi.log(board.id, {taskId: task.id, note: note.trim(), evidence, date: today, ...(prog ? {quantity} : {})});
-      } else {
-        await workApi.log(board.id, {
-          workTypeId: typeId,
-          title: title.trim() || type?.label,
-          quantity,
-          date,
-          note: note.trim(),
-          evidence,
-        });
+      if (!navigator.onLine) {
+        await saveOffline();
+        return;
       }
+      // Files picked while offline upload now.
+      for (const f of localFiles) {
+        const {fileId} = await uploadWorkFileApi(board.id, f);
+        input.evidence = [...(input.evidence ?? []), {url: `https://drive.google.com/file/d/${fileId}/view`, fileId, label: f.name, mimeType: f.type}];
+      }
+      if (editId) await workApi.editLog(board.id, editId, input);
+      else await workApi.log(board.id, input);
       await onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save');
+      if (isNetworkError(err)) {
+        try {
+          await saveOffline();
+          return;
+        } catch (e2) {
+          setError(e2 instanceof Error ? e2.message : 'Could not save it on this device');
+        }
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not save');
+      }
       setBusy(false);
     }
   }
@@ -651,6 +681,11 @@ function LogSheet({
   return (
     <Sheet title={editId ? 'Update your log' : task?.progress ? 'Log progress' : task ? 'Mark as done' : 'Log other work'} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
+        {savedOffline && (
+          <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <strong>Saved on this device.</strong> You’re offline; it will be sent automatically when you’re back online.
+          </p>
+        )}
         {isTask ? (
           <div className="rounded-xl bg-slate-50 p-3">
             <p className="text-sm font-bold text-slate-900">{task?.title || edit?.title}</p>
@@ -744,6 +779,25 @@ function LogSheet({
                     onClick={() => setFiles((cur) => cur.filter((x) => x.fileId !== f.fileId))}
                     aria-label={`Remove ${f.label || 'file'}`}
                     className="rounded p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {localFiles.length > 0 && (
+            <ul className="mb-2 space-y-1">
+              {localFiles.map((f, i) => (
+                <li key={`${f.name}-${i}`} className="flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  <FileText className="h-4 w-4 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                  <span className="text-[11px]">on this device</span>
+                  <button
+                    type="button"
+                    onClick={() => setLocalFiles((cur) => cur.filter((_, j) => j !== i))}
+                    aria-label={`Remove ${f.name}`}
+                    className="rounded p-1 hover:text-rose-600 cursor-pointer"
                   >
                     <X className="h-4 w-4" />
                   </button>

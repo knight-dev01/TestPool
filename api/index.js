@@ -2857,6 +2857,14 @@ function registerWorkRoutes(app, deps) {
     const note = str(body.note, WORK_LIMITS.maxNote);
     const evidence = readEvidence(body.evidence);
     const now = (/* @__PURE__ */ new Date()).toISOString();
+    const clientRef = str(body.clientRef, 60);
+    if (clientRef) {
+      const already = (await db.listItems(board.id, { memberId: user.uid, limit: 1e3 })).find((i) => i.clientRef === clientRef);
+      if (already) {
+        res.status(201).json({ item: already });
+        return;
+      }
+    }
     let itemId;
     let base;
     const taskId = str(body.taskId, 80);
@@ -2914,6 +2922,7 @@ function registerWorkRoutes(app, deps) {
         memberName: user.name,
         ...base,
         ...note ? { note } : {},
+        ...clientRef ? { clientRef } : {},
         date,
         ...evidence.length ? { evidence } : {},
         status: "pending",
@@ -6559,8 +6568,17 @@ function createApiApp() {
         const authorName = String(
           body.testerName || tester?.name || authUser.name
         ).trim().slice(0, 60);
+        const clientRef = String(body.clientRef || "").trim().slice(0, 60);
+        if (clientRef) {
+          const already = record.logs.find((l) => l.clientRef === clientRef && l.testerId === authorId);
+          if (already) {
+            res.status(201).json({ campaign: sanitizeCampaign(record, authUser), log: already });
+            return;
+          }
+        }
         const nowLogIso = (/* @__PURE__ */ new Date()).toISOString();
         const newLog = {
+          ...clientRef ? { clientRef } : {},
           id: generateId("log"),
           campaignId,
           testerId: authorId,

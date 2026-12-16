@@ -4355,8 +4355,20 @@ export function createApiApp(): Express {
           .trim()
           .slice(0, 60);
 
+        // A log saved offline and sent again (its first reply was lost) is
+        // recorded once: the same device reference returns the saved log.
+        const clientRef = String((body as {clientRef?: unknown}).clientRef || '').trim().slice(0, 60);
+        if (clientRef) {
+          const already = record.logs.find((l) => l.clientRef === clientRef && l.testerId === authorId);
+          if (already) {
+            res.status(201).json({campaign: sanitizeCampaign(record, authUser), log: already});
+            return;
+          }
+        }
+
         const nowLogIso = new Date().toISOString();
         const newLog: TestLog = {
+          ...(clientRef ? {clientRef} : {}),
           id: generateId('log'),
           campaignId,
           testerId: authorId,

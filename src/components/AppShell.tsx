@@ -25,6 +25,7 @@ import {useMoneyHidden} from '../lib/money.ts';
 import {PLATFORM_VERSION, WORKPOOL_VERSION} from '../lib/versioning.ts';
 import type {TesterRole} from '../types/testpool.ts';
 import {BrandLogo} from './BrandLogo.tsx';
+import {OfflineBar} from './OfflineBar.tsx';
 import {WorkpoolLogo} from './work/WorkpoolBrand.tsx';
 import {wp} from '../lib/workpoolLinks.ts';
 import {NotificationBell} from './NotificationBell.tsx';
@@ -344,6 +345,7 @@ export function AppShell({
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">
       {/* Top Bar Contract: 3 clean zones */}
+      <OfflineBar />
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md text-slate-900 border-b border-slate-200">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-6">
           {/* Zone 1: Brand mark + wordmark */}

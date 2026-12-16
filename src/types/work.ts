@@ -169,6 +169,8 @@ export interface WorkEvidence {
 
 export interface WorkItem {
   id: string;
+  /** Set by the device for logs saved offline: the server records each one once. */
+  clientRef?: string;
   sprintId: string;
   memberId: string;
   memberName: string;

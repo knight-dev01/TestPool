@@ -10,6 +10,17 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.35.0',
+    title: 'Works Offline',
+    highlights: [
+      'Offline mode: after one visit the app opens without a connection, and you stay signed in (your last profile is kept on this device, never a password, and removed on sign-out).',
+      'Pages you’ve opened show their last saved data while offline.',
+      'Logs made offline are kept on this device (evidence files too) and sent automatically when the connection is back, in order; each is recorded once even if it’s sent twice. A bar at the top shows when you’re offline and what’s waiting, with Send now.',
+      'Saved logs only ever go out under the person who made them. If the server won’t accept one (for example the day has closed), it stays with the reason so you can discard it.',
+      'The app can be installed to a phone’s home screen.',
+    ],
+  },
+  {
     version: 'v1.34.0',
     title: 'Cases You Can Trace Back To The Document',
     highlights: [
@@ -601,6 +612,17 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
 
 /** Workpool (daily task boards) release history, newest first. */
 export const WORKPOOL_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.6.0',
+    title: 'Works offline',
+    highlights: [
+      'Offline mode: after one visit the app opens without a connection, and you stay signed in (your last profile is kept on this device, never a password, and removed on sign-out).',
+      'Pages you’ve opened show their last saved data while offline.',
+      'Logs made offline are kept on this device (evidence files too) and sent automatically when the connection is back, in order; each is recorded once even if it’s sent twice. A bar at the top shows when you’re offline and what’s waiting, with Send now.',
+      'Saved logs only ever go out under the person who made them. If the server won’t accept one (for example the day has closed), it stays with the reason so you can discard it.',
+      'The app can be installed to a phone’s home screen.',
+    ],
+  },
   {
     version: 'v1.5.0',
     title: 'Task links, Workpool’s own Drive folder and Google Sheet',
