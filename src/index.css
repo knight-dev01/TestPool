@@ -224,6 +224,78 @@ html {
   .tp-bubble, .tp-wave { animation: none; }
 }
 
+/* ---------- Workpool loader: ripples under a bobbing ✓ buoy ---------- */
+.wp-pool {
+  position: relative;
+  width: 112px;
+  height: 64px;
+  border-radius: 0 0 56px 56px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #ecfdf5 0%, #a7f3d0 100%);
+  border: 2px solid #6ee7b7;
+  border-top: none;
+}
+.wp-ring {
+  position: absolute;
+  left: 50%;
+  top: 30px;
+  width: 72px;
+  height: 18px;
+  margin-left: -36px;
+  border: 2px solid #059669;
+  border-radius: 50%;
+  opacity: 0;
+  animation: wp-ripple 2.4s ease-out infinite;
+}
+.wp-r2 { animation-delay: 0.8s; }
+.wp-r3 { animation-delay: 1.6s; }
+.wp-buoy {
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  width: 26px;
+  height: 26px;
+  margin-left: -13px;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 2px 0 #047857;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: wp-buoy 2.4s ease-in-out infinite;
+}
+.wp-buoy svg { width: 16px; height: 16px; }
+.wp-wave {
+  position: absolute;
+  left: -50%;
+  bottom: 0;
+  width: 200%;
+  height: 16px;
+  background: radial-gradient(circle at 12px -6px, transparent 13px, #34d399 14px) 0 0 / 24px 16px repeat-x;
+  opacity: 0.7;
+  animation: tp-wave 2.4s linear infinite;
+}
+@keyframes wp-ripple {
+  0% { transform: scale(0.25); opacity: 0.9; }
+  100% { transform: scale(1.45); opacity: 0; }
+}
+@keyframes wp-buoy {
+  0%, 100% { transform: translateY(0) rotate(-6deg); }
+  50% { transform: translateY(-5px) rotate(6deg); }
+}
+/* A thin emerald wave strip for Workpool brand moments. */
+.wp-wave-strip {
+  height: 10px;
+  background: radial-gradient(circle at 10px -5px, transparent 11px, #a7f3d0 12px) 0 0 / 20px 10px repeat-x;
+  opacity: 0.8;
+}
+.wp-still .wp-ring, .wp-still .wp-buoy, .wp-still .wp-wave { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .wp-ring, .wp-buoy, .wp-wave { animation: none; }
+  .wp-ring { opacity: 0.35; }
+  .wp-r2, .wp-r3 { display: none; }
+}
+
 /* Never let one wide element make the whole page wobble sideways on phones
    (clip, unlike hidden, keeps sticky headers working). */
 html,
@@ -567,6 +639,12 @@ html.dark .tp-pool {
 html.dark .tp-wave {
   filter: brightness(0.7);
 }
+html.dark .wp-pool {
+  background: linear-gradient(180deg, #064e3b 0%, #065f46 100%);
+  border-color: #047857;
+}
+html.dark .wp-ring { border-color: #6ee7b7; }
+html.dark .wp-wave, html.dark .wp-wave-strip { filter: brightness(0.6); }
 html.dark.theme-christmas body,
 html.dark.theme-christmas .bg-\[\#F8FAFC\] {
   background-color: oklch(16% 0.02 160);

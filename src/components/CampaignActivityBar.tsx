@@ -1,6 +1,8 @@
 import {
   Bell,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   ExternalLink,
   FolderOpen,
@@ -8,6 +10,59 @@ import {
 } from 'lucide-react';
 import {useEffect, useMemo, useState} from 'react';
 import type {Campaign} from '../types/testpool.ts';
+
+const PAGE_SIZE = 10;
+
+/** Local calendar day (YYYY-MM-DD) of an ISO time. */
+function localDay(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function shiftDay(day: string, by: number): string {
+  const d = new Date(`${day}T12:00:00`);
+  d.setDate(d.getDate() + by);
+  return localDay(d.toISOString());
+}
+
+interface ActivityEntry {
+  id: string;
+  at: string;
+  message: string;
+  driveUrl?: string;
+  kind: 'submission' | 'update';
+  review?: string;
+}
+
+/**
+ * Activity for the feed. Submissions come from the logs themselves (kept
+ * for good, so every day can be looked back on); other campaign changes come
+ * from the notifications list.
+ */
+function buildActivity(campaign: Campaign): ActivityEntry[] {
+  const fromLogs: ActivityEntry[] = campaign.logs.map((l) => ({
+    id: `log-${l.id}`,
+    at: l.createdAt,
+    kind: 'submission',
+    message: `${l.testerName} submitted ${l.testCaseId}${l.testTitle ? ` · ${l.testTitle}` : ''} (${l.testResult}${
+      l.severity && l.severity !== 'None' ? ` · ${l.severity}` : ''
+    })`,
+    ...(l.screenshotUrl && /^https?:\/\//.test(l.screenshotUrl) ? {driveUrl: l.screenshotUrl} : {}),
+    review: l.reviewStatus ?? 'approved',
+  }));
+  const fromNotes: ActivityEntry[] = (campaign.notifications ?? [])
+    .filter((n) => n.type !== 'evidence_added') // the log itself is listed above
+    .map((n) => ({id: n.id, at: n.createdAt, kind: 'update', message: n.message, ...(n.driveUrl ? {driveUrl: n.driveUrl} : {})}));
+  return [...fromLogs, ...fromNotes].sort((a, b) => b.at.localeCompare(a.at));
+}
+
+const REVIEW_LABEL: Record<string, {label: string; cls: string}> = {
+  pending: {label: 'Waiting', cls: 'bg-amber-100 text-amber-900'},
+  approved: {label: 'Approved', cls: 'bg-emerald-100 text-emerald-800'},
+  rejected: {label: 'Not approved', cls: 'bg-rose-100 text-rose-800'},
+  changes: {label: 'Sent back', cls: 'bg-sky-100 text-sky-800'},
+};
 
 interface CampaignActivityBarProps {
   campaign: Campaign;
@@ -26,11 +81,35 @@ export function CampaignActivityBar({
 }: CampaignActivityBarProps) {
   const [openFeed, setOpenFeed] = useState(false);
   const [openHistory, setOpenHistory] = useState(false);
-  const [feedVisible, setFeedVisible] = useState(20);
+  const activity = useMemo(() => buildActivity(campaign), [campaign]);
+  // Days that have activity, newest first, with how many entries each.
+  const days = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const a of activity) m.set(localDay(a.at), (m.get(localDay(a.at)) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [activity]);
+  const [day, setDay] = useState<string>(() => localDay(new Date().toISOString()));
+  const [page, setPage] = useState(0);
 
+  // Open on the latest day with activity.
   useEffect(() => {
-    setFeedVisible(20);
-  }, [campaign.id]);
+    setDay(days[0]?.[0] ?? localDay(new Date().toISOString()));
+    setPage(0);
+  }, [campaign.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const dayEntries = useMemo(() => activity.filter((a) => localDay(a.at) === day), [activity, day]);
+  const pages = Math.max(1, Math.ceil(dayEntries.length / PAGE_SIZE));
+  const shown = dayEntries.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
+  const pickDay = (d: string) => {
+    setDay(d);
+    setPage(0);
+  };
+  const prevDay = days.find(([d]) => d < day)?.[0];
+  const nextDay = [...days].reverse().find(([d]) => d > day)?.[0];
+  const dayLabel = (d: string) =>
+    d === localDay(new Date().toISOString())
+      ? 'Today'
+      : new Date(`${d}T12:00:00`).toLocaleDateString(undefined, {weekday: 'short', day: 'numeric', month: 'short'});
 
   const [lastSeenIso, setLastSeenIso] = useState<string>(() => {
     try {
@@ -40,13 +119,12 @@ export function CampaignActivityBar({
     }
   });
 
-  const notifications = campaign.notifications ?? [];
   const versionHistory = campaign.versionHistory ?? [];
 
   const unreadCount = useMemo(() => {
-    if (!lastSeenIso) return notifications.length;
-    return notifications.filter((n) => n.createdAt > lastSeenIso).length;
-  }, [notifications, lastSeenIso]);
+    if (!lastSeenIso) return activity.length;
+    return activity.filter((n) => n.at > lastSeenIso).length;
+  }, [activity, lastSeenIso]);
 
   function handleToggleFeed() {
     const next = !openFeed;
@@ -75,7 +153,7 @@ export function CampaignActivityBar({
               Activity
             </div>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Latest logs and campaign changes.
+              Submissions and campaign changes, day by day.
             </p>
           </div>
         </div>
@@ -91,7 +169,7 @@ export function CampaignActivityBar({
             }`}
           >
             <Bell className="w-3.5 h-3.5" />
-            Activity ({notifications.length})
+            Activity ({activity.length})
             {unreadCount > 0 && !openFeed && (
               <span className="font-mono-num text-[11px] font-bold text-amber-700">
                 · {unreadCount} new
@@ -122,27 +200,76 @@ export function CampaignActivityBar({
       </div>
 
       {openFeed && (
-        <div className="pt-3 border-t border-slate-200 space-y-2 spring-enter">
-          <div className="text-xs font-bold text-slate-700">
-            Recent Evidence &amp; Campaign Updates
+        <div className="pt-3 border-t border-slate-200 space-y-3 spring-enter">
+          {/* Day picker: step through days that had activity, or pick any date. */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center rounded-xl border border-slate-300 bg-white">
+              <button
+                type="button"
+                aria-label="Earlier day with activity"
+                disabled={!prevDay}
+                onClick={() => prevDay && pickDay(prevDay)}
+                className="p-2 disabled:opacity-30 cursor-pointer"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <input
+                type="date"
+                value={day}
+                max={localDay(new Date().toISOString())}
+                onChange={(e) => e.target.value && pickDay(e.target.value)}
+                aria-label="Day"
+                className="min-h-[36px] border-x border-slate-200 px-2 text-xs"
+              />
+              <button
+                type="button"
+                aria-label="Later day with activity"
+                disabled={!nextDay}
+                onClick={() => nextDay && pickDay(nextDay)}
+                className="p-2 disabled:opacity-30 cursor-pointer"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+            <span className="text-xs font-semibold text-slate-700">
+              {dayLabel(day)} · {dayEntries.length} {dayEntries.length === 1 ? 'entry' : 'entries'}
+            </span>
           </div>
-          {notifications.length === 0 ? (
-            <p className="text-xs text-slate-500">
-              No activity yet.
-            </p>
+          {days.length > 1 && (
+            <div className="flex gap-1.5 overflow-x-auto pb-1 tp-snap" aria-label="Days with activity">
+              {days.slice(0, 14).map(([d, n]) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => pickDay(d)}
+                  aria-pressed={d === day}
+                  className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                    d === day ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white text-slate-700'
+                  }`}
+                >
+                  {dayLabel(d)} <span className="font-mono-num opacity-70">{n}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {dayEntries.length === 0 ? (
+            <p className="text-xs text-slate-500">No activity on this day.</p>
           ) : (
-            <ul className="divide-y divide-slate-200 border border-slate-200 rounded-xl bg-slate-50 max-h-60 overflow-y-auto">
-              {notifications.slice(0, feedVisible).map((n) => (
+            <ul className="divide-y divide-slate-200 border border-slate-200 rounded-xl bg-slate-50">
+              {shown.map((n) => (
                 <li
                   key={n.id}
                   className="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                 >
                   <div className="min-w-0">
-                    <span className="font-medium text-slate-900">
-                      {n.message}
-                    </span>
-                    <div className="font-mono-num text-[11px] text-slate-500 mt-0.5">
-                      {new Date(n.createdAt).toLocaleString()}
+                    <span className="font-medium text-slate-900">{n.message}</span>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono-num text-[11px] text-slate-500">
+                      {new Date(n.at).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}
+                      {n.kind === 'submission' && n.review && REVIEW_LABEL[n.review] && (
+                        <span className={`rounded-full px-2 py-0.5 font-sans font-semibold ${REVIEW_LABEL[n.review].cls}`}>
+                          {REVIEW_LABEL[n.review].label}
+                        </span>
+                      )}
                     </div>
                   </div>
                   {n.driveUrl && (
@@ -160,14 +287,28 @@ export function CampaignActivityBar({
               ))}
             </ul>
           )}
-          {notifications.length > feedVisible && (
-            <button
-              type="button"
-              onClick={() => setFeedVisible((n) => n + 20)}
-              className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer"
-            >
-              Show more ({notifications.length - feedVisible} more)
-            </button>
+          {pages > 1 && (
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <button
+                type="button"
+                disabled={page === 0}
+                onClick={() => setPage((p) => p - 1)}
+                className="min-h-[34px] px-3 rounded-lg border border-slate-300 bg-white font-semibold disabled:opacity-40 cursor-pointer"
+              >
+                Previous
+              </button>
+              <span className="font-semibold text-slate-600">
+                Page {page + 1} of {pages}
+              </span>
+              <button
+                type="button"
+                disabled={page >= pages - 1}
+                onClick={() => setPage((p) => p + 1)}
+                className="min-h-[34px] px-3 rounded-lg border border-slate-300 bg-white font-semibold disabled:opacity-40 cursor-pointer"
+              >
+                Next
+              </button>
+            </div>
           )}
         </div>
       )}

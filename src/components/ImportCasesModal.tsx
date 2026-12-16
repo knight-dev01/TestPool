@@ -5,8 +5,10 @@
 import {Check, Copy, FileUp, Sparkles, X} from 'lucide-react';
 import {useMemo, useState} from 'react';
 import {
-  AI_IMPORT_PROMPT,
+  buildAiImportPrompt,
   type CaseField,
+  CasesJsonError,
+  QAT_JSON_EXAMPLE,
   guessMapping,
   type ImportedCase,
   type ParsedDoc,
@@ -24,10 +26,11 @@ const FIELD_LABEL: Record<CaseField, string> = {
   expected: 'Expected result',
   priority: 'Priority',
   details: 'Notes',
+  assignee: 'Tester (name)',
   ignore: '— skip —',
 };
 
-type Split = 'one' | 'round' | 'each';
+type Split = 'one' | 'round' | 'each' | 'file';
 
 export function ImportCasesModal({
   testers,
@@ -50,8 +53,25 @@ export function ImportCasesModal({
   const [roundTesters, setRoundTesters] = useState<Set<string>>(new Set(people.map((t) => t.id)));
   const [perCase, setPerCase] = useState<Record<number, string>>({});
   const [error, setError] = useState('');
+  const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'prompt' | 'format' | null>(null);
+  const aiPrompt = useMemo(() => buildAiImportPrompt(people.map((t) => t.name)), [people]);
+  const copy = (what: 'prompt' | 'format', text: string) => {
+    void navigator.clipboard.writeText(text);
+    setCopied(what);
+    window.setTimeout(() => setCopied(null), 2000);
+  };
+  /** A JSON (or other) problem: one line, or the full list for strict JSON. */
+  const showError = (e: unknown, fallback: string) => {
+    if (e instanceof CasesJsonError) {
+      setError('The JSON doesn’t match the TestPool format, so nothing was imported. Fix these and try again:');
+      setProblems(e.problems);
+    } else {
+      setError(e instanceof Error ? e.message : fallback);
+      setProblems([]);
+    }
+  };
 
   const table = doc?.tables[tableIdx];
   const cases: ImportedCase[] = useMemo(() => {
@@ -60,21 +80,40 @@ export function ImportCasesModal({
     return [];
   }, [jsonCases, table, mapping]);
 
+  // "As in the file": every case names a tester we know (case-insensitive name).
+  const byName = useMemo(() => new Map(people.map((t) => [t.name.trim().toLowerCase(), t.id])), [people]);
+  const fileAssignees = cases.map((c) => (c.assignee ? byName.get(c.assignee.trim().toLowerCase()) ?? '' : ''));
+  const fileHasAssignees = cases.length > 0 && cases.every((c) => c.assignee);
+  const unknownNames = [...new Set(cases.filter((c, i) => c.assignee && !fileAssignees[i]).map((c) => c.assignee as string))];
   const assignees = useMemo(() => {
     const round = people.filter((t) => roundTesters.has(t.id)).map((t) => t.id);
-    return cases.map((_, i) =>
-      split === 'one' ? oneTester : split === 'round' ? round[i % Math.max(1, round.length)] : perCase[i] || '',
+    return cases.map((c, i) =>
+      split === 'file'
+        ? (c.assignee ? byName.get(c.assignee.trim().toLowerCase()) ?? '' : '')
+        : split === 'one'
+          ? oneTester
+          : split === 'round'
+            ? round[i % Math.max(1, round.length)]
+            : perCase[i] || '',
     );
-  }, [cases, split, oneTester, roundTesters, perCase, people]);
+  }, [cases, split, oneTester, roundTesters, perCase, people, byName]);
+
+  function applyJsonCases(list: ImportedCase[]) {
+    setJsonCases(list);
+    // A file that says who tests each case is used as it is.
+    if (list.length && list.every((c) => c.assignee)) setSplit('file');
+    else if (split === 'file') setSplit('round');
+  }
 
   async function pickFile(file: File) {
     setError('');
+    setProblems([]);
     setDoc(null);
     setJsonCases(null);
     try {
       const parsed = await parseImportFile(file);
       if ('cases' in parsed) {
-        setJsonCases(parsed.cases);
+        applyJsonCases(parsed.cases);
         return;
       }
       if (parsed.tables.length === 0) {
@@ -87,12 +126,15 @@ export function ImportCasesModal({
       setTableIdx(0);
       setMapping(guessMapping(parsed.tables[0].header));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not read the file');
+      showError(e, 'Could not read the file');
     }
   }
 
   async function submit() {
     if (cases.length === 0) return setError('No cases to import yet.');
+    if (split === 'file' && unknownNames.length) {
+      return setError(`These testers aren’t in this campaign: ${unknownNames.join(', ')}. Fix the names or share the cases out another way.`);
+    }
     if (assignees.some((a) => !a)) return setError('Choose a tester for every case.');
     setBusy(true);
     setError('');
@@ -146,46 +188,72 @@ export function ImportCasesModal({
         ) : (
           <div className="space-y-3">
             <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-700">
-              <li>Copy this instruction and give it to any AI (ChatGPT, Claude, Gemini) with your document attached.</li>
-              <li>Paste the JSON it returns below.</li>
+              <li>Copy the instruction and give it to any AI (ChatGPT, Claude, Gemini) with your document attached.</li>
+              <li>Paste the JSON it returns below, or upload it as a .json file. It must follow the TestPool format exactly.</li>
             </ol>
-            <div className="relative">
-              <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-xs text-slate-700">{AI_IMPORT_PROMPT}</pre>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => copy('prompt', aiPrompt)}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white cursor-pointer"
+              >
+                {copied === 'prompt' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {copied === 'prompt' ? 'Copied' : 'Copy AI instruction'}
+              </button>
+              <button
+                type="button"
+                onClick={() => copy('format', QAT_JSON_EXAMPLE)}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold cursor-pointer"
+              >
+                {copied === 'format' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {copied === 'format' ? 'Copied' : 'Copy the JSON format only'}
+              </button>
+            </div>
+            <details className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+              <summary className="cursor-pointer font-semibold">See the TestPool JSON format</summary>
+              <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap font-mono text-[11px]">{QAT_JSON_EXAMPLE}</pre>
+              <p className="mt-2">
+                Required: <code>format</code>, and for each case <code>caseId</code> (unique) and <code>title</code>. Optional:{' '}
+                <code>module</code>, <code>steps</code> (a list), <code>expected</code>, <code>priority</code> (High, Medium or
+                Low) and <code>assignee</code> (a tester’s exact name). Any other key is refused.
+              </p>
+            </details>
+            <textarea
+              rows={6}
+              value={jsonText}
+              onChange={(e) => setJsonText(e.target.value)}
+              placeholder={'{ "format": "testpool-qat-v1", "cases": [ … ] }'}
+              aria-label="JSON from the AI"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
+            />
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => {
-                  void navigator.clipboard.writeText(AI_IMPORT_PROMPT);
-                  setCopied(true);
-                  window.setTimeout(() => setCopied(false), 2000);
+                  setError('');
+                  setProblems([]);
+                  setDoc(null);
+                  try {
+                    applyJsonCases(parseCasesJson(jsonText));
+                  } catch (e) {
+                    setJsonCases(null);
+                    showError(e, 'Could not read the JSON');
+                  }
                 }}
-                className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold cursor-pointer"
+                className="min-h-[40px] rounded-xl border border-slate-300 px-4 text-sm font-semibold cursor-pointer"
               >
-                {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />} {copied ? 'Copied' : 'Copy'}
+                Check and read the JSON
               </button>
+              <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 px-4 text-sm font-semibold">
+                <FileUp className="h-4 w-4" /> Upload .json
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  className="sr-only"
+                  onChange={(e) => e.target.files?.[0] && void pickFile(e.target.files[0])}
+                />
+              </label>
             </div>
-            <textarea
-              rows={5}
-              value={jsonText}
-              onChange={(e) => setJsonText(e.target.value)}
-              placeholder='[{"caseId": "TC-001", "title": "...", "steps": "...", "expected": "..."}]'
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                setError('');
-                setDoc(null);
-                try {
-                  setJsonCases(parseCasesJson(jsonText));
-                } catch (e) {
-                  setJsonCases(null);
-                  setError(e instanceof Error ? e.message : 'Could not read the JSON');
-                }
-              }}
-              className="min-h-[40px] rounded-xl border border-slate-300 px-4 text-sm font-semibold cursor-pointer"
-            >
-              Read the JSON
-            </button>
           </div>
         )}
 
@@ -254,10 +322,18 @@ export function ImportCasesModal({
               {cases.length} {cases.length === 1 ? 'case' : 'cases'} found. Who tests them?
             </p>
             <div className="flex flex-wrap gap-2">
+              {fileHasAssignees && (
+                <button type="button" onClick={() => setSplit('file')} className={chip(split === 'file')}>As in the file</button>
+              )}
               <button type="button" onClick={() => setSplit('round')} className={chip(split === 'round')}>Share out evenly</button>
               <button type="button" onClick={() => setSplit('one')} className={chip(split === 'one')}>All to one tester</button>
               <button type="button" onClick={() => setSplit('each')} className={chip(split === 'each')}>Choose per case</button>
             </div>
+            {split === 'file' && unknownNames.length > 0 && (
+              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                Not in this campaign: {unknownNames.join(', ')}. Use a tester’s exact name, or pick another way to share the cases.
+              </p>
+            )}
             {split === 'one' && (
               <select value={oneTester} onChange={(e) => setOneTester(e.target.value)} className="min-h-[42px] w-full rounded-xl border border-slate-300 px-3 text-sm">
                 {people.map((t) => (
@@ -310,7 +386,19 @@ export function ImportCasesModal({
           </div>
         )}
 
-        {error && <p role="alert" className="mt-3 text-sm font-semibold text-rose-600">{error}</p>}
+        {error && (
+          <div role="alert" className="mt-3 text-sm text-rose-700">
+            <p className="font-semibold">{error}</p>
+            {problems.length > 0 && (
+              <ul className="mt-1 max-h-40 list-disc space-y-0.5 overflow-y-auto pl-5 text-xs">
+                {problems.slice(0, 50).map((p, i) => (
+                  <li key={i}>{p}</li>
+                ))}
+                {problems.length > 50 && <li>…and {problems.length - 50} more</li>}
+              </ul>
+            )}
+          </div>
+        )}
 
         <div className="mt-5 flex gap-2">
           <button

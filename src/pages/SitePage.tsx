@@ -1,4 +1,5 @@
 import {ArrowRight, Check} from 'lucide-react';
+import {WorkpoolMark} from '../components/work/WorkpoolBrand.tsx';
 import {BrandLogo} from '../components/BrandLogo.tsx';
 import {
   BugHuntArt,
@@ -142,16 +143,18 @@ export function SitePage({onNavigate}: SitePageProps) {
               <article className="rounded-2xl bg-white p-6 shadow-sm">
                 <WorkLogArt className="h-32 w-auto" />
                 <div className="mt-4 flex items-center gap-2">
-                  <h3 className="text-xl font-black">Team Work</h3>
+                  <WorkpoolMark className="h-7 w-7" />
+                  <h3 className="text-xl font-black">Workpool</h3>
                   <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800">
                     New
                   </span>
                 </div>
                 <p className="mt-2 text-slate-600">
-                  A daily task board for any team: support, sales, content, operations, interns.
+                  Earn points for work done. Any team logs the tasks it finishes, admins approve them, and
+                  points add up to monthly totals you can reward.
                 </p>
                 <ul className="mt-4 space-y-2 text-sm text-slate-700">
-                  {['Daily, weekly or one-off tasks', 'Points for approved work', 'Month-end totals, locked'].map((t) => (
+                  {['Do the work, log it', 'Approved work earns points', 'Monthly totals, ready to reward'].map((t) => (
                     <li key={t} className="flex items-center gap-2">
                       <Check className="h-4 w-4 flex-none text-emerald-600" /> {t}
                     </li>
@@ -159,10 +162,10 @@ export function SitePage({onNavigate}: SitePageProps) {
                 </ul>
                 <button
                   type="button"
-                  onClick={() => onNavigate('/teamwork')}
+                  onClick={() => onNavigate('/workpool')}
                   className="mt-5 inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 cursor-pointer"
                 >
-                  Open Team Work <ArrowRight className="h-4 w-4" />
+                  Open Workpool <ArrowRight className="h-4 w-4" />
                 </button>
               </article>
               <article className="rounded-2xl bg-white p-6 shadow-sm">

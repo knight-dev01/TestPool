@@ -1,5 +1,5 @@
 /**
- * Team Work: points-based incentive sprints for any team (no money).
+ * Workpool: points for work done, incentive sprints for any team (no money).
  * Separate from QA campaigns: own data, own routes (/work, /w/<code>).
  *
  * Storage shape (Firestore):
@@ -30,6 +30,7 @@ export interface WorkMember {
   email?: string;
   avatarSeed?: string;
   role: WorkMemberRole;
+  /** Department (shown as "Department"; stored as team). One of the board's teams. */
   team?: string;
   joinedAt: string;
 }
@@ -77,6 +78,7 @@ export interface WorkSprint {
   endDate: string;
   inviteCode: string;
   workTypes: WorkType[];
+  /** The board's departments (per board). */
   teams?: string[];
   rules: WorkRules;
   members: WorkMember[];
@@ -114,6 +116,19 @@ export interface WorkTask {
   /** Member uids. Empty with forEveryone = every member. */
   assigneeIds: string[];
   forEveryone?: boolean;
+  /**
+   * Whole departments: everyone whose department is listed has the task. It
+   * follows people: move someone to another department and their list changes.
+   */
+  departments?: string[];
+  /**
+   * Quantity target per occurrence, e.g. 10 for "Resolve 10 tickets". People
+   * log how many they did each time (several logs allowed) until it's met;
+   * `points` is then per unit. Unset = a plain done/not-done task.
+   */
+  target?: number;
+  /** Extra points once the approved quantity reaches the target. */
+  completionBonus?: number;
   repeat: WorkTaskRepeat;
   /** One-off tasks: the day it's due (YYYY-MM-DD). */
   dueDate?: string;
@@ -132,6 +147,8 @@ export interface MyWorkTask extends WorkTask {
   occurrence: string;
   /** This member's log for the current occurrence, if any. */
   myItem?: Pick<WorkItem, 'id' | 'status' | 'points' | 'reviewNote'>;
+  /** Quantity tasks: how far this member is with the current occurrence. */
+  progress?: {approved: number; waiting: number; target: number};
   overdue: boolean;
 }
 
@@ -139,6 +156,7 @@ export type WorkItemStatus = 'pending' | 'approved' | 'rejected' | 'changes';
 
 export interface WorkEvidence {
   url: string;
+  /** File name for uploaded files, or a short label for a link. */
   label?: string;
   /** Set when uploaded into the company Drive. */
   fileId?: string;

@@ -1,8 +1,10 @@
 import {Check, Users} from 'lucide-react';
+import {wp} from '../../lib/workpoolLinks.ts';
 import {useEffect, useState} from 'react';
 import {BackButton} from '../../components/BackButton.tsx';
-import {BrandLogo} from '../../components/BrandLogo.tsx';
-import {CuteLoader, Spinner} from '../../components/CuteLoader.tsx';
+import {WorkpoolLogo} from '../../components/work/WorkpoolBrand.tsx';
+import {Spinner} from '../../components/CuteLoader.tsx';
+import {WorkpoolLoader} from '../../components/work/WorkpoolBrand.tsx';
 import {TeamPoolArt} from '../../components/Illustrations.tsx';
 import {ErrorNote, primaryBtn, shortDate} from '../../components/work/WorkUi.tsx';
 import {workApi} from '../../lib/workApi.ts';
@@ -17,7 +19,7 @@ interface Props {
   onNavigate: (path: string) => void;
 }
 
-/** /w/<code> — a Team Work board invite. */
+/** /workpool/join/<code> — a Workpool board invite. */
 export function WorkJoinPage({code, signedIn, onNavigate}: Props) {
   const [invite, setInvite] = useState<WorkInvitePreview | null>(null);
   const [error, setError] = useState('');
@@ -33,7 +35,7 @@ export function WorkJoinPage({code, signedIn, onNavigate}: Props) {
   async function join() {
     if (!signedIn) {
       sessionStorage.setItem(PENDING_WORK_INVITE, code);
-      onNavigate('/teamwork/signin');
+      onNavigate(wp.signin);
       return;
     }
     setBusy(true);
@@ -41,7 +43,7 @@ export function WorkJoinPage({code, signedIn, onNavigate}: Props) {
     try {
       const {board} = await workApi.join(code);
       sessionStorage.removeItem(PENDING_WORK_INVITE);
-      onNavigate(`/work/${board.id}`);
+      onNavigate(wp.board(board.id));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not join');
       setBusy(false);
@@ -52,13 +54,13 @@ export function WorkJoinPage({code, signedIn, onNavigate}: Props) {
     <div className="min-h-screen bg-[#F8FAFC] px-4 py-5">
       <div className="mx-auto max-w-md">
         <div className="mb-3 flex items-center justify-between">
-          <BackButton to={signedIn ? '/work' : '/'} label="Back" onNavigate={onNavigate} />
+          <BackButton to={signedIn ? wp.boards : wp.home} label="Back" onNavigate={onNavigate} />
           <span className="flex items-center gap-2 font-display font-bold text-slate-900">
-            <BrandLogo size="sm" /> TestPool
+            <WorkpoolLogo size="sm" /> Workpool
           </span>
         </div>
 
-        {!invite && !error && <CuteLoader label="Opening the invite…" />}
+        {!invite && !error && <WorkpoolLoader label="Opening the invite…" />}
 
         {error && !invite && (
           <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center">
@@ -71,7 +73,7 @@ export function WorkJoinPage({code, signedIn, onNavigate}: Props) {
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <TeamPoolArt className="mx-auto h-36 w-auto" />
             <p className="mt-4 text-center text-xs font-bold uppercase tracking-wider text-emerald-700">
-              {invite.companyName} · Team Work
+              {invite.companyName} · Workpool
             </p>
             <h1 className="text-center font-display text-2xl font-bold text-slate-900">{invite.name}</h1>
             <p className="mt-1 text-center text-sm text-slate-500">

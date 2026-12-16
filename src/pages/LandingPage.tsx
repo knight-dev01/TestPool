@@ -517,7 +517,7 @@ export function LandingPage({onNavigate}: LandingPageProps) {
         </div>
       </section>
 
-      {/* My Created Campaigns (Team Work lives at /teamwork) */}
+      {/* My Created Campaigns (Workpool lives at /workpool) */}
       <section>
         {false ? (
           <></>

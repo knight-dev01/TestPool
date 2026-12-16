@@ -21,7 +21,11 @@
       "destination": "/api"
     },
     {
-      "source": "/w/(.*)",
+      "source": "/workpool",
+      "destination": "/api"
+    },
+    {
+      "source": "/workpool/join/(.*)",
       "destination": "/api"
     },
     {
@@ -29,5 +33,32 @@
       "destination": "/"
     }
   ],
-  "cleanUrls": true
+  "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/teamwork",
+      "destination": "/workpool",
+      "permanent": true
+    },
+    {
+      "source": "/teamwork/signin",
+      "destination": "/workpool/signin",
+      "permanent": true
+    },
+    {
+      "source": "/work",
+      "destination": "/workpool/boards",
+      "permanent": true
+    },
+    {
+      "source": "/work/:id",
+      "destination": "/workpool/boards/:id",
+      "permanent": true
+    },
+    {
+      "source": "/w/:code",
+      "destination": "/workpool/join/:code",
+      "permanent": true
+    }
+  ]
 }

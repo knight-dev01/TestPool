@@ -1,4 +1,4 @@
-import {qatRowsForDay} from '../lib/qat.ts';
+import {MyQatSheet} from '../components/QatParts.tsx';
 import {ArchivedBanner} from '../components/ArchiveSettings.tsx';
 import {BackButton} from '../components/BackButton.tsx';
 import {payoutMethodLabel} from '../lib/terms.ts';
@@ -655,40 +655,8 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
             onLog={() => onNavigate(`/campaign/${campaign.id}/log`)}
           />
           <ArchivedBanner campaign={campaign} />
-          {/* The tester's own QAT numbers for today (when cases are assigned). */}
-          {myStanding &&
-            (() => {
-              const row = qatRowsForDay(campaign, getLocalDateString()).find((r) => r.testerId === myStanding.tester.id);
-              if (!row || row.qatCount === 0) return null;
-              const stat = (label: string, value: string | number, cls = 'text-slate-900') => (
-                <div className="rounded-xl bg-white px-3 py-2 text-center">
-                  <p className={`font-mono-num text-lg font-bold ${cls}`}>{value}</p>
-                  <p className="text-[11px] text-slate-500">{label}</p>
-                </div>
-              );
-              return (
-                <section className="mb-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                  <div className="mb-2 flex items-center justify-between">
-                    <h2 className="font-display text-base font-bold text-slate-900">My test cases today</h2>
-                    <span className="font-mono-num text-sm font-bold text-emerald-700">{row.completion ?? 0}% done</span>
-                  </div>
-                  <div className="mb-2 h-2 overflow-hidden rounded-full bg-slate-200">
-                    <div className="h-full rounded-full bg-emerald-500" style={{width: `${row.completion ?? 0}%`}} />
-                  </div>
-                  <div className="grid grid-cols-4 gap-2">
-                    {stat('Brought fwd', row.broughtForward)}
-                    {stat('Available', row.available)}
-                    {stat('Done', row.done, 'text-emerald-700')}
-                    {stat('Carry fwd', row.carriedForward, row.carriedForward ? 'text-amber-700' : 'text-slate-900')}
-                  </div>
-                  {row.remark && <p className="mt-2 text-xs text-slate-700"><strong>Admin:</strong> {row.remark}</p>}
-                  <p className="mt-2 text-[11px] text-slate-500">
-                    Done counts each assigned case once, when your admin approves it.
-                    {row.extras ? ` Plus ${row.extras} of your own ${row.extras === 1 ? 'case' : 'cases'} today.` : ''}
-                  </p>
-                </section>
-              );
-            })()}
+          {/* The tester's own QAT sheet, any day (when cases are assigned). */}
+          {myStanding && <MyQatSheet campaign={campaign} testerId={myStanding.tester.id} />}
           {/* Logs waiting for review: explains why points haven't moved yet. */}
           {myStanding &&
             (() => {

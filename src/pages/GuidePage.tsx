@@ -11,8 +11,8 @@ import {
 import {AppShell} from '../components/AppShell.tsx';
 import {BrandLogo} from '../components/BrandLogo.tsx';
 import {useAuth} from '../lib/auth.ts';
-import {PLATFORM_CHANGELOG, TEAM_WORK_CHANGELOG} from '../lib/changelog.ts';
-import {PLATFORM_VERSION, TEAM_WORK_VERSION} from '../lib/versioning.ts';
+import {PLATFORM_CHANGELOG, WORKPOOL_CHANGELOG} from '../lib/changelog.ts';
+import {PLATFORM_VERSION, WORKPOOL_VERSION} from '../lib/versioning.ts';
 import {useState} from 'react';
 
 interface GuidePageProps {
@@ -22,13 +22,13 @@ interface GuidePageProps {
 export function GuidePage({onNavigate}: GuidePageProps) {
   const {user} = useAuth();
   const homePath = user?.accountRole === 'user' ? '/my' : '/';
-  // Each product keeps its own release history; ?product=work opens Team Work's.
+  // Each product keeps its own release history; ?product=work opens Workpool's.
   const [product, setProduct] = useState<'qa' | 'work'>(() =>
     new URLSearchParams(window.location.search).get('product') === 'work' ? 'work' : 'qa',
   );
-  const history = product === 'work' ? TEAM_WORK_CHANGELOG : PLATFORM_CHANGELOG;
-  const version = product === 'work' ? TEAM_WORK_VERSION : PLATFORM_VERSION;
-  const productName = product === 'work' ? 'Team Work' : 'QA Testing';
+  const history = product === 'work' ? WORKPOOL_CHANGELOG : PLATFORM_CHANGELOG;
+  const version = product === 'work' ? WORKPOOL_VERSION : PLATFORM_VERSION;
+  const productName = product === 'work' ? 'Workpool' : 'QA Testing';
 
   return (
     <AppShell activeTab="guide" onNavigate={onNavigate}>
@@ -36,7 +36,7 @@ export function GuidePage({onNavigate}: GuidePageProps) {
         <div className="flex items-center justify-between gap-3">
           <BackButton to={homePath} label="Back" onNavigate={onNavigate} className="mb-0" />
           <span className="font-mono-num text-xs font-semibold text-slate-600 bg-white border border-slate-200 px-3 py-1 rounded-lg">
-            QA {PLATFORM_VERSION} · Team Work {TEAM_WORK_VERSION}
+            QA {PLATFORM_VERSION} · Workpool {WORKPOOL_VERSION}
           </span>
         </div>
 
@@ -213,7 +213,7 @@ export function GuidePage({onNavigate}: GuidePageProps) {
             {(
               [
                 ['qa', 'QA Testing', PLATFORM_VERSION],
-                ['work', 'Team Work', TEAM_WORK_VERSION],
+                ['work', 'Workpool', WORKPOOL_VERSION],
               ] as const
             ).map(([key, label, v]) => (
               <button

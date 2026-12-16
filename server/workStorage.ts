@@ -1,5 +1,5 @@
 /**
- * Team Work persistence. Unlike QA campaigns (one JSON blob per campaign),
+ * Workpool persistence. Unlike QA campaigns (one JSON blob per campaign),
  * every log, task, member stat and closed period is its own document, and
  * anything that changes points runs in a transaction, so busy teams never
  * overwrite each other and boards can run every day for years.

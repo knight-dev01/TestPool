@@ -5,7 +5,7 @@ import {WORK_TEMPLATES} from '../../lib/workTemplates.ts';
 import {Spinner} from '../CuteLoader.tsx';
 import {ErrorNote, inputCls, labelCls, primaryBtn, Sheet, Toggle} from './WorkUi.tsx';
 
-/** Admins: create a Team Work board from a template. */
+/** Admins: create a Workpool board from a template. */
 export function CreateBoardSheet({onClose, onCreated}: {onClose: () => void; onCreated: (id: string) => void}) {
   const [templateId, setTemplateId] = useState(WORK_TEMPLATES[0]?.id ?? 'blank');
   const [name, setName] = useState('');
@@ -36,7 +36,7 @@ export function CreateBoardSheet({onClose, onCreated}: {onClose: () => void; onC
   }
 
   return (
-    <Sheet title="New Team Work board" onClose={onClose}>
+    <Sheet title="New Workpool board" onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
         <div>
           <span className={labelCls}>Start from</span>

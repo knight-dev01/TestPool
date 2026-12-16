@@ -1,6 +1,6 @@
 /**
  * Release notes, shown on the Guide page only (loaded with that page, not on
- * every screen). QA Testing and Team Work each keep their own history.
+ * every screen). QA Testing and Workpool each keep their own history.
  */
 export interface PlatformReleaseNote {
   version: string;
@@ -9,6 +9,26 @@ export interface PlatformReleaseNote {
 }
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.33.0',
+    title: 'Activity By Day, QAT Status, Strict AI Import, Campaign Bundle',
+    highlights: [
+      'Activity now shows one day at a time, 10 entries a page: step to earlier or later days, pick any date, or tap a recent day. Submissions come from the logs themselves, so no day is ever lost, and each shows whether it was approved.',
+      'QAT status at the top of the QAT Sheet: assigned, done, waiting for review, carried forward and % completion, compared with how far into the campaign the day is (On track, Behind or Complete), plus who is behind pace.',
+      '“How the QAT is measured” explains every column (QAT Name to Percentage Completions) for admins and testers.',
+      'Testers get their own QAT sheet: every column for any day of the campaign. It is read-only: QAT Done only counts assigned cases the admin has approved, so nothing can be self-reported.',
+      'AI import uses one strict TestPool JSON format (testpool-qat-v1). Copy the AI instruction or the format, paste or upload the JSON; anything that doesn’t match is refused with every problem listed by case. The AI can also fill in who tests each case (“As in the file”).',
+      'The Google Sheet gets two more tabs: QAT (one row per tester per day, every column) and Test cases (each case, its tester and its status).',
+      'When a campaign ends, “Download everything (.zip)” bundles payouts, all logs, the daily QAT sheet, test cases, activity, evidence links, the submissions PDF and the raw data in one file.',
+    ],
+  },
+  {
+    version: 'v1.32.3',
+    title: 'Daily Task Boards Are Workpool',
+    highlights: [
+      'The daily task boards are renamed Workpool, with their own links (/workpool) and logo. Menus now say Workpool; older links redirect.',
+    ],
+  },
   {
     version: 'v1.32.2',
     title: 'QAT Additions Are Real Cases Now',
@@ -39,7 +59,7 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
       'Repeat passes of the same case are duplicates worth 0 points (admins can change it), and passes on testers’ own extra cases are capped each day by the cases available that day.',
       'Each log records how long it took, from opening the form to submitting. Testers can’t see or control it; it shows in the opened log, CSV and PDF.',
       'Campaigns archive a week (or longer, your choice) after they end: read-only and moved to an Archived list. Automatic deletion is off unless you choose it.',
-      'Company WhatsApp numbers now live with Team Work, not on campaign pages.',
+      'Company WhatsApp numbers now live with Workpool, not on campaign pages.',
     ],
   },
   {
@@ -548,51 +568,66 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   },
 ];
 
-/** Team Work (daily task boards) release history, newest first. */
-export const TEAM_WORK_CHANGELOG: PlatformReleaseNote[] = [
+/** Workpool (daily task boards) release history, newest first. */
+export const WORKPOOL_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.3.0',
+    title: 'Earn points for work done: Workpool’s own name, links and look',
+    highlights: [
+      'New name, new links: Workpool lives at /workpool (boards at /workpool/boards, invites at /workpool/join/<code>). Every older link still works and moves you to the new one.',
+      'Its own logo (a tick floating on ripples), its own loading animation (a ✓ buoy bobbing on ripples), its own tab icon and its own link preview when shared.',
+      'Reviewer link: send a manager or another admin a link (copy or WhatsApp) that opens the board’s Review tab after they sign in. “Ask someone to review” sits on the Review tab too.',
+      'Invite links can be sent on WhatsApp in one tap.',
+      'Departments per board: add, rename or remove them in board settings, set each person’s department under People, give tasks to whole departments, and see department totals on the leaderboard. Tasks follow people when they move department.',
+      'Quantity tasks: set a target (e.g. “Resolve 10 tickets”). People log how many they did each time, earn points for each one, and an optional bonus lands when the target is approved.',
+      'Add several tasks at once: one per line, sharing the same points, people and settings.',
+      'Proof can now be files: attach photos, screenshots or documents (saved to the company Google Drive) as well as, or instead of, a link. Still optional unless the task needs proof.',
+      'Screenshots on the Workpool page and sign-in are smaller.',
+    ],
+  },
   {
     version: 'v1.2.3',
-    title: 'Whole Screenshots, Smaller; Sign-In Links Stay In Team Work',
+    title: 'Whole Screenshots, Smaller; Sign-In Links Stay In Workpool',
     highlights: [
       'Display pictures now shrink as a whole (width-capped, nothing cropped) so the entire app screen is still visible at a smaller ratio.',
-      'The Team Work logo links on the sign-in and landing pages now stay inside Team Work; “Back to website” / “TestPool website” remain the only exits to the main site.',
+      'The Workpool logo links on the sign-in and landing pages now stay inside Workpool; “Back to website” / “TestPool website” remain the only exits to the main site.',
     ],
   },
   {
     version: 'v1.2.2',
     title: 'Landing First, Then Sign-In',
     highlights: [
-      'Opening Team Work while signed out now lands on the Team Work page first; its buttons lead into sign-in (or straight to sign-up), and you return to the exact board you meant to open afterwards.',
+      'Opening Workpool while signed out now lands on the Workpool page first; its buttons lead into sign-in (or straight to sign-up), and you return to the exact board you meant to open afterwards.',
     ],
   },
   {
     version: 'v1.2.1',
     title: 'Smaller Display Pictures',
     highlights: [
-      'Board screenshots on the Team Work landing and sign-in pages are height-capped so they display smaller and the text stays the focus.',
+      'Board screenshots on the Workpool landing and sign-in pages are height-capped so they display smaller and the text stays the focus.',
     ],
   },
   {
     version: 'v1.2.0',
     title: 'Its Own Site, Sign-In And Story',
     highlights: [
-      'Team Work leaves the campaign pages: its boards and scores are no longer embedded in the QA Testing homes. It now has its own link (/teamwork), its own sign-in page with a back-to-website link, and its own narrative landing.',
-      'Deep links to boards while signed out land on the Team Work sign-in and return to the board afterwards; invite links keep working.',
+      'Workpool leaves the campaign pages: its boards and scores are no longer embedded in the QA Testing homes. It now has its own link (/workpool), its own sign-in page with a back-to-website link, and its own narrative landing.',
+      'Deep links to boards while signed out land on the Workpool sign-in and return to the board afterwards; invite links keep working.',
     ],
   },
   {
     version: 'v1.1.0',
-    title: 'Team Work on the company home',
+    title: 'Workpool on the company home',
     highlights: [
-      'The admin home has a “Campaigns | Team Work” switch: every board as a card with dates, people and how many logs wait for review, plus Open, Review and Copy invite.',
-      'Staff see “My Team Work” on their home: points, rank and streak for each board.',
-      'Team Work is its own section with its own menu, reached from the website and the company home.',
+      'The admin home has a “Campaigns | Workpool” switch: every board as a card with dates, people and how many logs wait for review, plus Open, Review and Copy invite.',
+      'Staff see “My Workpool” on their home: points, rank and streak for each board.',
+      'Workpool is its own section with its own menu, reached from the website and the company home.',
       'Labelled company WhatsApp numbers (up to 5, e.g. “Daily reports”, “IT support”): staff chat with the right number straight from their board and home.',
     ],
   },
   {
     version: 'v1.0.0',
-    title: 'Team Work launches',
+    title: 'Workpool launches',
     highlights: [
       'Boards at /work: admins create a board from a template; everyone in the company is on it automatically.',
       'My tasks: today’s checklist on the phone, one tap to mark a task done with an optional proof link, plus “Log other work”.',

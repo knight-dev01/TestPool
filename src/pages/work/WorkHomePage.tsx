@@ -1,7 +1,9 @@
 import {ChevronRight, Clock, Flame, Plus, Users} from 'lucide-react';
+import {wp} from '../../lib/workpoolLinks.ts';
+import {CompanyWhatsAppCard} from '../../components/CompanyWhatsAppCard.tsx';
 import {useEffect, useState} from 'react';
 import {AppShell} from '../../components/AppShell.tsx';
-import {CuteLoader} from '../../components/CuteLoader.tsx';
+import {WorkpoolLoader} from '../../components/work/WorkpoolBrand.tsx';
 import {WorkLogArt} from '../../components/Illustrations.tsx';
 import {CreateBoardSheet} from '../../components/work/CreateBoardSheet.tsx';
 import {BackButton, ErrorNote, primaryBtn, shortDate} from '../../components/work/WorkUi.tsx';
@@ -12,7 +14,7 @@ interface Props {
   onNavigate: (path: string) => void;
 }
 
-/** /work — the company's Team Work boards. */
+/** /work — the company's Workpool boards. */
 export function WorkHomePage({onNavigate}: Props) {
   const {user} = useAuth();
   const isAdmin = user?.accountRole === 'admin';
@@ -33,12 +35,12 @@ export function WorkHomePage({onNavigate}: Props) {
   return (
     <AppShell activeTab="work" onNavigate={onNavigate}>
       <div className="mx-auto max-w-3xl">
-        <BackButton to={isAdmin ? '/?view=work' : '/my'} label="Company home" onNavigate={onNavigate} />
+        <BackButton to={isAdmin ? '/' : '/my'} label="Company home" onNavigate={onNavigate} />
         <div className="mb-5 flex items-end justify-between gap-3">
           <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Team Work</p>
+            <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Workpool</p>
             <h1 className="font-display text-2xl font-bold text-slate-900 sm:text-3xl">Daily task boards</h1>
-            <p className="mt-1 text-sm text-slate-500">Log your tasks, get them approved, earn points for the month.</p>
+            <p className="mt-1 text-sm text-slate-500">Earn points for work done: log it, get it approved, watch your month add up.</p>
           </div>
           {isAdmin && (
             <button type="button" onClick={() => setCreating(true)} className={`${primaryBtn} shrink-0`}>
@@ -50,7 +52,7 @@ export function WorkHomePage({onNavigate}: Props) {
         </div>
 
         <ErrorNote message={error} />
-        {!rows && !error && <CuteLoader label="Loading boards…" />}
+        {!rows && !error && <WorkpoolLoader label="Loading boards…" />}
 
         {rows && active.length === 0 && (
           <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center">
@@ -61,7 +63,7 @@ export function WorkHomePage({onNavigate}: Props) {
             <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500">
               {isAdmin
                 ? 'Pick a template, assign tasks, and everyone in your company can start logging today.'
-                : 'When your admin sets up a Team Work board, it shows up here automatically.'}
+                : 'When your admin sets up a Workpool board, it shows up here automatically.'}
             </p>
             {isAdmin && (
               <button type="button" onClick={() => setCreating(true)} className={`${primaryBtn} mt-4`}>
@@ -73,7 +75,7 @@ export function WorkHomePage({onNavigate}: Props) {
 
         <div className="space-y-3">
           {active.map((r) => (
-            <BoardCard key={r.board.id} row={r} isAdmin={isAdmin} onOpen={() => onNavigate(`/work/${r.board.id}`)} />
+            <BoardCard key={r.board.id} row={r} isAdmin={isAdmin} onOpen={() => onNavigate(wp.board(r.board.id))} />
           ))}
         </div>
 
@@ -84,17 +86,24 @@ export function WorkHomePage({onNavigate}: Props) {
             </summary>
             <div className="mt-3 space-y-3 opacity-75">
               {archived.map((r) => (
-                <BoardCard key={r.board.id} row={r} isAdmin={isAdmin} onOpen={() => onNavigate(`/work/${r.board.id}`)} />
+                <BoardCard key={r.board.id} row={r} isAdmin={isAdmin} onOpen={() => onNavigate(wp.board(r.board.id))} />
               ))}
             </div>
           </details>
+        )}
+
+        {/* Admins: the company's WhatsApp numbers staff use to report work. */}
+        {isAdmin && (
+          <div className="mt-8">
+            <CompanyWhatsAppCard />
+          </div>
         )}
       </div>
 
       {creating && (
         <CreateBoardSheet
           onClose={() => setCreating(false)}
-          onCreated={(id) => onNavigate(`/work/${id}?tab=manage`)}
+          onCreated={(id) => onNavigate(wp.board(id, 'manage'))}
         />
       )}
     </AppShell>

@@ -1368,7 +1368,7 @@ function appendNotification(
     id: generateId('ntf'),
     createdAt: new Date().toISOString(),
   };
-  return [entry, ...(existing || [])].slice(0, 50);
+  return [entry, ...(existing || [])].slice(0, 200);
 }
 
 /* ---------------- Web Push (self-hosted, no external service) ---------------- */
@@ -4843,6 +4843,85 @@ export function createApiApp(): Express {
     },
   );
 
+  // Workpool: a member gets a one-time URL to upload one proof file for their
+  // log into the company Drive (TestPool / Workpool / <board> / <person>).
+  // Same direct-to-Google flow and proxy fallback as QA evidence.
+  app.post(
+    '/api/work/upload-session',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const authUser = req.authUser!;
+        const body = (req.body || {}) as {boardId?: string; fileName?: string; mimeType?: string; size?: number};
+        const board = await (await getWorkStorage(FIREBASE_PROJECT_ID)).getSprint(String(body.boardId || ''));
+        if (!board || !board.memberIds.includes(authUser.uid)) {
+          res.status(404).json({error: 'Board not found'});
+          return;
+        }
+        if (board.archived) {
+          res.status(400).json({error: 'This board is closed'});
+          return;
+        }
+        const fileName = String(body.fileName || 'file').slice(0, 200);
+        const ext = (/\.[A-Za-z0-9]{1,8}$/.exec(fileName)?.[0] || '').toLowerCase();
+        const mimeType = String(body.mimeType || 'application/octet-stream').toLowerCase();
+        if (
+          /\.(exe|bat|cmd|sh|php|js|jar|dmg|apk|scr|msi|com)$/.test(ext) ||
+          mimeType.includes('x-msdownload') ||
+          mimeType.includes('x-executable')
+        ) {
+          res.status(400).json({error: 'That file type cannot be uploaded'});
+          return;
+        }
+        const size = Number(body.size);
+        if (!Number.isFinite(size) || size <= 0 || size > MAX_EVIDENCE_BYTES) {
+          res.status(400).json({error: 'Files must be under 250 MB'});
+          return;
+        }
+        const drive = await companyDriveFor(board.companyId);
+        if (!drive) {
+          res.status(409).json({
+            error: 'Files need the company Google Drive, which isn’t connected yet. Add a link instead, or ask your admin to connect Drive.',
+          });
+          return;
+        }
+        const root = evidenceFolders.root(board.companyId);
+        const rootId = await drive.client.ensureFolder(root.key, root.name, null);
+        const poolId = await drive.client.ensureFolder(`wp:root:${board.companyId}`, 'Workpool', rootId);
+        const boardFolder = await drive.client.ensureFolder(`wp:board:${board.id}`, board.name, poolId);
+        const parentId = await drive.client.ensureFolder(
+          `wp:member:${board.id}:${authUser.uid}`,
+          authUser.name || 'Member',
+          boardFolder,
+        );
+        const uploadUrl = await drive.client.createUploadSession({
+          name: fileName,
+          mimeType,
+          size,
+          parentId,
+          appProperties: {tpWorkBoard: board.id, tpUploader: authUser.uid},
+          origin: publicOrigin(req),
+        });
+        const ticket = signPayload(
+          {
+            uid: authUser.uid,
+            h: crypto.createHash('sha256').update(uploadUrl).digest('base64url'),
+            exp: Date.now() + 60 * 60 * 1000,
+          },
+          SESSION_SECRET,
+        );
+        res.json({uploadUrl, ticket});
+      } catch (err) {
+        if (err instanceof DriveAuthError) {
+          res.status(409).json({error: err.message});
+          return;
+        }
+        console.error('POST /api/work/upload-session error:', err);
+        res.status(500).json({error: 'Could not start the upload'});
+      }
+    },
+  );
+
   // Admin: get a one-time URL to upload one file for a tester's assigned tasks.
   // The ticket works with the evidence proxy fallback too, so both upload paths
   // behave the same as evidence uploads.
@@ -5312,7 +5391,7 @@ export function createApiApp(): Express {
       );
   });
 
-  // ---------- TEAM WORK (points-based boards; see server/workRoutes.ts) ----------
+  // ---------- WORKPOOL (points for work done; see server/workRoutes.ts) ----------
   registerWorkRoutes(app, {
     projectId: FIREBASE_PROJECT_ID,
     requireAuth,
@@ -5322,41 +5401,63 @@ export function createApiApp(): Express {
     companyMembers: companyMemberAccounts,
   });
 
-  // Team Work invite links (/w/<code>) get their own preview card.
-  app.get('/w/:code', async (req: Request, res: Response, next: NextFunction) => {
-    if (!IS_PRODUCTION) return next(); // dev: Vite serves the page
+  // Workpool: older links move to their current address, keeping the query.
+  const moveTo = (to: (req: Request) => string) => (req: Request, res: Response) => {
+    const q = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+    res.redirect(301, `${to(req)}${q}`);
+  };
+  app.get('/teamwork', moveTo(() => '/workpool'));
+  app.get('/teamwork/signin', moveTo(() => '/workpool/signin'));
+  app.get('/work', moveTo(() => '/workpool/boards'));
+  app.get('/work/:id', moveTo((req) => `/workpool/boards/${encodeURIComponent(String(req.params.id))}`));
+  app.get('/w/:code', moveTo((req) => `/workpool/join/${encodeURIComponent(String(req.params.code))}`));
+
+  const sendWorkpoolPreview = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+    meta: {title: string; description: string; imageAlt: string},
+  ) => {
     const html = await loadIndexHtml(req);
     if (!html) return next();
     const origin = publicOrigin(req);
-    let title = "You're invited to a Team Work board";
-    let description = 'Log your tasks, earn points and climb the board with your team.';
+    res
+      .status(200)
+      .set('Content-Type', 'text/html; charset=utf-8')
+      .set('Cache-Control', 'public, max-age=0, s-maxage=300')
+      .send(withPreviewMeta(html, {...meta, image: `${origin}/og-workpool.png`, url: `${origin}${req.path}`}));
+  };
+
+  // Workpool's own page gets its own link preview.
+  app.get('/workpool', async (req: Request, res: Response, next: NextFunction) => {
+    if (!IS_PRODUCTION) return next(); // dev: Vite serves the page
+    await sendWorkpoolPreview(req, res, next, {
+      title: 'Workpool — earn points for work done',
+      description: 'Earn points for work done. Log what you finished, get it approved, and watch your points add up each month.',
+      imageAlt: 'Workpool: daily task boards with points',
+    });
+  });
+
+  // Workpool board invites (/workpool/join/<code>) get their own preview card.
+  app.get('/workpool/join/:code', async (req: Request, res: Response, next: NextFunction) => {
+    if (!IS_PRODUCTION) return next(); // dev: Vite serves the page
+    let title = "You're invited to a Workpool board";
+    let description = 'Earn points for the work you do: log it, get it approved, climb the board with your team.';
     try {
       const code = String(req.params.code || '').trim();
       const board = code ? await (await getWorkStorage(FIREBASE_PROJECT_ID)).findSprintByInvite(code) : null;
       if (board && !board.archived) {
         const company = board.companyName ? ` at ${board.companyName}` : '';
-        title = `Join ${board.name} on TestPool Team Work`;
+        title = `Join ${board.name} on Workpool`;
         description =
           board.cadence === 'ongoing'
             ? `${board.ownerName} invited you${company}. Log your tasks every day and earn points; totals are counted every ${board.period === 'week' ? 'week' : 'month'}.`
             : `${board.ownerName} invited you${company}. Log your tasks from ${board.startDate} to ${board.endDate} and earn points.`;
       }
     } catch (err) {
-      console.error('Work invite preview lookup failed:', err);
+      console.error('Workpool invite preview lookup failed:', err);
     }
-    res
-      .status(200)
-      .set('Content-Type', 'text/html; charset=utf-8')
-      .set('Cache-Control', 'public, max-age=0, s-maxage=300')
-      .send(
-        withPreviewMeta(html, {
-          title,
-          description,
-          image: `${origin}/og-invite.png`,
-          imageAlt: "TestPool Team Work: you're invited",
-          url: `${origin}${req.path}`,
-        }),
-      );
+    await sendWorkpoolPreview(req, res, next, {title, description, imageAlt: "Workpool: you're invited"});
   });
 
   // Unknown API routes get a JSON 404 rather than falling through to the SPA.

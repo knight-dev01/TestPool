@@ -1,5 +1,5 @@
 /**
- * Team Work API. Points only. Mounted by server.ts with registerWorkRoutes().
+ * Workpool API. Points only. Mounted by server.ts with registerWorkRoutes().
  *
  * Boards
  *   GET    /api/work/boards                       my boards (admins: whole company)
@@ -12,7 +12,7 @@
  *   GET    /api/public/work-invite/:code          invite preview (no sign-in)
  *   POST   /api/work/join/:code                   join by invite
  *   POST   /api/work/boards/:id/members           add company accounts (admin)
- *   PATCH  /api/work/boards/:id/members/:uid      team / role (admin)
+ *   PATCH  /api/work/boards/:id/members/:uid      department (admin)
  *   DELETE /api/work/boards/:id/members/:uid      remove (admin)
  * Tasks (assigned work)
  *   POST   /api/work/boards/:id/tasks             create (admin)
@@ -41,6 +41,7 @@ import {
   isDateOpen,
   isTaskOverdue,
   periodKey,
+  suggestedTaskPoints,
   periodsDueToClose,
   statsFromItems,
   summarizeSprint,
@@ -63,6 +64,7 @@ import type {
   WorkType,
 } from '../src/types/work.ts';
 import {WorkError, getWorkStorage, type WorkStorage} from './workStorage.ts';
+import {driveFileUrl} from './googleDrive.ts';
 
 type AuthedRequest = Request & {authUser?: AuthUser};
 
@@ -141,13 +143,15 @@ function readSchedule(
 function readEvidence(raw: unknown): WorkEvidence[] {
   if (!Array.isArray(raw)) return [];
   return raw.slice(0, WORK_LIMITS.maxEvidence).flatMap((e: Partial<WorkEvidence>) => {
-    const url = str(e?.url, 2000);
+    // Uploaded files: the link is always the file's own Drive page.
+    const fileId = /^[A-Za-z0-9_-]{10,200}$/.test(str(e?.fileId, 200)) ? str(e?.fileId, 200) : '';
+    const url = fileId ? driveFileUrl(fileId) : str(e?.url, 2000);
     if (!/^https:\/\//i.test(url)) return [];
     return [
       {
         url,
         ...(str(e?.label, 120) ? {label: str(e?.label, 120)} : {}),
-        ...(str(e?.fileId, 200) ? {fileId: str(e?.fileId, 200)} : {}),
+        ...(fileId ? {fileId} : {}),
         ...(str(e?.mimeType, 100) ? {mimeType: str(e?.mimeType, 100)} : {}),
       },
     ];
@@ -168,7 +172,21 @@ function readTask(body: Record<string, unknown>, board: WorkSprint, base?: WorkT
     : (Array.isArray(body.assigneeIds) ? (body.assigneeIds as unknown[]) : base?.assigneeIds ?? [])
         .map((v) => String(v))
         .filter((id) => memberIds.has(id));
-  if (!forEveryone && assigneeIds.length === 0) throw new WorkError(400, 'Assign the task to someone');
+  const boardDepartments = new Set(board.teams ?? []);
+  const departments = forEveryone
+    ? []
+    : [
+        ...new Set(
+          (Array.isArray(body.departments) ? (body.departments as unknown[]) : base?.departments ?? [])
+            .map((v) => str(v, 40))
+            .filter((d) => boardDepartments.has(d)),
+        ),
+      ];
+  if (!forEveryone && assigneeIds.length === 0 && departments.length === 0) {
+    throw new WorkError(400, 'Assign the task to someone or a department');
+  }
+  const target = int(body.target ?? base?.target, 0, WORK_LIMITS.maxQuantity, 0);
+  const completionBonus = target ? int(body.completionBonus ?? base?.completionBonus, 0, 10_000, 0) : 0;
   const workTypeId = str(body.workTypeId ?? base?.workTypeId, 60);
   const dueDate = (body.dueDate ?? base?.dueDate) as string | undefined;
   const details = str(body.details ?? base?.details, WORK_LIMITS.maxNote);
@@ -179,6 +197,9 @@ function readTask(body: Record<string, unknown>, board: WorkSprint, base?: WorkT
     points: int(body.points ?? base?.points, 0, 10_000, 10),
     assigneeIds,
     ...(forEveryone ? {forEveryone: true} : {}),
+    ...(departments.length ? {departments} : {}),
+    ...(target ? {target} : {}),
+    ...(completionBonus ? {completionBonus} : {}),
     repeat,
     ...(repeat === 'none' && isDate(dueDate) ? {dueDate} : {}),
     ...((body.requiresEvidence ?? base?.requiresEvidence) ? {requiresEvidence: true} : {}),
@@ -188,6 +209,14 @@ function readTask(body: Record<string, unknown>, board: WorkSprint, base?: WorkT
 }
 
 /* ---------------------------------------------------------------- helpers */
+
+/** {from, to} when a department is being renamed. */
+function readRename(raw: unknown): {from: string; to: string} | null {
+  const r = (raw ?? {}) as {from?: unknown; to?: unknown};
+  const from = str(r.from, 40);
+  const to = str(r.to, 40);
+  return from && to && from !== to ? {from, to} : null;
+}
 
 function statsDelta(stats: MemberStats, before: WorkItem | null, after: WorkItem | null): MemberStats {
   let s = stats;
@@ -258,13 +287,40 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
     return closed;
   }
 
+  /** One member's logs (not rejected) for one occurrence of a task. */
+  async function occurrenceLogs(db: WorkStorage, boardId: string, taskId: string, uid: string, occurrence: string) {
+    return (await db.listItems(boardId, {memberId: uid, taskId, limit: 1000})).filter(
+      (i) => i.occurrence === occurrence && i.status !== 'rejected',
+    );
+  }
+
   async function tasksForMember(db: WorkStorage, board: WorkSprint, uid: string, today: string): Promise<MyWorkTask[]> {
-    const tasks = (await db.listTasks(board.id)).filter((t) => !t.archived && isAssignedTo(t, uid));
+    const department = board.members.find((m) => m.id === uid)?.team;
+    const tasks = (await db.listTasks(board.id)).filter((t) => !t.archived && isAssignedTo(t, uid, department));
     const out: MyWorkTask[] = [];
     await Promise.all(
       tasks.map(async (t) => {
         const occurrence = taskOccurrence(t, today);
         if (!occurrence) return; // e.g. a weekdays task on a weekend
+        if (t.target) {
+          // Quantity task: several logs add up until the target is met.
+          const logs = await occurrenceLogs(db, board.id, t.id, uid, occurrence);
+          const approved = logs.filter((i) => i.status === 'approved').reduce((n, i) => n + i.quantity, 0);
+          const waiting = logs.filter((i) => i.status === 'pending').reduce((n, i) => n + i.quantity, 0);
+          const fix = logs.find((i) => i.status === 'changes');
+          const latest = [...logs].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+          const shown = fix ?? (approved + waiting >= t.target ? latest : undefined);
+          out.push({
+            ...t,
+            occurrence,
+            progress: {approved, waiting, target: t.target},
+            ...(shown
+              ? {myItem: {id: shown.id, status: shown.status, points: shown.points, ...(shown.reviewNote ? {reviewNote: shown.reviewNote} : {})}}
+              : {}),
+            overdue: approved + waiting < t.target && isTaskOverdue(t, today),
+          });
+          return;
+        }
         const item = await db.getItem(board.id, taskItemId(t.id, uid, occurrence));
         out.push({
           ...t,
@@ -440,11 +496,31 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
       }
       if (body.teams !== undefined && Array.isArray(body.teams)) {
         next.teams = [...new Set((body.teams as unknown[]).map((t) => str(t, 40)).filter(Boolean))].slice(0, 30);
+        const rename = readRename(body.renameTeam);
+        const kept = new Set(next.teams);
+        // People follow a renamed department; a removed one leaves them unassigned.
+        next.members = b.members.map((m) => {
+          if (!m.team) return m;
+          const team = rename && m.team === rename.from ? rename.to : m.team;
+          return kept.has(team) ? {...m, team} : {...m, team: undefined};
+        });
       }
       if (body.archived !== undefined) next.archived = Boolean(body.archived);
       if (body.autoJoin !== undefined) next.autoJoin = Boolean(body.autoJoin);
       return next;
     });
+    // Tasks given to a renamed or removed department follow it.
+    if (body.teams !== undefined && updated) {
+      const rename = readRename(body.renameTeam);
+      const kept = new Set(updated.teams ?? []);
+      for (const t of await db.listTasks(updated.id)) {
+        if (!t.departments?.length) continue;
+        const departments = [...new Set(t.departments.map((d) => (rename && d === rename.from ? rename.to : d)))].filter((d) => kept.has(d));
+        if (departments.join('|') === t.departments.join('|')) continue;
+        const {departments: _old, ...rest} = t;
+        await db.saveTask({...rest, ...(departments.length ? {departments} : {}), updatedAt: new Date().toISOString()});
+      }
+    }
     res.json({board: forViewer(updated!, true)});
   }));
 
@@ -543,6 +619,10 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
     const uid = String(req.params.uid);
     const updated = await db.updateSprint(String(req.params.id), (b) => {
       if (!b.memberIds.includes(uid)) throw new WorkError(404, 'Not on this board');
+      const wanted = str(body.team, 40);
+      if (wanted && b.teams?.length && !b.teams.includes(wanted)) {
+        throw new WorkError(400, 'Add that department in the board settings first');
+      }
       return {
         ...b,
         members: b.members.map((m) =>
@@ -590,7 +670,18 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
     const current = await db.getTask(board.id, String(req.params.taskId));
     if (!current) throw new WorkError(404, 'Task not found');
     // Optional fields the update leaves out are cleared; readTask keeps the rest from `current`.
-    const {details: _d, workTypeId: _w, dueDate: _due, forEveryone: _f, requiresEvidence: _r, archived: _a, ...kept} = current;
+    const {
+      details: _d,
+      workTypeId: _w,
+      dueDate: _due,
+      forEveryone: _f,
+      requiresEvidence: _r,
+      archived: _a,
+      departments: _dp,
+      target: _tg,
+      completionBonus: _cb,
+      ...kept
+    } = current;
     const task: WorkTask = {
       ...kept,
       ...readTask((req.body ?? {}) as Record<string, unknown>, board, current),
@@ -658,24 +749,35 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
     if (taskId) {
       const task = await db.getTask(board.id, taskId);
       if (!task || task.archived) throw new WorkError(404, 'Task not found');
-      if (!isAssignedTo(task, user.uid)) throw new WorkError(403, 'This task isn’t assigned to you');
+      const department = board.members.find((m) => m.id === user.uid)?.team;
+      if (!isAssignedTo(task, user.uid, department)) throw new WorkError(403, 'This task isn’t assigned to you');
       const occurrence = taskOccurrence(task, date);
       if (!occurrence) throw new WorkError(400, 'This task only runs on weekdays');
-      if (task.requiresEvidence && evidence.length === 0) throw new WorkError(400, 'Add a photo or link as proof');
-      itemId = taskItemId(task.id, user.uid, occurrence);
+      if (task.requiresEvidence && evidence.length === 0) throw new WorkError(400, 'Add a file or link as proof');
+      let quantity = 1;
+      if (task.target) {
+        // Quantity task: a new log each time, up to what's left of the target.
+        const logged = (await occurrenceLogs(db, board.id, task.id, user.uid, occurrence)).reduce((n, i) => n + i.quantity, 0);
+        const left = task.target - logged;
+        if (left <= 0) throw new WorkError(409, `You’ve already logged all ${task.target} for this task`);
+        quantity = int(body.quantity, 1, left, 1);
+        itemId = generateId('wi');
+      } else {
+        itemId = taskItemId(task.id, user.uid, occurrence);
+      }
       base = {
         taskId: task.id,
         occurrence,
         workTypeId: task.workTypeId || 'task',
         workTypeLabel: task.title,
         title: str(body.title, WORK_LIMITS.maxTitle) || task.title,
-        quantity: 1,
+        quantity,
       };
     } else {
       if (board.rules.allowOtherWork === false) throw new WorkError(400, 'On this board only assigned tasks earn points');
       const type = board.workTypes.find((t) => t.id === str(body.workTypeId, 60));
       if (!type) throw new WorkError(400, 'Pick what kind of work it was');
-      if (type.requiresEvidence && evidence.length === 0) throw new WorkError(400, 'Add a photo or link as proof');
+      if (type.requiresEvidence && evidence.length === 0) throw new WorkError(400, 'Add a file or link as proof');
       itemId = generateId('wi');
       base = {
         workTypeId: type.id,
@@ -724,6 +826,19 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
     // Task logs keep their day (it decides the occurrence); other work can move.
     const date = !existing.taskId && isDate(body.date) ? body.date : existing.date;
     checkWorkDate(board, date, today, closed);
+    const editTask = existing.taskId ? await db.getTask(board.id, existing.taskId) : null;
+    let taskQuantity = existing.quantity;
+    if (editTask?.target && body.quantity !== undefined) {
+      const others = (await occurrenceLogs(db, board.id, editTask.id, user.uid, existing.occurrence || ''))
+        .filter((i) => i.id !== existing.id)
+        .reduce((n, i) => n + i.quantity, 0);
+      taskQuantity = int(body.quantity, 1, Math.max(1, editTask.target - others), existing.quantity);
+    }
+    const editEvidence = body.evidence !== undefined ? readEvidence(body.evidence) : existing.evidence ?? [];
+    const needsProof = editTask
+      ? Boolean(editTask.requiresEvidence)
+      : Boolean(board.workTypes.find((t) => t.id === str(body.workTypeId ?? existing.workTypeId, 60))?.requiresEvidence);
+    if (needsProof && editEvidence.length === 0) throw new WorkError(400, 'Add a file or link as proof');
     const item = await db.mutateItem(board.id, itemId, user.uid, (current) => {
       if (!current) throw new WorkError(404, 'Log not found');
       if (current.status !== 'pending' && current.status !== 'changes') {
@@ -737,7 +852,7 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
         ...(type ? {workTypeId: type.id, workTypeLabel: type.label} : {}),
         title: str(body.title ?? current.title, WORK_LIMITS.maxTitle) || current.title,
         note: str(body.note ?? current.note, WORK_LIMITS.maxNote) || undefined,
-        quantity: current.taskId ? 1 : int(body.quantity ?? current.quantity, 1, WORK_LIMITS.maxQuantity, 1),
+        quantity: current.taskId ? taskQuantity : int(body.quantity ?? current.quantity, 1, WORK_LIMITS.maxQuantity, 1),
         date,
         evidence: evidence.length ? evidence : undefined,
         // Fixing a "changes asked" log sends it back for review.
@@ -777,7 +892,15 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
     // Points come from the task (or type × quantity) as they are now, unless the admin sets them.
     const task = existing.taskId ? await db.getTask(board.id, existing.taskId) : null;
     const type = board.workTypes.find((t) => t.id === existing.workTypeId);
-    const suggested = task ? task.points : (type?.points ?? 0) * existing.quantity;
+    let approvedBefore = 0;
+    if (task?.target && existing.occurrence) {
+      approvedBefore = (await occurrenceLogs(db, board.id, task.id, existing.memberId, existing.occurrence))
+        .filter((i) => i.id !== existing.id && i.status === 'approved')
+        .reduce((n, i) => n + i.quantity, 0);
+    }
+    const suggested = task
+      ? suggestedTaskPoints(task, existing.quantity, approvedBefore)
+      : (type?.points ?? 0) * existing.quantity;
     const points = body.points !== undefined && body.points !== null && body.points !== ''
       ? int(body.points, 0, 100_000, suggested)
       : suggested;

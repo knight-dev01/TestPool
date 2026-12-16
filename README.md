@@ -7,7 +7,7 @@ account gives you two products:
 
 - **QA Testing** – run test sprints with your testers, collect evidence in your company Drive,
   score findings by severity and split a prize pool fairly.
-- **Team Work** – a daily task board for any team, at `/work`.
+- **Workpool** – earn points for work done, at `/workpool`.
   Admins assign tasks, people log them from their phone, approved work earns points, and each
   month's totals are recorded so the company can reward them. Points only, no money.
 
@@ -18,43 +18,35 @@ Google Drive & Google Sheets integration.
 
 ## Screenshots
 
-### Team Work
+### Workpool
 
-| My tasks (phone) | Leaderboard (phone) | Review (phone) |
-| --- | --- | --- |
-| ![Today's tasks and points](docs/screenshots/work-member-today.png) | ![Monthly leaderboard](docs/screenshots/work-member-board.png) | ![Approving logs](docs/screenshots/work-admin-review.png) |
+<p>
+  <img src="docs/screenshots/work-member-today.png" alt="My tasks and points" width="220" />
+  <img src="docs/screenshots/work-member-board.png" alt="Monthly leaderboard with departments" width="200" />
+  <img src="docs/screenshots/work-admin-review.png" alt="Approving logs" width="200" />
+  <img src="docs/screenshots/work-admin-manage.png" alt="Manage tasks, departments and links" width="200" />
+  <img src="docs/screenshots/work-join.png" alt="Board invite" width="170" />
+  <img src="docs/screenshots/workpool-loader.png" alt="Workpool loading screen" width="170" />
+</p>
 
-| Manage tasks and people (phone) | Invite link (phone) |
-| --- | --- |
-| ![Manage a board](docs/screenshots/work-admin-manage.png) | ![Board invite](docs/screenshots/work-join.png) |
-
-![Team Work on desktop](docs/screenshots/work-admin-desktop.png)
+<img src="docs/screenshots/work-admin-desktop.png" alt="Workpool on desktop" width="560" />
 
 ### QA Testing
 
-| Website (desktop) | Website (phone) |
-| --- | --- |
-| ![TestPool website](docs/screenshots/site-desktop.png) | ![TestPool website on a phone](docs/screenshots/site-mobile.png) |
-
-| Admin home | Campaign dashboard |
-| --- | --- |
-| ![Admin home](docs/screenshots/admin-home.png) | ![Campaign dashboard](docs/screenshots/admin-dashboard.png) |
-
-| Leaderboard | Sign in |
-| --- | --- |
-| ![Leaderboard](docs/screenshots/leaderboard.png) | ![Sign in](docs/screenshots/signin.png) |
-
-| Tester home (phone) | Campaign rules walkthrough (phone) |
-| --- | --- |
-| ![Tester home with WhatsApp follow-up](docs/screenshots/tester-home.png) | ![Campaign rules walkthrough](docs/screenshots/tester-log.png) |
-
-| QAT sheet | Importing test cases from Word |
-| --- | --- |
-| ![Daily QAT sheet](docs/screenshots/qat-sheet.png) | ![Import test cases](docs/screenshots/import-cases.png) |
-
-| Reviewing logs | Tester: today's cases (phone) |
-| --- | --- |
-| ![Log review](docs/screenshots/log-review.png) | ![Tester QAT card](docs/screenshots/tester-qat.png) |
+<p>
+  <img src="docs/screenshots/site-desktop.png" alt="TestPool website" width="420" />
+  <img src="docs/screenshots/site-mobile.png" alt="TestPool website on a phone" width="200" />
+  <img src="docs/screenshots/admin-home.png" alt="Admin home" width="420" />
+  <img src="docs/screenshots/admin-dashboard.png" alt="Campaign dashboard" width="420" />
+  <img src="docs/screenshots/leaderboard.png" alt="Leaderboard" width="420" />
+  <img src="docs/screenshots/signin.png" alt="Sign in" width="420" />
+  <img src="docs/screenshots/tester-home.png" alt="Tester home with WhatsApp follow-up" width="200" />
+  <img src="docs/screenshots/tester-log.png" alt="Campaign rules walkthrough" width="200" />
+  <img src="docs/screenshots/qat-sheet.png" alt="Daily QAT sheet" width="420" />
+  <img src="docs/screenshots/import-cases.png" alt="Import test cases" width="420" />
+  <img src="docs/screenshots/log-review.png" alt="Log review" width="420" />
+  <img src="docs/screenshots/tester-qat.png" alt="Tester QAT card" width="200" />
+</p>
 
 *Screenshots use a demo company with made-up people.*
 
@@ -66,8 +58,9 @@ Google Drive & Google Sheets integration.
 | --- | --- |
 | Website (signed-out home, `/`) | `src/pages/SitePage.tsx`; sign-in lives at `/signin` (`/signin?start=1` opens sign-up) |
 | QA campaigns | `src/pages/*`, `server.ts`, payout maths in `src/lib/calculate.ts` |
-| Team Work API | `server/workRoutes.ts`, storage in `server/workStorage.ts` |
-| Team Work logic (shared by server and browser) | `src/lib/work.ts`, templates in `src/lib/workTemplates.ts`, client in `src/lib/workApi.ts` |
+| Workpool API | `server/workRoutes.ts`, storage in `server/workStorage.ts` |
+| Workpool logic (shared by server and browser) | `src/lib/work.ts`, templates in `src/lib/workTemplates.ts`, client in `src/lib/workApi.ts` |
+| Workpool links, logo and loader | `src/lib/workpoolLinks.ts`, `src/components/work/WorkpoolBrand.tsx` |
 | WhatsApp numbers | `src/components/WhatsAppContactCard.tsx`, `CompanyWhatsAppCard.tsx`, `GET /api/company/contacts` |
 | Log review, QAT sheet, pass guard | `src/pages/AdminPage.tsx`, `src/components/QatSheet.tsx`, maths in `src/lib/qat.ts` |
 | Test case import (Word, Excel, CSV, AI JSON) | `src/components/ImportCasesModal.tsx`, parser in `src/lib/docImport.ts` (no libraries) |
@@ -95,6 +88,34 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
   table, copy the ready-made prompt into any AI with the document and paste back the JSON it returns.
   Imported cases become the testers' assigned cases (with ID, steps and expected result filled in).
   Testers can still log their own extra cases.
+- **QAT status and measurement.** The QAT Sheet opens with the day's status (assigned, done,
+  waiting for review, carried forward, % completion) against how far into the campaign that day is:
+  *On track*, *Behind* or *Complete*, plus who is behind pace. *How the QAT is measured* explains each
+  column. Testers see their own read-only QAT sheet for any day; QAT Done only counts assigned cases
+  the admin approved, so it can't be self-reported.
+- **Strict AI import.** Admins copy the AI instruction (or just the format) and get back JSON in the
+  `testpool-qat-v1` format:
+
+  ```json
+  {
+    "format": "testpool-qat-v1",
+    "cases": [
+      {"caseId": "TC-001", "title": "Log in with a valid email", "module": "Login",
+       "steps": ["Open the app", "Enter email and password", "Tap Sign in"],
+       "expected": "The home screen opens", "priority": "High", "assignee": "Kemi Adeyemi"}
+    ]
+  }
+  ```
+
+  `caseId` (unique) and `title` are required; anything else not listed is refused, and every problem
+  is shown by case so nothing half-imports. `assignee` must be a tester's exact name.
+- **Activity by day.** The campaign's Activity shows one day at a time, 10 entries a page, with
+  earlier/later days and a date picker. Submissions are read from the logs, so every day stays.
+- **Google Sheet.** Besides Payouts, Logs and Rules, the sheet has **QAT** (one row per tester per
+  day) and **Test cases** (each case, its tester and status).
+- **Campaign bundle.** *Everything (.zip)* — offered prominently once a campaign ends — downloads
+  payouts, logs, the daily QAT sheet, test cases, activity, evidence links (files stay in Drive), the
+  submissions PDF and the raw campaign data.
 - **Pass guard.** A second pass of the same case by the same tester is a duplicate worth 0 points
   (admins can switch it back). Passes on a tester's own extra cases are capped each day by the
   cases available that day; assigned cases are never blocked.
@@ -106,16 +127,28 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
 
 ---
 
-## Team Work
+## Workpool
 
-Points-based task boards, separate from QA campaigns but in the same company.
+**Earn points for work done.** People log the tasks they finish, admins approve them, and the
+points add up to weekly or monthly totals the company can reward. Separate from QA campaigns but in
+the same company, with its own name, logo, loading animation, tab icon and link preview.
 
 - **Company-based.** Boards cover the whole company by default and start with every staff
   account (the same people as QA). People who join the company later are added the next time
   they open the app; someone an admin removes stays off.
 - **Assigned tasks.** One-off (with a due date) or recurring: daily, weekdays or weekly, for
-  chosen people or everyone. Each person can log each occurrence once. Members can also log
-  other work by type, unless the board turns that off.
+  chosen people, whole departments or everyone. Each person can log each occurrence once.
+  *Add several* creates many tasks at once (one per line). Members can also log other work by
+  type, unless the board turns that off.
+- **Quantity tasks.** Give a task a target (e.g. "Resolve 10 tickets"): people log how many they
+  did each time, earn the task's points for each one, and an optional bonus is added when the
+  approved total reaches the target.
+- **Departments** (per board). Add, rename or remove them in board settings and set each person's
+  department under People. Tasks given to a department follow people when they move, and the
+  leaderboard shows department totals.
+- **Proof.** Logs can carry files (photos, screenshots, documents, uploaded to the company Google
+  Drive under *TestPool / Workpool / board / person*) and a link. Optional unless the task or work
+  type needs proof.
 - **Review.** Admins approve, reject or send back with a note. Points are set on approval
   (task points, or type points × quantity, or the admin's own figure). Nobody reviews their own work.
 - **Month-end totals.** Boards run every day with a monthly (or weekly) leaderboard. When a month
@@ -123,8 +156,12 @@ Points-based task boards, separate from QA campaigns but in the same company.
   active days are saved as a permanent record. All-time points keep growing and drive levels.
   Closing happens when a board is opened, so no scheduler is needed; admins can also close early
   or re-close after late approvals.
-- **Links.** Boards live under `/work` (`/work/<id>`, with `?tab=board|review|manage`); invites are
-  `/w/<code>`, which show a preview before sign-in and bring the person back to join afterwards.
+- **Links.** Workpool's page is `/workpool`, sign-in `/workpool/signin`, boards
+  `/workpool/boards` (`/workpool/boards/<id>`, with `?tab=board|review|manage`), and invites
+  `/workpool/join/<code>`, which show a preview before sign-in and bring the person back to join
+  afterwards. Older links (`/teamwork`, `/work`, `/w/<code>`) redirect to these.
+- **Sharing.** Invite links and the **reviewer link** (opens a board's Review tab after sign-in,
+  for a manager or another admin) can be copied or sent on WhatsApp in one tap.
 - **Screens** (`src/pages/WorkHomePage.tsx`, `WorkBoardPage.tsx`, `WorkJoinPage.tsx`): *My tasks*
   (today's checklist, one tap to mark done, "Log other work", recent logs), *Leaderboard* (this
   month plus saved past months), *Review* (approve with a points override, ask for a fix, reject)
@@ -140,26 +177,26 @@ workSprints/{id}/tasks/{taskId}   one assigned task
 workSprints/{id}/periods/{key}    one closed month, week or sprint
 ```
 
-Locally, without Firestore, Team Work data goes to `.testpool-work.json`.
+Locally, without Firestore, Workpool data goes to `.testpool-work.json`.
 
 ---
 
 ## Versions
 
-QA Testing and Team Work are versioned separately. The badge next to the logo shows the version of
+QA Testing and Workpool are versioned separately. The badge next to the logo shows the version of
 the product you are in and opens its history in the Guide (`/guide`, or `/guide?product=work`).
 Versions live in `src/lib/versioning.ts`; release notes in `src/lib/changelog.ts`
-(`PLATFORM_CHANGELOG` for QA, `TEAM_WORK_CHANGELOG` for Team Work).
+(`PLATFORM_CHANGELOG` for QA, `WORKPOOL_CHANGELOG` for Workpool).
 
 ---
 
 ## WhatsApp numbers
 
-Numbers are for reporting work, so they show on **Team Work boards and the staff home page**, not on
+Numbers are for reporting work, so they show on **Workpool boards and the staff home page**, not on
 QA campaign pages. Always include the country code.
 
 - **Company numbers** – any admin adds up to 5 labelled numbers (e.g. *Daily reports*, *IT support*,
-  *Ada (MD)*) on the admin home under *Team Work → Company WhatsApp numbers*. Each gets its own
+  *Ada (MD)*) at the bottom of the Workpool boards page (*Company WhatsApp numbers*). Each gets its own
   **Chat with …** button that opens a chat with that number.
 - **Personal** – each admin can add their own number under **My page → Settings**.
 
@@ -261,7 +298,7 @@ server (to verify ID tokens) read. To move off the Google AI Studio project:
 9. Rebuild (`npm run build`) — the web config is bundled into the frontend at build time.
 
 Data layout: `users/{uid}` and `campaigns/{id}` (QA), each storing the record as JSON
-in a `data` field. Team Work uses `workSprints/{id}` with sub-collections (see Team Work above);
+in a `data` field. Workpool uses `workSprints/{id}` with sub-collections (see Workpool above);
 it needs no extra indexes. Without `FIREBASE_SERVICE_ACCOUNT` (local dev) the server uses
 `.testpool-data.json` and `.testpool-work.json` instead.
 

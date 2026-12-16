@@ -494,7 +494,7 @@ function addContents(doc: JsPdfInstance, toc: {title: string; page: number}[], c
   }
 }
 
-function finish(doc: JsPdfInstance, campaignName: string, suffix: string): void {
+function finish(doc: JsPdfInstance, campaignName: string, suffix: string, save = true): void {
   const pages = doc.getNumberOfPages();
   for (let i = 1; i <= pages; i++) {
     doc.setPage(i);
@@ -505,7 +505,17 @@ function finish(doc: JsPdfInstance, campaignName: string, suffix: string): void 
     const label = `Page ${i} of ${pages}`;
     doc.text(label, PAGE_W - MARGIN - doc.getTextWidth(label), PAGE_H - 10);
   }
-  doc.save(`${slug(campaignName)}-${suffix}.pdf`);
+  if (save) doc.save(`${slug(campaignName)}-${suffix}.pdf`);
+}
+
+/** The full-campaign submissions PDF as a file (for the campaign bundle). */
+export async function buildAllSubmissionsPdfBlob(campaign: Campaign, summary: CampaignSummary): Promise<Blob> {
+  const {jsPDF} = await import('jspdf');
+  const doc = new jsPDF({unit: 'mm', format: 'a4'});
+  const w = buildReport(doc, campaign, summary, null);
+  addContents(doc, w.toc, campaign.name);
+  finish(doc, campaign.name, 'all-submissions', false);
+  return doc.output('blob');
 }
 
 /** Full-campaign submissions PDF (all testers, all fields, evidence links). */

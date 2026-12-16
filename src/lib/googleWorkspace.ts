@@ -211,6 +211,8 @@ export async function createCampaignSpreadsheet(
           {properties: {title: 'Payouts'}},
           {properties: {title: 'Logs'}},
           {properties: {title: 'Rules'}},
+          {properties: {title: 'QAT'}},
+          {properties: {title: 'Test cases'}},
         ],
       }),
     },
@@ -257,7 +259,7 @@ export async function writeCampaignToSpreadsheet(
   );
 
   // Add missing standard tabs if needed
-  const needed = ['Payouts', 'Logs', 'Rules'].filter(
+  const needed = ['Payouts', 'Logs', 'Rules', 'QAT', 'Test cases'].filter(
     (t) => !existingTitles.has(t),
   );
   if (needed.length > 0) {
@@ -286,12 +288,12 @@ export async function writeCampaignToSpreadsheet(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        ranges: ['Payouts!A:Z', 'Logs!A:Z', 'Rules!A:Z'],
+        ranges: ['Payouts!A:Z', 'Logs!A:Z', 'Rules!A:Z', "'QAT'!A:Z", "'Test cases'!A:Z"],
       }),
     },
   );
 
-  const {payoutsRows, logRows, rulesRows} = buildSheetValues(campaign, summary);
+  const {payoutsRows, logRows, rulesRows, qatRows, caseRows} = buildSheetValues(campaign, summary);
   const updateRes = await fetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values:batchUpdate`,
     {
@@ -306,6 +308,8 @@ export async function writeCampaignToSpreadsheet(
           {range: 'Payouts!A1', values: payoutsRows},
           {range: 'Logs!A1', values: logRows},
           {range: 'Rules!A1', values: rulesRows},
+          {range: "'QAT'!A1", values: qatRows},
+          {range: "'Test cases'!A1", values: caseRows},
         ],
       }),
     },

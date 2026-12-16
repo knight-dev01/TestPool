@@ -9,27 +9,29 @@ import {
   ShieldCheck,
   Trophy,
 } from 'lucide-react';
-import {BrandLogo} from '../../components/BrandLogo.tsx';
-import {TEAM_WORK_VERSION} from '../../lib/versioning.ts';
+import {WorkpoolLogo, WorkpoolWave} from '../../components/work/WorkpoolBrand.tsx';
+import {WORKPOOL_VERSION} from '../../lib/versioning.ts';
+import {isWorkpoolReturnPath, legacyWorkpoolPath, wp} from '../../lib/workpoolLinks.ts';
 
 interface Props {
   onNavigate: (path: string) => void;
   signedIn: boolean;
-  /** Board to return to after sign-in (when arriving from a /work deep link). */
+  /** Board to return to after sign-in (when arriving from a board deep link). */
   returnTo?: string;
 }
 
 function validWorkPath(v: string | null | undefined): string | undefined {
-  return v && (v === '/work' || v.startsWith('/work/') || v.startsWith('/w/')) ? v : undefined;
+  const mapped = v ? (legacyWorkpoolPath(v) ?? v) : v;
+  return isWorkpoolReturnPath(mapped) ? mapped : undefined;
 }
 
-/** /teamwork — Team Work's own public page (narrative + entry), separate from QA Testing. */
-export function TeamWorkLandingPage({onNavigate, signedIn, returnTo}: Props) {
+/** /workpool — Workpool's own public page (narrative + entry), separate from QA Testing. */
+export function WorkpoolLandingPage({onNavigate, signedIn, returnTo}: Props) {
   const intended =
     validWorkPath(returnTo) ||
     validWorkPath(new URLSearchParams(window.location.search).get('returnTo')) ||
-    '/work';
-  // Signed in: straight to the board. Signed out: into Team Work sign-in,
+    wp.boards;
+  // Signed in: straight to the board. Signed out: into Workpool sign-in,
   // remembering the board to land on afterwards.
   const goSignIn = (mode?: 'signup') => {
     if (signedIn) {
@@ -37,7 +39,7 @@ export function TeamWorkLandingPage({onNavigate, signedIn, returnTo}: Props) {
       return;
     }
     sessionStorage.setItem('tp-after-signin', intended);
-    onNavigate(mode === 'signup' ? '/teamwork/signin?mode=signup' : '/teamwork/signin');
+    onNavigate(mode === 'signup' ? `${wp.signin}?mode=signup` : wp.signin);
   };
   const openApp = () => goSignIn();
   return (
@@ -48,17 +50,17 @@ export function TeamWorkLandingPage({onNavigate, signedIn, returnTo}: Props) {
             type="button"
             onClick={() =>
               onNavigate(
-                intended === '/work'
-                  ? '/teamwork'
-                  : `/teamwork?returnTo=${encodeURIComponent(intended)}`,
+                intended === wp.boards
+                  ? wp.home
+                  : `${wp.home}?returnTo=${encodeURIComponent(intended)}`,
               )
             }
             className="flex items-center gap-2.5 font-display text-lg font-bold tracking-tight cursor-pointer"
-            title="Team Work home"
+            title="Workpool home"
           >
-            <BrandLogo size="sm" />
+            <WorkpoolLogo size="md" />
             <span>
-              Team Work <span className="font-mono-num text-[11px] font-semibold text-slate-400">{TEAM_WORK_VERSION}</span>
+              Workpool <span className="font-mono-num text-[11px] font-semibold text-slate-400">{WORKPOOL_VERSION}</span>
             </span>
           </button>
           <nav className="flex items-center gap-2 sm:gap-3">
@@ -75,7 +77,7 @@ export function TeamWorkLandingPage({onNavigate, signedIn, returnTo}: Props) {
               onClick={openApp}
               className="min-h-[40px] px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold rounded-xl inline-flex items-center gap-1.5 cursor-pointer spring-btn"
             >
-              {signedIn ? 'Open Team Work' : 'Sign in'}
+              {signedIn ? 'Open Workpool' : 'Sign in'}
               <ArrowRight className="w-4 h-4" />
             </button>
           </nav>
@@ -83,18 +85,32 @@ export function TeamWorkLandingPage({onNavigate, signedIn, returnTo}: Props) {
       </header>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-14">
+        {!signedIn && /[?&]tab=review\b/.test(intended) && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+            <p className="text-sm font-semibold text-emerald-900">
+              You were sent a link to review work on a Workpool board. Sign in and it opens on the Review tab.
+            </p>
+            <button
+              type="button"
+              onClick={() => goSignIn()}
+              className="min-h-[40px] rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 cursor-pointer"
+            >
+              Sign in to review
+            </button>
+          </div>
+        )}
         <section className="grid lg:grid-cols-2 gap-8 items-center">
           <div>
             <p className="text-xs font-extrabold uppercase tracking-widest text-emerald-700">
-              Team Work · daily task boards
+              Workpool · earn points for work done
             </p>
             <h1 className="font-display text-4xl sm:text-5xl font-extrabold leading-tight mt-2">
-              Daily work, tracked fairly.
+              Earn points for the work you do.
             </h1>
             <p className="text-base sm:text-lg text-slate-600 mt-3 leading-relaxed">
-              Boards with today&apos;s tasks, a simple log for finished work, admin approval,
-              and points that reward showing up — weekly or monthly sprints, totals locked at
-              period end. No money moves inside Team Work; it&apos;s recognition, made visible.
+              Every task you finish and log earns points once your admin approves it. Points add up
+              through the week or month, the leaderboard shows who&apos;s putting in the work, and
+              the totals lock at period end so your company can reward it fairly.
             </p>
             <div className="flex flex-wrap gap-2.5 mt-6">
               <button
@@ -102,7 +118,7 @@ export function TeamWorkLandingPage({onNavigate, signedIn, returnTo}: Props) {
                 onClick={() => goSignIn('signup')}
                 className="min-h-[48px] px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold rounded-xl inline-flex items-center gap-2 cursor-pointer spring-btn"
               >
-                {signedIn ? 'Open Team Work' : 'Create free account'}
+                {signedIn ? 'Open Workpool' : 'Create free account'}
                 <ArrowRight className="w-4 h-4" />
               </button>
               {!signedIn && (
@@ -116,7 +132,7 @@ export function TeamWorkLandingPage({onNavigate, signedIn, returnTo}: Props) {
               )}
             </div>
             <ul className="mt-6 space-y-1.5 text-sm text-slate-600">
-              {['Daily, weekly or one-off tasks', 'Points for approved work', 'Month-end totals, locked'].map((t) => (
+              {['Do the work, log it', 'Approved work earns points', 'Monthly totals, ready to reward'].map((t) => (
                 <li key={t} className="flex items-center gap-2">
                   <ShieldCheck className="h-4 w-4 flex-none text-emerald-600" /> {t}
                 </li>
@@ -125,8 +141,8 @@ export function TeamWorkLandingPage({onNavigate, signedIn, returnTo}: Props) {
           </div>
           <img
             src="/work-board.png"
-            alt="A Team Work board with today's tasks and points"
-            className="block w-full max-w-[440px] mx-auto h-auto rounded-3xl border border-slate-200 shadow-lg"
+            alt="A Workpool board with today's tasks and points"
+            className="block w-full max-w-[220px] mx-auto h-auto rounded-2xl border border-slate-200 shadow-lg"
           />
         </section>
 
@@ -142,7 +158,7 @@ export function TeamWorkLandingPage({onNavigate, signedIn, returnTo}: Props) {
               {
                 n: '2',
                 title: 'Log finished work',
-                body: 'Everyone sees today’s tasks, logs what they finished (with evidence where needed), and earns points when it’s approved.',
+                body: 'Everyone sees today’s tasks, logs what they finished (with a file or link as proof where needed), and earns points when it’s approved.',
               },
               {
                 n: '3',
@@ -165,10 +181,10 @@ export function TeamWorkLandingPage({onNavigate, signedIn, returnTo}: Props) {
           <img
             src="/work-review.png"
             alt="Admin reviewing logged work for approval"
-            className="block w-full max-w-[400px] mx-auto h-auto rounded-3xl border border-slate-200 shadow-lg order-2 lg:order-1"
+            className="block w-full max-w-[200px] mx-auto h-auto rounded-2xl border border-slate-200 shadow-lg order-2 lg:order-1"
           />
           <div className="order-1 lg:order-2">
-            <h2 className="font-display text-2xl sm:text-3xl font-extrabold">Approval keeps scoring honest</h2>
+            <h2 className="font-display text-2xl sm:text-3xl font-extrabold">Points only for work that’s really done</h2>
             <p className="text-slate-600 mt-3 leading-relaxed">
               Logged work waits for review. Admins approve it — points land instantly — or send
               it back with a response the person can reply to. Streaks reward consistency,
@@ -192,8 +208,8 @@ export function TeamWorkLandingPage({onNavigate, signedIn, returnTo}: Props) {
           </div>
         </section>
 
-        <section className="rounded-3xl bg-emerald-800 text-white p-8 sm:p-10 text-center">
-          <h2 className="font-display text-2xl sm:text-3xl font-extrabold">Start your first board today</h2>
+        <section className="relative overflow-hidden rounded-3xl bg-emerald-800 text-white p-8 sm:p-10 text-center">
+          <h2 className="font-display text-2xl sm:text-3xl font-extrabold">Start earning points for work done</h2>
           <p className="text-emerald-100 mt-2 max-w-xl mx-auto">
             Free for your team. Create a board, share the invite link, and see today’s work
             scored fairly by tonight.
@@ -203,16 +219,17 @@ export function TeamWorkLandingPage({onNavigate, signedIn, returnTo}: Props) {
             onClick={() => goSignIn('signup')}
             className="mt-5 min-h-[48px] px-6 py-2.5 bg-white text-emerald-900 hover:bg-emerald-50 text-sm font-bold rounded-xl inline-flex items-center gap-2 cursor-pointer spring-btn"
           >
-            {signedIn ? 'Open Team Work' : 'Create free account'}
+            {signedIn ? 'Open Workpool' : 'Create free account'}
             <ArrowRight className="w-4 h-4" />
           </button>
+          <WorkpoolWave className="absolute inset-x-0 bottom-0 opacity-40" />
         </section>
       </main>
 
       <footer className="border-t border-slate-200 bg-white">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
           <span>
-            Team Work {TEAM_WORK_VERSION} · part of the TestPool family
+            Workpool {WORKPOOL_VERSION} · part of the TestPool family
           </span>
           <button
             type="button"

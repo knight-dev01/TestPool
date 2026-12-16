@@ -1,5 +1,5 @@
 /**
- * Team Work logic shared by the server and the browser: stats bookkeeping,
+ * Workpool logic shared by the server and the browser: stats bookkeeping,
  * standings, levels and badges. Points only; there is no money here.
  *
  * Two kinds of board:
@@ -377,11 +377,34 @@ export function buildPeriodRecord(
 /* Assigned tasks                                                            */
 /* ------------------------------------------------------------------------ */
 
+/** Whether a task is on this member's list: everyone, named, or their department. */
 export function isAssignedTo(
-  task: Pick<WorkTask, 'assigneeIds' | 'forEveryone'>,
+  task: Pick<WorkTask, 'assigneeIds' | 'forEveryone' | 'departments'>,
   memberId: string,
+  department?: string,
 ): boolean {
-  return Boolean(task.forEveryone) || task.assigneeIds.includes(memberId);
+  return (
+    Boolean(task.forEveryone) ||
+    task.assigneeIds.includes(memberId) ||
+    Boolean(department && task.departments?.includes(department))
+  );
+}
+
+/**
+ * Suggested points for approving a log. Quantity tasks pay per unit, plus the
+ * completion bonus when this log takes the approved total to the target.
+ */
+export function suggestedTaskPoints(
+  task: Pick<WorkTask, 'points' | 'target' | 'completionBonus'>,
+  quantity: number,
+  approvedBefore = 0,
+): number {
+  if (!task.target) return task.points;
+  const bonus =
+    task.completionBonus && approvedBefore < task.target && approvedBefore + quantity >= task.target
+      ? task.completionBonus
+      : 0;
+  return task.points * quantity + bonus;
 }
 
 /**

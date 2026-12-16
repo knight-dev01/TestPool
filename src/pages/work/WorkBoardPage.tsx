@@ -1,10 +1,15 @@
+import {wp} from '../../lib/workpoolLinks.ts';
+import {ShareLink} from '../../components/work/ShareLink.tsx';
+import {uploadWorkFileApi} from '../../lib/api.ts';
 import {
   Check,
   CheckCircle2,
   ClipboardList,
   Copy,
+  FileText,
   Flame,
   Link2,
+  Paperclip,
   Pencil,
   Plus,
   RefreshCw,
@@ -16,7 +21,8 @@ import {
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {AppShell} from '../../components/AppShell.tsx';
 import {Avatar} from '../../components/Avatar.tsx';
-import {CuteLoader, Spinner} from '../../components/CuteLoader.tsx';
+import {Spinner} from '../../components/CuteLoader.tsx';
+import {WorkpoolLoader} from '../../components/work/WorkpoolBrand.tsx';
 import {CelebrateArt, ReviewArt} from '../../components/Illustrations.tsx';
 import {WhatsAppContactCard} from '../../components/WhatsAppContactCard.tsx';
 import {
@@ -40,6 +46,7 @@ import {WORK_BADGES} from '../../lib/work.ts';
 import {type BoardDetail, type TaskInput, workApi} from '../../lib/workApi.ts';
 import type {
   MyWorkTask,
+  WorkEvidence,
   WorkItem,
   WorkPeriodRecord,
   WorkSprint,
@@ -55,7 +62,7 @@ interface Props {
 
 type Tab = 'today' | 'board' | 'review' | 'manage';
 
-/** /work/:id — one Team Work board. */
+/** /work/:id — one Workpool board. */
 export function WorkBoardPage({boardId, onNavigate}: Props) {
   const {user} = useAuth();
   const uid = user?.uid ?? '';
@@ -105,18 +112,18 @@ export function WorkBoardPage({boardId, onNavigate}: Props) {
 
   function pickTab(t: Tab) {
     setTab(t);
-    window.history.replaceState(window.history.state, '', `/work/${boardId}${t === 'today' ? '' : `?tab=${t}`}`);
+    window.history.replaceState(window.history.state, '', wp.board(boardId, t === 'today' ? undefined : t));
   }
 
   return (
     <AppShell activeTab="work" onNavigate={onNavigate}>
       <div className="mx-auto max-w-3xl">
-        <BackButton to="/work" label="All boards" onNavigate={onNavigate} />
+        <BackButton to={wp.boards} label="All boards" onNavigate={onNavigate} />
 
         {error && !detail && (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{error}</div>
         )}
-        {!detail && !error && <CuteLoader label="Opening the board…" />}
+        {!detail && !error && <WorkpoolLoader label="Opening the board…" />}
 
         {detail && board && (
           <>
@@ -158,11 +165,17 @@ export function WorkBoardPage({boardId, onNavigate}: Props) {
               </nav>
             )}
 
+            {tab === 'review' && !admin && (
+              <p className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                This was a reviewer link, but only admins in your company can review work. Ask your admin if you should
+                be one. Here’s the board instead.
+              </p>
+            )}
             {current === 'today' && <TodayTab detail={detail} uid={uid} onChanged={load} />}
             {current === 'board' && <LeaderboardTab detail={detail} uid={uid} admin={admin} />}
             {current === 'review' && <ReviewTab detail={detail} onChanged={load} />}
             {current === 'manage' && (
-              <ManageTab detail={detail} uid={uid} onChanged={load} onDeleted={() => onNavigate('/work')} />
+              <ManageTab detail={detail} uid={uid} onChanged={load} onDeleted={() => onNavigate(wp.boards)} />
             )}
           </>
         )}
@@ -339,6 +352,7 @@ function MyHero({me, total, period}: {me: WorkStanding; total: number; period: s
 function TaskRow({task, onLog}: {task: MyWorkTask; onLog: () => void}) {
   const s = task.myItem?.status;
   const done = s && s !== 'changes';
+  const prog = task.progress;
   return (
     <li
       className={`flex items-center gap-3 rounded-2xl border bg-white p-3.5 ${
@@ -360,6 +374,19 @@ function TaskRow({task, onLog}: {task: MyWorkTask; onLog: () => void}) {
           {task.overdue ? <span className="font-semibold text-rose-600"> · overdue</span> : null}
           {task.requiresEvidence ? ' · proof needed' : ''}
         </p>
+        {prog && (
+          <div className="mt-1.5">
+            <div className="flex h-1.5 overflow-hidden rounded-full bg-slate-100">
+              <div className="h-full bg-emerald-500" style={{width: `${Math.min(100, (prog.approved / prog.target) * 100)}%`}} />
+              <div className="h-full bg-amber-300" style={{width: `${Math.min(100, (prog.waiting / prog.target) * 100)}%`}} />
+            </div>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              {prog.approved + prog.waiting} of {prog.target} logged
+              {prog.waiting ? ` · ${prog.waiting} waiting for review` : ''}
+              {task.completionBonus ? ` · +${task.completionBonus} bonus at ${prog.target}` : ''}
+            </p>
+          </div>
+        )}
         {s === 'changes' && task.myItem?.reviewNote && (
           <p className="mt-1 text-xs text-sky-800">“{task.myItem.reviewNote}”</p>
         )}
@@ -371,8 +398,8 @@ function TaskRow({task, onLog}: {task: MyWorkTask; onLog: () => void}) {
       </div>
       {!done ? (
         <button type="button" onClick={onLog} className={`${primaryBtn} min-h-[40px] shrink-0 px-3`}>
-          {s === 'changes' ? 'Fix' : 'Done'}
-          <PointsChipInline points={task.points} />
+          {s === 'changes' ? 'Fix' : prog ? 'Log' : 'Done'}
+          <PointsChipInline points={task.points} perUnit={Boolean(prog)} />
         </button>
       ) : (
         <PointsChip points={task.myItem?.status === 'approved' ? task.myItem.points : task.points} muted={s !== 'approved'} />
@@ -381,8 +408,13 @@ function TaskRow({task, onLog}: {task: MyWorkTask; onLog: () => void}) {
   );
 }
 
-function PointsChipInline({points}: {points: number}) {
-  return <span className="font-mono-num rounded-md bg-white/20 px-1.5 text-xs">+{points}</span>;
+function PointsChipInline({points, perUnit = false}: {points: number; perUnit?: boolean}) {
+  return (
+    <span className="font-mono-num rounded-md bg-white/20 px-1.5 text-xs">
+      +{points}
+      {perUnit ? ' each' : ''}
+    </span>
+  );
 }
 
 function DeleteLogButton({boardId, itemId, onDone}: {boardId: string; itemId: string; onDone: () => void}) {
@@ -446,19 +478,48 @@ function LogSheet({
   const [quantity, setQuantity] = useState(edit?.quantity || 1);
   const [date, setDate] = useState(edit?.date || today);
   const [note, setNote] = useState(edit?.note || '');
-  const [link, setLink] = useState(edit?.evidence?.[0]?.url || '');
+  const [link, setLink] = useState(edit?.evidence?.find((e) => !e.fileId)?.url || '');
+  const [files, setFiles] = useState<WorkEvidence[]>(edit?.evidence?.filter((e) => e.fileId) ?? []);
+  const [uploading, setUploading] = useState<{name: string; pct: number} | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const type = board.workTypes.find((t) => t.id === typeId);
   const isTask = Boolean(task || edit?.taskId);
   const needsProof = isTask ? Boolean(task?.requiresEvidence) : Boolean(type?.requiresEvidence);
-  const points = task ? task.points : (type?.points ?? 0) * quantity;
+  // Quantity tasks: log how many you did, up to what's left of the target.
+  const prog = task?.progress;
+  const left = prog ? Math.max(1, prog.target - prog.approved - prog.waiting + (edit ? edit.quantity : 0)) : 0;
+  const points = task
+    ? prog
+      ? task.points * quantity
+      : task.points
+    : (type?.points ?? 0) * quantity;
+
+  async function addFiles(list: FileList | null) {
+    if (!list?.length) return;
+    setError('');
+    for (const file of Array.from(list).slice(0, 5 - files.length)) {
+      setUploading({name: file.name, pct: 0});
+      try {
+        const {fileId} = await uploadWorkFileApi(board.id, file, (pct) => setUploading({name: file.name, pct}));
+        setFiles((cur) => [...cur, {url: `https://drive.google.com/file/d/${fileId}/view`, fileId, label: file.name, mimeType: file.type}]);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Upload failed');
+        break;
+      }
+    }
+    setUploading(null);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const url = link.trim();
-    if (needsProof && !url) {
-      setError('Add a link to your proof (a ticket, document, photo or post).');
+    if (uploading) {
+      setError('Wait for the file to finish uploading.');
+      return;
+    }
+    if (needsProof && !url && files.length === 0) {
+      setError('Add proof: a file, or a link to a ticket, document, photo or post.');
       return;
     }
     if (url && !/^https?:\/\//i.test(url)) {
@@ -467,16 +528,16 @@ function LogSheet({
     }
     setBusy(true);
     setError('');
-    const evidence = url ? [{url}] : [];
+    const evidence: WorkEvidence[] = [...files, ...(url ? [{url}] : [])];
     try {
       if (editId) {
         await workApi.editLog(board.id, editId, {
           note: note.trim(),
           evidence,
-          ...(isTask ? {} : {workTypeId: typeId, title: title.trim() || type?.label, quantity, date}),
+          ...(isTask ? (prog ? {quantity} : {}) : {workTypeId: typeId, title: title.trim() || type?.label, quantity, date}),
         });
       } else if (task) {
-        await workApi.log(board.id, {taskId: task.id, note: note.trim(), evidence, date: today});
+        await workApi.log(board.id, {taskId: task.id, note: note.trim(), evidence, date: today, ...(prog ? {quantity} : {})});
       } else {
         await workApi.log(board.id, {
           workTypeId: typeId,
@@ -495,12 +556,33 @@ function LogSheet({
   }
 
   return (
-    <Sheet title={editId ? 'Update your log' : task ? 'Mark as done' : 'Log other work'} onClose={onClose}>
+    <Sheet title={editId ? 'Update your log' : task?.progress ? 'Log progress' : task ? 'Mark as done' : 'Log other work'} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
         {isTask ? (
           <div className="rounded-xl bg-slate-50 p-3">
             <p className="text-sm font-bold text-slate-900">{task?.title || edit?.title}</p>
             {task?.details && <p className="mt-1 whitespace-pre-line text-xs text-slate-600">{task.details}</p>}
+            {prog && (
+              <div className="mt-3">
+                <label htmlFor="wl-tqty" className={labelCls}>
+                  How many did you do? ({prog.approved + prog.waiting - (edit ? edit.quantity : 0)} of {prog.target} logged so far)
+                </label>
+                <input
+                  id="wl-tqty"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={left}
+                  value={quantity}
+                  onChange={(e) => setQuantity(Math.max(1, Math.min(left, Number(e.target.value) || 1)))}
+                  className={inputCls}
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  {task?.points} pts each
+                  {task?.completionBonus ? `, plus ${task.completionBonus} bonus when all ${prog.target} are approved` : ''}.
+                </p>
+              </div>
+            )}
           </div>
         ) : (
           <>
@@ -557,8 +639,47 @@ function LogSheet({
           </>
         )}
         <div>
-          <label htmlFor="wl-link" className={labelCls}>
-            Proof link {needsProof ? '(required)' : '(optional)'}
+          <span className={labelCls}>Proof {needsProof ? '(a file or a link is required)' : '(optional)'}</span>
+          {files.length > 0 && (
+            <ul className="mb-2 space-y-1">
+              {files.map((f) => (
+                <li key={f.fileId} className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm">
+                  <FileText className="h-4 w-4 shrink-0 text-slate-500" />
+                  <span className="min-w-0 flex-1 truncate">{f.label || 'File'}</span>
+                  <button
+                    type="button"
+                    onClick={() => setFiles((cur) => cur.filter((x) => x.fileId !== f.fileId))}
+                    aria-label={`Remove ${f.label || 'file'}`}
+                    className="rounded p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {uploading && (
+            <p className="mb-2 text-xs font-semibold text-slate-600">
+              Uploading {uploading.name}… {uploading.pct}%
+            </p>
+          )}
+          {files.length < 5 && (
+            <label className={`${secondaryBtn} mb-2 w-full cursor-pointer border-dashed`}>
+              <input
+                type="file"
+                multiple
+                className="sr-only"
+                disabled={Boolean(uploading)}
+                onChange={(e) => {
+                  void addFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              <Paperclip className="h-4 w-4" /> Attach files (photo, screenshot, document)
+            </label>
+          )}
+          <label htmlFor="wl-link" className="mb-1 block text-[11px] font-semibold text-slate-500">
+            …or paste a link
           </label>
           <div className="relative">
             <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -667,9 +788,9 @@ function LeaderboardTab({detail, uid, admin}: {detail: BoardDetail; uid: string;
         {qualifyNote && <p className="border-t border-slate-100 p-3 text-xs text-slate-500">{qualifyNote}</p>}
       </section>
 
-      {summary.teams.length > 1 && (
+      {summary.teams.length > 0 && (
         <section className="rounded-2xl border border-slate-200 bg-white p-4">
-          <h2 className="mb-2 text-sm font-bold uppercase tracking-wider text-slate-500">Teams</h2>
+          <h2 className="mb-2 text-sm font-bold uppercase tracking-wider text-slate-500">Departments</h2>
           <ul className="space-y-1.5">
             {summary.teams.map((t) => (
               <li key={t.team} className="flex justify-between text-sm">
@@ -772,12 +893,13 @@ function ReviewTab({detail, onChanged}: {detail: BoardDetail; onChanged: () => P
   const {board, today} = detail;
   const tasks = detail.tasks as WorkTask[];
   const [items, setItems] = useState<WorkItem[] | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
   const load = useCallback(() => {
     workApi.listItems(board.id, {status: 'pending', limit: 200}).then((r) => setItems(r.items)).catch(() => setItems([]));
   }, [board.id]);
   useEffect(load, [load]);
 
-  if (!items) return <p className="text-sm text-slate-500">Loading…</p>;
+  if (!items) return <WorkpoolLoader label="Loading work to review…" className="min-h-[180px]" />;
   if (items.length === 0) {
     return (
       <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center">
@@ -789,16 +911,30 @@ function ReviewTab({detail, onChanged}: {detail: BoardDetail; onChanged: () => P
   }
   return (
     <div className="space-y-3">
-      <p className="text-sm text-slate-500">{items.length} waiting. Oldest first.</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-slate-500">{items.length} waiting. Oldest first.</p>
+        <button
+          type="button"
+          onClick={() => setShareOpen((v) => !v)}
+          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 cursor-pointer"
+        >
+          <Link2 className="h-3.5 w-3.5" /> Ask someone to review
+        </button>
+      </div>
+      {shareOpen && <ReviewerLinkCard board={board} compact />}
       {[...items].reverse().map((it) => (
         <ReviewCard
           key={it.id}
           item={it}
           board={board}
           today={today}
+          task={it.taskId ? tasks.find((t) => t.id === it.taskId) : undefined}
           suggested={
             it.taskId
-              ? (tasks.find((t) => t.id === it.taskId)?.points ?? 0)
+              ? (() => {
+                  const t = tasks.find((x) => x.id === it.taskId);
+                  return t ? t.points * (t.target ? it.quantity : 1) : 0;
+                })()
               : (board.workTypes.find((t) => t.id === it.workTypeId)?.points ?? 0) * it.quantity
           }
           onDone={async () => {
@@ -815,12 +951,14 @@ function ReviewCard({
   item,
   board,
   today,
+  task,
   suggested,
   onDone,
 }: {
   item: WorkItem;
   board: WorkSprint;
   today: string;
+  task?: WorkTask;
   suggested: number;
   onDone: () => Promise<void>;
 }) {
@@ -862,10 +1000,17 @@ function ReviewCard({
           <p className="text-sm font-bold text-slate-900">{item.memberName}</p>
           <p className="text-xs text-slate-500">
             {dayLabel(item.date, today)} · {item.taskId ? 'Assigned task' : item.workTypeLabel}
-            {item.quantity > 1 ? ` × ${item.quantity}` : ''}
+            {item.quantity > 1 || task?.target ? ` × ${item.quantity}` : ''}
+            {task?.target ? ` of ${task.target}` : ''}
           </p>
         </div>
       </div>
+      {task?.target && task.completionBonus ? (
+        <p className="mt-2 rounded-lg bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
+          +{task.completionBonus} bonus is added automatically if this approval completes the {task.target} (leave the points as
+          they are).
+        </p>
+      ) : null}
       <p className="mt-3 text-sm font-semibold text-slate-900">{item.title}</p>
       {item.note && <p className="mt-1 whitespace-pre-line text-sm text-slate-600">{item.note}</p>}
       {item.evidence?.map((ev) => (
@@ -876,7 +1021,8 @@ function ReviewCard({
           rel="noopener noreferrer"
           className="mt-2 flex items-center gap-1.5 truncate text-sm font-semibold text-emerald-700 underline"
         >
-          <Link2 className="h-4 w-4 shrink-0" /> {ev.label || ev.url}
+          {ev.fileId ? <FileText className="h-4 w-4 shrink-0" /> : <Link2 className="h-4 w-4 shrink-0" />}{' '}
+          {ev.label || ev.url}
         </a>
       ))}
 
@@ -942,6 +1088,29 @@ function ReviewCard({
 
 /* ================================================================== Manage */
 
+/**
+ * A link that opens this board's Review tab (after sign-in), to send to a
+ * manager or another admin. Only company admins can approve, so anyone else
+ * who opens it just sees the board.
+ */
+function ReviewerLinkCard({board, compact = false}: {board: WorkSprint; compact?: boolean}) {
+  const url = `${window.location.origin}${wp.board(board.id, 'review')}`;
+  return (
+    <section className={compact ? 'rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4' : 'rounded-2xl border border-slate-200 bg-white p-4'}>
+      <h2 className="font-semibold text-slate-900">Reviewer link</h2>
+      <p className="mb-3 text-xs text-slate-500">
+        Send to a manager or another admin: it opens this board’s Review tab after they sign in. Only admins in your
+        company can approve work.
+      </p>
+      <ShareLink
+        url={url}
+        label="reviewer link"
+        message={`Please review the work waiting on "${board.name}" in Workpool:`}
+      />
+    </section>
+  );
+}
+
 function ManageTab({
   detail,
   uid,
@@ -955,9 +1124,8 @@ function ManageTab({
 }) {
   const {board, today} = detail;
   const tasks = (detail.tasks as WorkTask[]).filter((t) => !t.archived);
-  const [taskSheet, setTaskSheet] = useState<{task?: WorkTask} | null>(null);
-  const [copied, setCopied] = useState(false);
-  const inviteUrl = `${window.location.origin}/w/${board.inviteCode}`;
+  const [taskSheet, setTaskSheet] = useState<{task?: WorkTask; bulk?: boolean} | null>(null);
+  const inviteUrl = `${window.location.origin}${wp.join(board.inviteCode)}`;
 
   return (
     <div className="space-y-6">
@@ -965,9 +1133,14 @@ function ManageTab({
       <section>
         <div className="mb-2 flex items-center justify-between">
           <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">Assigned tasks</h2>
-          <button type="button" onClick={() => setTaskSheet({})} className={`${primaryBtn} min-h-[40px] px-3`}>
-            <Plus className="h-4 w-4" /> Task
-          </button>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setTaskSheet({bulk: true})} className={`${secondaryBtn} min-h-[40px] px-3`}>
+              <Plus className="h-4 w-4" /> Several
+            </button>
+            <button type="button" onClick={() => setTaskSheet({})} className={`${primaryBtn} min-h-[40px] px-3`}>
+              <Plus className="h-4 w-4" /> Task
+            </button>
+          </div>
         </div>
         {tasks.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-center text-sm text-slate-500">
@@ -978,8 +1151,10 @@ function ManageTab({
             {tasks.map((t) => {
               const who = t.forEveryone
                 ? 'Everyone'
-                : t.assigneeIds
-                    .map((id) => board.members.find((m) => m.id === id)?.name.split(' ')[0])
+                : [
+                    ...(t.departments ?? []),
+                    ...t.assigneeIds.map((id) => board.members.find((m) => m.id === id)?.name.split(' ')[0]),
+                  ]
                     .filter(Boolean)
                     .join(', ') || 'Nobody';
               return (
@@ -995,6 +1170,7 @@ function ManageTab({
                         {REPEAT_LABEL[t.repeat]}
                         {t.dueDate ? ` · due ${shortDate(t.dueDate)}` : ''} · {who}
                         {t.requiresEvidence ? ' · proof' : ''}
+                        {t.target ? ` · target ${t.target}` : ''}
                       </p>
                     </div>
                     <PointsChip points={t.points} muted />
@@ -1015,34 +1191,29 @@ function ManageTab({
             ? 'Everyone in your company is already on this board. Use the link for anyone missing.'
             : 'Share this link with the people who should join.'}
         </p>
-        <div className="flex gap-2">
-          <code className="min-w-0 flex-1 truncate rounded-xl bg-slate-100 px-3 py-2.5 text-sm">{inviteUrl}</code>
-          <button
-            type="button"
-            onClick={() => {
-              void navigator.clipboard.writeText(inviteUrl);
-              setCopied(true);
-              window.setTimeout(() => setCopied(false), 2000);
-            }}
-            className={`${secondaryBtn} shrink-0 px-3`}
-            aria-label="Copy invite link"
-          >
-            {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={async () => {
-              await workApi.resetInvite(board.id);
-              await onChanged();
-            }}
-            className={`${secondaryBtn} shrink-0 px-3`}
-            title="Make a new link (the old one stops working)"
-            aria-label="Make a new invite link"
-          >
-            <RefreshCw className="h-4 w-4" />
-          </button>
-        </div>
+        <ShareLink
+          url={inviteUrl}
+          label="invite link"
+          message={`Join "${board.name}" on Workpool: log your tasks and earn points.`}
+          extra={
+            <button
+              type="button"
+              onClick={async () => {
+                await workApi.resetInvite(board.id);
+                await onChanged();
+              }}
+              className={`${secondaryBtn} shrink-0 px-3`}
+              title="Make a new link (the old one stops working)"
+              aria-label="Make a new invite link"
+            >
+              <RefreshCw className="h-4 w-4" />
+            </button>
+          }
+        />
       </section>
+
+      {/* Reviewer link */}
+      <ReviewerLinkCard board={board} />
 
       <MembersSection board={board} uid={uid} onChanged={onChanged} />
       <SettingsSection board={board} onChanged={onChanged} onDeleted={onDeleted} />
@@ -1052,6 +1223,7 @@ function ManageTab({
           board={board}
           today={today}
           task={taskSheet.task}
+          bulk={taskSheet.bulk}
           onClose={() => setTaskSheet(null)}
           onDone={async () => {
             setTaskSheet(null);
@@ -1067,16 +1239,25 @@ function TaskSheet({
   board,
   today,
   task,
+  bulk = false,
   onClose,
   onDone,
 }: {
   board: WorkSprint;
   today: string;
   task?: WorkTask;
+  /** "Add several": one task per line, sharing the settings below. */
+  bulk?: boolean;
   onClose: () => void;
   onDone: () => Promise<void>;
 }) {
   const [title, setTitle] = useState(task?.title || '');
+  const [lines, setLines] = useState('');
+  const [departments, setDepartments] = useState<Set<string>>(new Set(task?.departments || []));
+  const [hasTarget, setHasTarget] = useState(Boolean(task?.target));
+  const [target, setTarget] = useState(String(task?.target ?? 10));
+  const [bonus, setBonus] = useState(String(task?.completionBonus ?? 0));
+  const [progress, setProgress] = useState('');
   const [details, setDetails] = useState(task?.details || '');
   const [points, setPoints] = useState(String(task?.points ?? 10));
   const [repeat, setRepeat] = useState<WorkTaskRepeat>(task?.repeat || 'daily');
@@ -1092,45 +1273,76 @@ function TaskSheet({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const p = Number(points);
-    if (!title.trim()) return setError('Give the task a name.');
+    const titles = bulk
+      ? lines.split('\n').map((l) => l.replace(/^[-*\d.)\s]+/, '').trim()).filter(Boolean).slice(0, 50)
+      : [title.trim()].filter(Boolean);
+    if (titles.length === 0) return setError(bulk ? 'Write at least one task, one per line.' : 'Give the task a name.');
     if (!Number.isFinite(p) || p < 0) return setError('Points must be 0 or more.');
-    if (!everyone && assignees.size === 0) return setError('Pick at least one person, or choose everyone.');
+    const t = Math.round(Number(target));
+    if (hasTarget && (!Number.isFinite(t) || t < 1)) return setError('The target must be 1 or more.');
+    if (!everyone && assignees.size === 0 && departments.size === 0) {
+      return setError('Pick people or a department, or choose everyone.');
+    }
     setBusy(true);
     setError('');
-    const input: TaskInput = {
-      title: title.trim(),
+    const base: Omit<TaskInput, 'title'> = {
       details: details.trim(),
       points: p,
       repeat,
       ...(repeat === 'none' ? {dueDate} : {}),
       forEveryone: everyone,
       assigneeIds: everyone ? [] : [...assignees],
+      departments: everyone ? [] : [...departments],
+      target: hasTarget ? t : 0,
+      completionBonus: hasTarget ? Math.max(0, Math.round(Number(bonus) || 0)) : 0,
       requiresEvidence: proof,
     };
     try {
-      if (task) await workApi.updateTask(board.id, task.id, input);
-      else await workApi.createTask(board.id, input);
+      if (task) {
+        await workApi.updateTask(board.id, task.id, {...base, title: titles[0]});
+      } else {
+        for (let i = 0; i < titles.length; i++) {
+          if (titles.length > 1) setProgress(`Adding ${i + 1} of ${titles.length}…`);
+          await workApi.createTask(board.id, {...base, title: titles[i]});
+        }
+      }
       await onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save the task');
+      setProgress('');
       setBusy(false);
     }
   }
 
   return (
-    <Sheet title={task ? 'Edit task' : 'New task'} onClose={onClose}>
+    <Sheet title={task ? 'Edit task' : bulk ? 'Add several tasks' : 'New task'} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
-        <div>
-          <label htmlFor="wt-title" className={labelCls}>Task</label>
-          <input id="wt-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={140} placeholder="e.g. Reply to all open tickets" className={inputCls} />
-        </div>
+        {bulk ? (
+          <div>
+            <label htmlFor="wt-lines" className={labelCls}>Tasks, one per line (up to 50)</label>
+            <textarea
+              id="wt-lines"
+              value={lines}
+              onChange={(e) => setLines(e.target.value)}
+              rows={6}
+              placeholder={'Call back yesterday’s missed calls\nUpdate the price list\nClear the shared inbox'}
+              className={inputCls}
+            />
+            <p className="mt-1 text-[11px] text-slate-500">They all get the points, people and settings below.</p>
+          </div>
+        ) : (
+          <div>
+            <label htmlFor="wt-title" className={labelCls}>Task</label>
+            <input id="wt-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={140} placeholder="e.g. Reply to all open tickets" className={inputCls} />
+          </div>
+        )}
         <div>
           <label htmlFor="wt-details" className={labelCls}>Details (optional)</label>
           <textarea id="wt-details" value={details} onChange={(e) => setDetails(e.target.value)} rows={2} maxLength={1000} className={inputCls} />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label htmlFor="wt-points" className={labelCls}>Points</label>
+            <label htmlFor="wt-points" className={labelCls}>{hasTarget ? 'Points each' : 'Points'}</label>
             <input id="wt-points" type="number" inputMode="numeric" min={0} max={10000} value={points} onChange={(e) => setPoints(e.target.value)} className={inputCls} />
           </div>
           <div>
@@ -1142,6 +1354,24 @@ function TaskSheet({
             </select>
           </div>
         </div>
+        <Toggle
+          checked={hasTarget}
+          onChange={setHasTarget}
+          label="Quantity target"
+          hint="e.g. “Resolve 10 tickets”: people log how many they did, earning points for each."
+        />
+        {hasTarget && (
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="wt-target" className={labelCls}>Target</label>
+              <input id="wt-target" type="number" inputMode="numeric" min={1} max={1000} value={target} onChange={(e) => setTarget(e.target.value)} className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor="wt-bonus" className={labelCls}>Bonus when complete</label>
+              <input id="wt-bonus" type="number" inputMode="numeric" min={0} max={10000} value={bonus} onChange={(e) => setBonus(e.target.value)} className={inputCls} />
+            </div>
+          </div>
+        )}
         {repeat === 'none' && (
           <div>
             <label htmlFor="wt-due" className={labelCls}>Due</label>
@@ -1149,6 +1379,32 @@ function TaskSheet({
           </div>
         )}
         <Toggle checked={everyone} onChange={setEveryone} label="Everyone on the board" hint="Each person logs it for themselves." />
+        {!everyone && (board.teams?.length ?? 0) > 0 && (
+          <div>
+            <span className={labelCls}>Departments</span>
+            <div className="flex flex-wrap gap-2">
+              {board.teams!.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={departments.has(d)}
+                  onClick={() => {
+                    const next = new Set(departments);
+                    if (next.has(d)) next.delete(d);
+                    else next.add(d);
+                    setDepartments(next);
+                  }}
+                  className={`min-h-[38px] rounded-xl border px-3 text-sm font-semibold cursor-pointer ${
+                    departments.has(d) ? 'border-emerald-600 bg-emerald-50 text-emerald-900' : 'border-slate-300 text-slate-700'
+                  }`}
+                >
+                  {d}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1 text-[11px] text-slate-500">Everyone in a chosen department gets it, including people moved there later.</p>
+          </div>
+        )}
         {!everyone && (
           <div className="max-h-48 space-y-1 overflow-y-auto rounded-xl border border-slate-200 p-2">
             {members.map((m) => (
@@ -1170,10 +1426,11 @@ function TaskSheet({
             ))}
           </div>
         )}
-        <Toggle checked={proof} onChange={setProof} label="Proof needed" hint="They must add a link (ticket, doc, photo) when logging it." />
+        <Toggle checked={proof} onChange={setProof} label="Proof needed" hint="They must attach a file or add a link when logging it." />
         <ErrorNote message={error} />
+        {progress && <p className="text-xs font-semibold text-slate-600">{progress}</p>}
         <button type="submit" disabled={busy} className={`${primaryBtn} w-full`}>
-          {busy ? <Spinner /> : <Check className="h-4 w-4" />} {task ? 'Save task' : 'Add task'}
+          {busy ? <Spinner /> : <Check className="h-4 w-4" />} {task ? 'Save task' : bulk ? 'Add tasks' : 'Add task'}
         </button>
         {task && (
           <button
@@ -1218,6 +1475,29 @@ function MembersSection({board, uid, onChanged}: {board: WorkSprint; uid: string
               <p className="truncate text-sm font-semibold text-slate-900">{m.name}{m.id === uid ? ' (you)' : ''}</p>
               <p className="truncate text-xs text-slate-500">{m.role === 'admin' ? 'Admin' : 'Member'}{m.email ? ` · ${m.email}` : ''}</p>
             </div>
+            {(board.teams?.length ?? 0) > 0 && (
+              <select
+                value={m.team && board.teams!.includes(m.team) ? m.team : ''}
+                aria-label={`${m.name}'s department`}
+                onChange={async (e) => {
+                  setError('');
+                  try {
+                    await workApi.setMemberTeam(board.id, m.id, e.target.value);
+                    await onChanged();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Could not change the department');
+                  }
+                }}
+                className="min-h-[36px] max-w-[9rem] shrink-0 rounded-lg border border-slate-300 bg-white px-2 text-xs"
+              >
+                <option value="">No department</option>
+                {board.teams!.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            )}
             {m.id !== uid &&
               (removing === m.id ? (
                 <span className="flex gap-2 text-xs">
@@ -1257,6 +1537,130 @@ function MembersSection({board, uid, onChanged}: {board: WorkSprint; uid: string
         Removing someone keeps their past points and stops them being added back automatically.
       </p>
     </section>
+  );
+}
+
+/** The board's departments: add, rename or remove. People and tasks follow a rename. */
+function DepartmentsEditor({
+  board,
+  busy,
+  onSave,
+}: {
+  board: WorkSprint;
+  busy: boolean;
+  onSave: (teams: string[], renameTeam?: {from: string; to: string}) => Promise<void> | void;
+}) {
+  const teams = board.teams ?? [];
+  const [draft, setDraft] = useState('');
+  const [editing, setEditing] = useState<{from: string; to: string} | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const count = (d: string) => board.members.filter((m) => m.team === d).length;
+  return (
+    <div className="rounded-xl border border-slate-200 p-3">
+      <p className="text-sm font-semibold text-slate-900">Departments</p>
+      <p className="mb-2 text-xs text-slate-500">
+        Group people (Sales, Support…). Set each person’s department under People; tasks can go to a whole department and the
+        leaderboard shows department totals.
+      </p>
+      {teams.length > 0 && (
+        <ul className="mb-2 divide-y divide-slate-100 rounded-lg border border-slate-100">
+          {teams.map((d) => (
+            <li key={d} className="flex items-center gap-2 px-2.5 py-2 text-sm">
+              {editing?.from === d ? (
+                <>
+                  <input
+                    value={editing.to}
+                    onChange={(e) => setEditing({from: d, to: e.target.value})}
+                    maxLength={40}
+                    aria-label={`New name for ${d}`}
+                    className="min-h-[36px] min-w-0 flex-1 rounded-lg border border-slate-300 px-2 text-sm"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy || !editing.to.trim() || teams.includes(editing.to.trim())}
+                    onClick={async () => {
+                      const to = editing.to.trim();
+                      await onSave(teams.map((t) => (t === d ? to : t)), {from: d, to});
+                      setEditing(null);
+                    }}
+                    className="text-xs font-semibold text-emerald-700 disabled:opacity-40 cursor-pointer"
+                  >
+                    Save
+                  </button>
+                  <button type="button" onClick={() => setEditing(null)} className="text-xs font-semibold text-slate-500 cursor-pointer">
+                    Cancel
+                  </button>
+                </>
+              ) : removing === d ? (
+                <>
+                  <span className="min-w-0 flex-1 text-xs text-slate-700">
+                    Remove {d}? {count(d)} {count(d) === 1 ? 'person' : 'people'} will have no department.
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      await onSave(teams.filter((t) => t !== d));
+                      setRemoving(null);
+                    }}
+                    className="text-xs font-semibold text-rose-600 cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                  <button type="button" onClick={() => setRemoving(null)} className="text-xs font-semibold text-slate-500 cursor-pointer">
+                    Keep
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="min-w-0 flex-1 truncate font-semibold text-slate-800">
+                    {d} <span className="text-xs font-normal text-slate-500">({count(d)})</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setEditing({from: d, to: d})}
+                    aria-label={`Rename ${d}`}
+                    className="rounded p-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRemoving(d)}
+                    aria-label={`Remove ${d}`}
+                    className="rounded p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const name = draft.trim();
+          if (!name || teams.includes(name)) return;
+          await onSave([...teams, name]);
+          setDraft('');
+        }}
+        className="flex gap-2"
+      >
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          maxLength={40}
+          placeholder="Add a department, e.g. Support"
+          aria-label="New department"
+          className={inputCls}
+        />
+        <button type="submit" disabled={busy || !draft.trim() || teams.includes(draft.trim()) || teams.length >= 30} className={`${secondaryBtn} shrink-0`}>
+          <Plus className="h-4 w-4" /> Add
+        </button>
+      </form>
+    </div>
   );
 }
 
@@ -1316,6 +1720,7 @@ function SettingsSection({
         label="Whole company"
         hint="New staff are added automatically."
       />
+      <DepartmentsEditor board={board} busy={busy} onSave={(teams, renameTeam) => patch({teams, ...(renameTeam ? {renameTeam} : {})})} />
       <ErrorNote message={error} />
       <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
         <button type="button" disabled={busy} onClick={() => void patch({archived: !board.archived})} className={secondaryBtn}>

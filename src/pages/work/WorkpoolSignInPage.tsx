@@ -1,7 +1,8 @@
 import {ArrowLeft, ShieldCheck} from 'lucide-react';
 import {useEffect, useState} from 'react';
-import {BrandLogo} from '../../components/BrandLogo.tsx';
-import {CuteLoader, Spinner} from '../../components/CuteLoader.tsx';
+import {Spinner} from '../../components/CuteLoader.tsx';
+import {WorkpoolArt, WorkpoolLogo} from '../../components/work/WorkpoolBrand.tsx';
+import {isWorkpoolReturnPath, legacyWorkpoolPath, wp} from '../../lib/workpoolLinks.ts';
 import {
   completePendingGoogleOnboarding,
   loginWithPassword,
@@ -17,15 +18,16 @@ interface Props {
   returnTo?: string;
 }
 
-/**
- * /teamwork/signin — Team Work's own sign-in page, separate from the QA Testing
- * auth gate, with a clear way back to the website.
- */
 function validWorkPath(v: string | null | undefined): string | undefined {
-  return v && (v === '/work' || v.startsWith('/work/') || v.startsWith('/w/')) ? v : undefined;
+  const mapped = v ? (legacyWorkpoolPath(v) ?? v) : v;
+  return isWorkpoolReturnPath(mapped) ? mapped : undefined;
 }
 
-export function TeamWorkSignInPage({onNavigate, returnTo}: Props) {
+/**
+ * /workpool/signin — Workpool's own sign-in page, separate from the QA Testing
+ * auth gate, with a clear way back to the website.
+ */
+export function WorkpoolSignInPage({onNavigate, returnTo}: Props) {
   const {user, pendingGoogle} = useAuth();
   const params = new URLSearchParams(window.location.search);
   // Arriving from the landing page (or a deep link): land back on the board
@@ -34,7 +36,9 @@ export function TeamWorkSignInPage({onNavigate, returnTo}: Props) {
     validWorkPath(params.get('returnTo')) ||
     validWorkPath(sessionStorage.getItem('tp-after-signin')) ||
     validWorkPath(returnTo) ||
-    '/work';
+    wp.boards;
+  // Opened from a reviewer link: say so above the form.
+  const forReview = /[?&]tab=review\b/.test(destination);
   const [mode, setMode] = useState<'signin' | 'signup'>(
     params.get('mode') === 'signup' ? 'signup' : 'signin',
   );
@@ -133,23 +137,24 @@ export function TeamWorkSignInPage({onNavigate, returnTo}: Props) {
       <div className="hidden lg:flex flex-col justify-between bg-emerald-900 text-white p-10">
         <button
           type="button"
-          onClick={() => onNavigate(`/teamwork?returnTo=${encodeURIComponent(destination)}`)}
-          title="Team Work home"
+          onClick={() => onNavigate(`${wp.home}?returnTo=${encodeURIComponent(destination)}`)}
+          title="Workpool home"
           className="flex items-center gap-2.5 font-display text-lg font-bold cursor-pointer self-start"
         >
-          <BrandLogo size="sm" />
-          <span>Team Work</span>
+          <WorkpoolLogo size="sm" />
+          <span>Workpool</span>
         </button>
         <div>
+          <WorkpoolArt className="mb-6" />
           <h1 className="font-display text-4xl font-extrabold leading-tight">
-            Daily work, tracked fairly.
+            Earn points for the work you do.
           </h1>
           <p className="text-emerald-100 mt-3 leading-relaxed max-w-md">
-            Boards with today&apos;s tasks, approvals that award points, streaks and
-            leaderboards — and period totals that lock clean at the end.
+            Log the work you finish, get it approved, and watch your points add up. Month-end
+            totals lock so good work gets rewarded.
           </p>
           <ul className="mt-6 space-y-2 text-sm text-emerald-50">
-            {['Daily, weekly or one-off tasks', 'Points for approved work', 'Month-end totals, locked'].map((t) => (
+            {['Do the work, log it', 'Approved work earns points', 'Monthly totals, ready to reward'].map((t) => (
               <li key={t} className="flex items-center gap-2">
                 <ShieldCheck className="h-4 w-4 flex-none text-emerald-300" /> {t}
               </li>
@@ -157,11 +162,11 @@ export function TeamWorkSignInPage({onNavigate, returnTo}: Props) {
           </ul>
           <img
             src="/work-board.png"
-            alt="A Team Work board with today's tasks"
-            className="block mt-8 w-full max-w-[320px] mx-auto h-auto rounded-2xl border border-white/20 shadow-xl"
+            alt="A Workpool board with today's tasks"
+            className="block mt-8 w-full max-w-[170px] mx-auto h-auto rounded-2xl border border-white/20 shadow-xl"
           />
         </div>
-        <p className="text-xs text-emerald-200/70">Part of the TestPool family · private to your company</p>
+        <p className="text-xs text-emerald-200/70">Workpool · part of the TestPool family · private to your company</p>
       </div>
 
       {/* Form side */}
@@ -177,10 +182,10 @@ export function TeamWorkSignInPage({onNavigate, returnTo}: Props) {
           </button>
           <button
             type="button"
-            onClick={() => onNavigate(`/teamwork?returnTo=${encodeURIComponent(destination)}`)}
+            onClick={() => onNavigate(`${wp.home}?returnTo=${encodeURIComponent(destination)}`)}
             className="text-sm font-semibold text-emerald-800 hover:underline cursor-pointer"
           >
-            About Team Work
+            About Workpool
           </button>
         </div>
 
@@ -188,26 +193,31 @@ export function TeamWorkSignInPage({onNavigate, returnTo}: Props) {
           <div className="w-full max-w-sm">
             <button
               type="button"
-              onClick={() => onNavigate(`/teamwork?returnTo=${encodeURIComponent(destination)}`)}
-              title="Team Work home"
+              onClick={() => onNavigate(`${wp.home}?returnTo=${encodeURIComponent(destination)}`)}
+              title="Workpool home"
               className="lg:hidden flex items-center gap-2.5 font-display text-lg font-bold mb-6 cursor-pointer"
             >
-              <BrandLogo size="sm" />
-              <span>Team Work</span>
+              <WorkpoolLogo size="sm" />
+              <span>Workpool</span>
             </button>
             <h2 className="font-display text-2xl font-extrabold">
-              {pendingGoogle ? 'Finish signing up' : mode === 'signup' ? 'Create your account' : 'Sign in to Team Work'}
+              {pendingGoogle ? 'Finish signing up' : mode === 'signup' ? 'Create your account' : 'Sign in to Workpool'}
             </h2>
+            {forReview && !pendingGoogle && (
+              <p className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">
+                You were sent a link to review work on a board. Sign in and it opens straight on the Review tab.
+              </p>
+            )}
             <p className="text-sm text-slate-500 mt-1">
               {pendingGoogle
-                ? 'Choose how you’ll use Team Work, then continue.'
-                : 'Use the same account for QA Testing and Team Work.'}
+                ? 'Choose how you’ll use Workpool, then continue.'
+                : 'Use the same account for QA Testing and Workpool.'}
             </p>
 
             {pendingGoogle ? (
               <form onSubmit={handleGoogleOnboarding} className="mt-6 space-y-4">
                 <div>
-                  <label className={labelClass} htmlFor="tw-role">I’ll use Team Work as…</label>
+                  <label className={labelClass} htmlFor="tw-role">I’ll use Workpool as…</label>
                   <select
                     id="tw-role"
                     value={role}
@@ -237,7 +247,7 @@ export function TeamWorkSignInPage({onNavigate, returnTo}: Props) {
                   className="w-full min-h-[48px] px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                 >
                   {busy && <Spinner className="w-4 h-4" />}
-                  Continue to Team Work
+                  Continue to Workpool
                 </button>
               </form>
             ) : (
@@ -306,7 +316,7 @@ export function TeamWorkSignInPage({onNavigate, returnTo}: Props) {
                   {mode === 'signup' && (
                     <>
                       <div>
-                        <label className={labelClass} htmlFor="tw-role2">I’ll use Team Work as…</label>
+                        <label className={labelClass} htmlFor="tw-role2">I’ll use Workpool as…</label>
                         <select
                           id="tw-role2"
                           value={role}
@@ -345,7 +355,7 @@ export function TeamWorkSignInPage({onNavigate, returnTo}: Props) {
                 <p className="text-sm text-slate-500 mt-5 text-center">
                   {mode === 'signin' ? (
                     <>
-                      New to Team Work?{' '}
+                      New to Workpool?{' '}
                       <button type="button" onClick={() => { setMode('signup'); setError(''); }} className="font-bold text-emerald-800 hover:underline cursor-pointer">
                         Create an account
                       </button>
@@ -365,7 +375,7 @@ export function TeamWorkSignInPage({onNavigate, returnTo}: Props) {
         </div>
 
         <p className="text-center text-[11px] text-slate-400 pb-2">
-          Team Work sign-in uses your normal TestPool account. No separate password to remember.
+          Workpool sign-in uses your normal TestPool account. No separate password to remember.
         </p>
       </div>
     </div>

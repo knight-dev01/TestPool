@@ -2,7 +2,7 @@ import {buildSheetValues} from '../src/lib/sheetValues.ts';
 import type {Campaign, CampaignSummary} from '../src/types/testpool.ts';
 
 const SHEETS_API = 'https://sheets.googleapis.com/v4/spreadsheets';
-const TABS = ['Payouts', 'Logs', 'Rules'];
+const TABS = ['Payouts', 'Logs', 'Rules', 'QAT', 'Test cases'];
 
 /** Tab name for A1 ranges: always single-quote it (names may contain ' · '). */
 function tabRange(tab: string, start = 'A1'): string {
@@ -64,7 +64,7 @@ export async function createCampaignSpreadsheetServer(
 }
 
 /**
- * Writes the Payouts, Logs and Rules tabs with the company Drive's own token,
+ * Writes the Payouts, Logs, Rules, QAT and Test cases tabs with the company Drive's own token,
  * so syncing no longer depends on an admin's browser being open. Mirrors the
  * browser writer so both produce the same sheet.
  */
@@ -124,7 +124,7 @@ export async function writeCampaignToSpreadsheet(
     throw new Error(`Could not clear the sheet before syncing (${clearRes.status}).`);
   }
 
-  const {payoutsRows, logRows, rulesRows} = buildSheetValues(campaign, summary);
+  const {payoutsRows, logRows, rulesRows, qatRows, caseRows} = buildSheetValues(campaign, summary);
   const updateRes = await fetch(
     `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}/values:batchUpdate`,
     {
@@ -136,6 +136,8 @@ export async function writeCampaignToSpreadsheet(
           {range: tabRange(tabs[0]), values: payoutsRows},
           {range: tabRange(tabs[1]), values: logRows},
           {range: tabRange(tabs[2]), values: rulesRows},
+          {range: tabRange(tabs[3]), values: qatRows},
+          {range: tabRange(tabs[4]), values: caseRows},
         ],
       }),
     },

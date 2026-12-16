@@ -504,6 +504,26 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
   }
 
   const [pdfBusy, setPdfBusy] = useState<string | null>(null);
+  const [bundleBusy, setBundleBusy] = useState(false);
+  const [bundleError, setBundleError] = useState('');
+  async function handleDownloadBundle() {
+    if (!campaign || !summary) return;
+    setBundleBusy(true);
+    setBundleError('');
+    try {
+      const {buildCampaignBundle} = await import('../lib/campaignBundle.ts');
+      const {blob, name} = await buildCampaignBundle(campaign, summary);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    } catch (e) {
+      setBundleError(e instanceof Error ? e.message : 'Could not build the bundle');
+    } finally {
+      setBundleBusy(false);
+    }
+  }
 
   async function handleExportAllPdf() {
     if (!campaign || !summary || pdfBusy) return;
@@ -726,6 +746,16 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
 
           <button
             type="button"
+            disabled={bundleBusy}
+            onClick={() => void handleDownloadBundle()}
+            className="min-h-[40px] px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50"
+          >
+            <Download className="w-4 h-4" />
+            {bundleBusy ? 'Bundling…' : 'Everything (.zip)'}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowClone(!showClone)}
             className="min-h-[40px] px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
           >
@@ -832,6 +862,26 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       )}
 
       <ArchivedBanner campaign={campaign} />
+      {campaign.endDate < getLocalDateString() && (
+        <section className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold text-emerald-900">Campaign ended {campaign.endDate}: everything is saved.</p>
+            <p className="text-xs text-emerald-800">
+              Download it all in one file: payouts, every log, the daily QAT sheet, test cases, day-by-day activity,
+              evidence links, the submissions PDF and the raw data.
+            </p>
+            {bundleError && <p className="mt-1 text-xs font-semibold text-rose-700">{bundleError}</p>}
+          </div>
+          <button
+            type="button"
+            disabled={bundleBusy}
+            onClick={() => void handleDownloadBundle()}
+            className="min-h-[44px] rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Download className="h-4 w-4" /> {bundleBusy ? 'Bundling…' : 'Download everything (.zip)'}
+          </button>
+        </section>
+      )}
       <ArchiveSettings campaign={campaign} onChange={setCampaign} />
 
       {/* Segmented Workspace Tabs: Logs Review vs Calculations & Sharing */}

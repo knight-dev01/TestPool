@@ -8,7 +8,7 @@ const MAX_LINES = 5;
 /**
  * Admins: the company's labelled WhatsApp numbers for reporting work (the
  * boss, a daily-reports line, IT support…). Any admin in the company can set
- * them. Staff get a "Chat on WhatsApp" button for each, on Team Work boards
+ * them. Staff get a "Chat on WhatsApp" button for each, on Workpool boards
  * and their home; each button opens a chat with that number.
  */
 export function CompanyWhatsAppCard() {
@@ -59,7 +59,7 @@ export function CompanyWhatsAppCard() {
       <div>
         <h3 className="text-sm font-bold text-slate-900">Company WhatsApp numbers</h3>
         <p className="text-xs text-slate-500">
-          For reporting work. Your staff see a “Chat on WhatsApp” button for each number on their Team Work boards and
+          For reporting work. Your staff see a “Chat on WhatsApp” button for each number on their Workpool boards and
           their home page. Any admin can change these.
         </p>
       </div>

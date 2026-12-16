@@ -61,7 +61,7 @@ export function WaitingArt({className = 'w-48 h-auto', ...p}: Props) {
   return <Scene name="waiting" className={className} {...p} />;
 }
 
-/** Ticking off today's tasks (Team Work). */
+/** Ticking off today's tasks (Workpool). */
 export function WorkLogArt({className = 'w-56 h-auto', ...p}: Props) {
   return <Scene name="worklog" className={className} {...p} />;
 }

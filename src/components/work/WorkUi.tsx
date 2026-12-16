@@ -1,4 +1,4 @@
-/** Small building blocks shared by the Team Work screens (mobile first). */
+/** Small building blocks shared by the Workpool screens (mobile first). */
 import {X} from 'lucide-react';
 import {type ReactNode, useEffect} from 'react';
 import type {WorkItemStatus, WorkTaskRepeat} from '../../types/work.ts';

@@ -1,8 +1,8 @@
 import {cleanPastedUrl} from './url.ts';
 /** QA Testing (campaigns) version. */
-export const PLATFORM_VERSION = 'v1.32.2';
-/** Team Work (daily task boards) has its own version line. */
-export const TEAM_WORK_VERSION = 'v1.2.3';
+export const PLATFORM_VERSION = 'v1.33.0';
+/** Workpool (daily task boards) has its own version line. */
+export const WORKPOOL_VERSION = 'v1.3.0';
 
 export function isValidGoogleDriveUrl(raw: string): boolean {
   const trimmed = cleanPastedUrl(raw);

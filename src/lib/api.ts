@@ -670,6 +670,49 @@ export async function uploadAssignmentFileApi(
   return {fileId: ((await proxied.json()) as {id: string}).id};
 }
 
+/**
+ * Workpool: uploads one proof file for a log into the company Drive.
+ * Same direct-to-Google flow as QA evidence, with the proxy fallback.
+ */
+export async function uploadWorkFileApi(
+  boardId: string,
+  file: File,
+  onProgress?: (pct: number) => void,
+): Promise<{fileId: string}> {
+  const res = await fetch('/api/work/upload-session', {
+    method: 'POST',
+    headers: await authHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify({
+      boardId,
+      fileName: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      size: file.size,
+    }),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Could not start upload'));
+  const {uploadUrl, ticket} = (await res.json()) as {uploadUrl: string; ticket: string};
+
+  const direct = await putToGoogle(uploadUrl, file, onProgress);
+  if (direct !== 'network') return {fileId: direct.id};
+
+  if (file.size > PROXY_MAX_BYTES) {
+    throw new Error('Upload was blocked by the network. Check your connection and try again.');
+  }
+  const proxied = await fetch('/api/evidence/upload-proxy', {
+    method: 'POST',
+    headers: await authHeaders({
+      'Content-Type': 'application/octet-stream',
+      'X-Upload-Url': uploadUrl,
+      'X-Upload-Ticket': ticket,
+      'X-File-Type': file.type || 'application/octet-stream',
+    }),
+    body: file,
+  });
+  if (!proxied.ok) throw new Error(await parseError(proxied, 'Upload failed'));
+  onProgress?.(100);
+  return {fileId: ((await proxied.json()) as {id: string}).id};
+}
+
 // -------------------------------------------------------------- co-admins ---
 
 export type CompanyAdmin = AuthUser & {isPrimary: boolean};

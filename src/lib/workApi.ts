@@ -1,4 +1,4 @@
-/** Browser client for the Team Work API (server/workRoutes.ts). */
+/** Browser client for the Workpool API (server/workRoutes.ts). */
 import {getAuthToken} from './auth.ts';
 import type {
   MyWorkTask,
@@ -76,6 +76,8 @@ export interface BoardInput {
   workTypes?: Partial<WorkType>[];
   rules?: WorkRules;
   teams?: string[];
+  /** With teams: a department being renamed (people and tasks follow it). */
+  renameTeam?: {from: string; to: string};
   /** Whole company (default true). False = only memberIds. */
   autoJoin?: boolean;
   /** Company accounts to start with when autoJoin is false. */
@@ -88,6 +90,10 @@ export interface TaskInput {
   points: number;
   assigneeIds?: string[];
   forEveryone?: boolean;
+  departments?: string[];
+  /** Quantity target per occurrence (0/unset = plain task). */
+  target?: number;
+  completionBonus?: number;
   repeat: WorkTaskRepeat;
   dueDate?: string;
   workTypeId?: string;

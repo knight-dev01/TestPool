@@ -21,9 +21,11 @@ import {useEffect, useState} from 'react';
 import {fetchCampaigns, setCompanyHideMoneyApi} from '../lib/api.ts';
 import {setCurrentUserHideMoney, signOutAccount, useAuth} from '../lib/auth.ts';
 import {useMoneyHidden} from '../lib/money.ts';
-import {PLATFORM_VERSION, TEAM_WORK_VERSION} from '../lib/versioning.ts';
+import {PLATFORM_VERSION, WORKPOOL_VERSION} from '../lib/versioning.ts';
 import type {TesterRole} from '../types/testpool.ts';
 import {BrandLogo} from './BrandLogo.tsx';
+import {WorkpoolLogo} from './work/WorkpoolBrand.tsx';
+import {wp} from '../lib/workpoolLinks.ts';
 import {NotificationBell} from './NotificationBell.tsx';
 import {ThemeSwitcher} from './ThemeEffects.tsx';
 
@@ -121,8 +123,8 @@ export function AppShell({
   const inWork = activeTab === 'work';
   const mobileTabs: MobileTab[] = inWork
     ? [
-        {key: 'home', label: 'Company', path: isAdminAccount ? '/?view=work' : '/my', icon: <Home className={icon} />, active: false},
-        {key: 'boards', label: 'Boards', path: '/work', icon: <ClipboardCheck className={icon} />, primary: true, active: false},
+        {key: 'home', label: 'Company', path: isAdminAccount ? '/' : '/my', icon: <Home className={icon} />, active: false},
+        {key: 'boards', label: 'Boards', path: wp.boards, icon: <ClipboardCheck className={icon} />, primary: true, active: false},
         {key: 'guide', label: 'Guide', path: '/guide?product=work', icon: <BookOpen className={icon} />, active: false},
       ]
     : campaignId
@@ -238,38 +240,35 @@ export function AppShell({
           {/* Zone 1: Brand mark + wordmark */}
           <button
             type="button"
-            onClick={() => onNavigate(homePath)}
+            onClick={() => onNavigate(inWork ? wp.boards : homePath)}
             className="flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
           >
-            <BrandLogo size="sm" />
-            <span>TestPool</span>
+            {inWork ? <WorkpoolLogo size="sm" /> : <BrandLogo size="sm" />}
+            <span>{inWork ? 'Workpool' : 'TestPool'}</span>
           </button>
           {/* Version pill: always visible, opens the guide and changelog. */}
           <button
             type="button"
             onClick={() => onNavigate(activeTab === 'work' ? '/guide?product=work' : '/guide')}
             className="font-mono-num text-[11px] font-semibold text-slate-500 hover:text-slate-900 px-2 py-0.5 -ml-1 rounded-md border border-slate-200 bg-slate-50 cursor-pointer transition-colors shrink-0"
-            title={activeTab === 'work' ? 'Team Work version history' : 'QA Testing version history'}
+            title={activeTab === 'work' ? 'Workpool version history' : 'QA Testing version history'}
           >
-            {activeTab === 'work' ? TEAM_WORK_VERSION : PLATFORM_VERSION}
+            {activeTab === 'work' ? WORKPOOL_VERSION : PLATFORM_VERSION}
           </button>
 
           {/* Zone 2: Concise single-line nav links (desktop, separated by role) */}
           {inWork ? (
-            <nav aria-label="Team Work Navigation" className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-500">
-              <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-sm font-semibold text-emerald-800">
-                <ClipboardCheck className="w-4 h-4" /> Team Work
-              </span>
+            <nav aria-label="Workpool Navigation" className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-500">
               <button
                 type="button"
-                onClick={() => onNavigate('/work')}
+                onClick={() => onNavigate(wp.boards)}
                 className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-slate-900 hover:border-slate-300 transition-colors cursor-pointer"
               >
                 All boards
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate(isAdminAccount ? '/?view=work' : '/my')}
+                onClick={() => onNavigate(isAdminAccount ? '/' : '/my')}
                 className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-slate-900 hover:border-slate-300 transition-colors cursor-pointer"
               >
                 Company home
@@ -389,11 +388,11 @@ export function AppShell({
               )}
               <button
                 type="button"
-                onClick={() => onNavigate('/teamwork')}
-                title="Team Work — its own site for daily task boards"
+                onClick={() => onNavigate(wp.home)}
+                title="Workpool — its own site for daily task boards"
                 className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-slate-900 hover:border-slate-300 transition-colors cursor-pointer"
               >
-                Team Work
+                Workpool
               </button>
               <button
                 type="button"
@@ -519,11 +518,11 @@ export function AppShell({
                           type="button"
                           onClick={() => {
                             setAvatarOpen(false);
-                            onNavigate('/teamwork');
+                            onNavigate(wp.home);
                           }}
                           className="w-full text-left px-3 py-2 rounded-xl text-sm text-slate-800 hover:bg-slate-100 cursor-pointer"
                         >
-                          Team Work
+                          Workpool
                         </button>
                         <button
                           type="button"
@@ -550,7 +549,7 @@ export function AppShell({
                         </button>
                       </div>
                       <p className="font-mono-num text-[10px] text-slate-400 px-3 pt-1.5 pb-1">
-                        QA {PLATFORM_VERSION} · Team Work {TEAM_WORK_VERSION}
+                        QA {PLATFORM_VERSION} · Workpool {WORKPOOL_VERSION}
                       </p>
                     </div>
                   </>

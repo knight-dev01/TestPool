@@ -1,8 +1,10 @@
 import {CuteLoader} from './components/CuteLoader.tsx';
+import {WorkpoolLoader} from './components/work/WorkpoolBrand.tsx';
 import {Suspense, lazy, useCallback, useEffect, useState} from 'react';
 import {useAuth} from './lib/auth.ts';
 import {useMoneyHidden} from './lib/money.ts';
 import {isCompactWindow} from './lib/sideBySide.ts';
+import {isWorkpoolReturnPath, legacyWorkpoolPath, wp} from './lib/workpoolLinks.ts';
 
 /*
  * Every page is its own chunk, loaded when first opened, so a tester opening
@@ -28,21 +30,28 @@ const UserPage = page(() => import('./pages/UserPage.tsx'), 'UserPage');
 const WorkHomePage = page(() => import('./pages/work/WorkHomePage.tsx'), 'WorkHomePage');
 const WorkBoardPage = page(() => import('./pages/work/WorkBoardPage.tsx'), 'WorkBoardPage');
 const WorkJoinPage = page(() => import('./pages/work/WorkJoinPage.tsx'), 'WorkJoinPage');
-const TeamWorkLandingPage = page(
-  () => import('./pages/work/TeamWorkLandingPage.tsx'),
-  'TeamWorkLandingPage',
+const WorkpoolLandingPage = page(
+  () => import('./pages/work/WorkpoolLandingPage.tsx'),
+  'WorkpoolLandingPage',
 );
-const TeamWorkSignInPage = page(
-  () => import('./pages/work/TeamWorkSignInPage.tsx'),
-  'TeamWorkSignInPage',
+const WorkpoolSignInPage = page(
+  () => import('./pages/work/WorkpoolSignInPage.tsx'),
+  'WorkpoolSignInPage',
 );
 /** Same key as WorkJoinPage's PENDING_WORK_INVITE (kept here so the page stays lazy). */
 const PENDING_WORK_INVITE = 'tp-pending-work-invite';
 
 function FullPageLoader() {
+  // Workpool links get Workpool's own loader (ripples + buoy); the rest keep the bubbles.
+  const p = typeof window === 'undefined' ? '' : window.location.pathname;
+  const workpool = /^\/(workpool|work|w|teamwork)(\/|$)/.test(p);
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
-      <CuteLoader className="w-full max-w-md min-h-[220px]" />
+      {workpool ? (
+        <WorkpoolLoader className="w-full max-w-md min-h-[220px]" />
+      ) : (
+        <CuteLoader className="w-full max-w-md min-h-[220px]" />
+      )}
     </div>
   );
 }
@@ -59,16 +68,22 @@ function AppRoutes() {
   const {ready, user, pendingGoogle} = useAuth();
   // Full route (path + query); pathname derived below so ?edit= etc. never
   // break route matching.
-  const [route, setRoute] = useState<string>(() =>
-    typeof window === 'undefined' ? '/' : window.location.pathname + window.location.search,
-  );
+  const [route, setRoute] = useState<string>(() => {
+    if (typeof window === 'undefined') return '/';
+    const here = window.location.pathname + window.location.search;
+    // Older links (/work, /w/<code>, /teamwork) open their Workpool page.
+    const moved = legacyWorkpoolPath(here);
+    if (moved) window.history.replaceState(window.history.state, '', moved);
+    return moved ?? here;
+  });
   const pathname = route.split('?')[0];
   // Re-render every screen when amounts are shown or hidden, so the whole
   // page swaps between figures and ₦••• at once.
   useMoneyHidden();
 
   const navigate = useCallback((nextPath: string) => {
-    const normalized = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;
+    const raw = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;
+    const normalized = legacyWorkpoolPath(raw) ?? raw;
     const current = window.location.pathname + window.location.search;
     if (normalized !== current) {
       // tp marks in-app history entries, so back arrows know it's safe to go back.
@@ -80,7 +95,10 @@ function AppRoutes() {
 
   useEffect(() => {
     const onPopState = () => {
-      setRoute(window.location.pathname + window.location.search);
+      const here = window.location.pathname + window.location.search;
+      const moved = legacyWorkpoolPath(here);
+      if (moved) window.history.replaceState(window.history.state, '', moved);
+      setRoute(moved ?? here);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -88,19 +106,36 @@ function AppRoutes() {
 
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
 
-  // Signed in on /signin (e.g. right after signing in): go home, or back to
-  // the Team Work invite they opened before signing in.
+  // Workpool pages show the Workpool mark in the browser tab.
   useEffect(() => {
-    if (user && (cleanPath === '/signin' || cleanPath === '/' || cleanPath === '/teamwork/signin')) {
+    const inWorkpool = cleanPath === '/workpool' || cleanPath.startsWith('/workpool/');
+    document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]').forEach((link) => {
+      if (link.dataset.tpHref === undefined) {
+        link.dataset.tpHref = link.getAttribute('href') || '';
+        link.dataset.tpType = link.getAttribute('type') || '';
+      }
+      const want = inWorkpool ? '/workpool-icon.svg' : link.dataset.tpHref;
+      if (link.getAttribute('href') !== want) link.setAttribute('href', want);
+      const type = inWorkpool ? 'image/svg+xml' : link.dataset.tpType;
+      if (type) link.setAttribute('type', type);
+      else link.removeAttribute('type');
+    });
+  }, [cleanPath]);
+
+  // Signed in on /signin (e.g. right after signing in): go home, or back to
+  // the Workpool invite they opened before signing in.
+  useEffect(() => {
+    if (user && (cleanPath === '/signin' || cleanPath === '/' || cleanPath === wp.signin)) {
       const pendingInvite = sessionStorage.getItem(PENDING_WORK_INVITE);
       if (pendingInvite) {
         sessionStorage.removeItem(PENDING_WORK_INVITE);
-        const to = `/w/${encodeURIComponent(pendingInvite)}`;
+        const to = wp.join(pendingInvite);
         window.history.replaceState({}, '', to);
         setRoute(to);
       } else if (sessionStorage.getItem('tp-after-signin')) {
-        // e.g. "Open Team Work" on the website: land there after signing in.
-        const to = sessionStorage.getItem('tp-after-signin') || '/';
+        // e.g. "Open Workpool" on the website: land there after signing in.
+        const stored = sessionStorage.getItem('tp-after-signin') || '/';
+        const to = legacyWorkpoolPath(stored) ?? stored;
         sessionStorage.removeItem('tp-after-signin');
         window.history.replaceState({}, '', to);
         setRoute(to);
@@ -111,7 +146,7 @@ function AppRoutes() {
     }
   }, [user, cleanPath]);
 
-  const workInviteMatch = cleanPath.match(/^\/w\/([^/]+)$/);
+  const workInviteMatch = cleanPath.match(/^\/workpool\/join\/([^/]+)$/);
 
   // Extract invite code hint if arriving on a quick link while signed out
   const joinMatch = cleanPath.match(/^\/(?:join|j)\/([^/]+)$/);
@@ -127,7 +162,8 @@ function AppRoutes() {
     'user',
     'guide',
     'changelog',
-    // Team Work: /work (boards), /w/<code> (invites), /teamwork (its own site).
+    // Workpool lives under /workpool; older paths redirect to it.
+    'workpool',
     'work',
     'w',
     'teamwork',
@@ -147,37 +183,30 @@ function AppRoutes() {
     return <FullPageLoader />;
   }
 
-  // Where a Team Work sign-in should land afterwards: an explicit ?returnTo=,
+  // Where a Workpool sign-in should land afterwards: an explicit ?returnTo=,
   // a stored tp-after-signin (set by the landing page), else the boards list.
-  const storedAfterSignin = sessionStorage.getItem('tp-after-signin');
-  const workReturnTo =
-    (storedAfterSignin &&
-    (storedAfterSignin === '/work' ||
-      storedAfterSignin.startsWith('/work/') ||
-      storedAfterSignin.startsWith('/w/'))
-      ? storedAfterSignin
-      : undefined) || '/work';
+  const storedRaw = sessionStorage.getItem('tp-after-signin');
+  const storedAfterSignin = storedRaw ? (legacyWorkpoolPath(storedRaw) ?? storedRaw) : null;
+  const workReturnTo = isWorkpoolReturnPath(storedAfterSignin) ? storedAfterSignin : wp.boards;
+  const returnToParam = () => {
+    const rt = new URLSearchParams(route.split('?')[1] || '').get('returnTo');
+    const mapped = rt ? (legacyWorkpoolPath(rt) ?? rt) : null;
+    return isWorkpoolReturnPath(mapped) ? mapped : undefined;
+  };
 
   if (!user) {
-    // Signed-out visitors to the home page get the website; Team Work has its
+    // Signed-out visitors to the home page get the website; Workpool has its
     // own public page + sign-in; everything else goes to the QA sign-in screen.
-    // A deep link into /work lands on the Team Work page first (keeping the
-    // board as returnTo), which then leads into sign-in.
-    if (cleanPath === '/teamwork') {
-      const rt = new URLSearchParams(route.split('?')[1] || '').get('returnTo');
-      return (
-        <TeamWorkLandingPage
-          signedIn={false}
-          returnTo={rt && (rt === '/work' || rt.startsWith('/work/') || rt.startsWith('/w/')) ? rt : undefined}
-          onNavigate={navigate}
-        />
-      );
+    // A deep link into a board (e.g. a reviewer link) lands on the Workpool
+    // page first, keeping the board as returnTo, which then leads into sign-in.
+    if (cleanPath === wp.home) {
+      return <WorkpoolLandingPage signedIn={false} returnTo={returnToParam()} onNavigate={navigate} />;
     }
-    if (cleanPath === '/teamwork/signin') {
-      return <TeamWorkSignInPage returnTo={workReturnTo} onNavigate={navigate} />;
+    if (cleanPath === wp.signin) {
+      return <WorkpoolSignInPage returnTo={returnToParam() ?? workReturnTo} onNavigate={navigate} />;
     }
-    if (cleanPath === '/work' || cleanPath.startsWith('/work/')) {
-      return <TeamWorkLandingPage signedIn={false} returnTo={route} onNavigate={navigate} />;
+    if (cleanPath === wp.boards || cleanPath.startsWith(`${wp.boards}/`)) {
+      return <WorkpoolLandingPage signedIn={false} returnTo={route} onNavigate={navigate} />;
     }
     if (cleanPath === '/' && !pendingGoogle) {
       return <SitePage onNavigate={navigate} />;
@@ -210,20 +239,20 @@ function AppRoutes() {
     );
   }
 
-  // Team Work: its own public page + sign-in, boards, and invites.
-  if (cleanPath === '/teamwork') {
-    return <TeamWorkLandingPage signedIn onNavigate={navigate} />;
+  // Workpool: its own public page + sign-in, boards, and invites.
+  if (cleanPath === wp.home) {
+    return <WorkpoolLandingPage signedIn onNavigate={navigate} />;
   }
-  if (cleanPath === '/teamwork/signin') {
-    return <TeamWorkSignInPage returnTo={workReturnTo} onNavigate={navigate} />;
+  if (cleanPath === wp.signin) {
+    return <WorkpoolSignInPage returnTo={returnToParam() ?? workReturnTo} onNavigate={navigate} />;
   }
   if (workInviteMatch) {
     return <WorkJoinPage code={decodeURIComponent(workInviteMatch[1])} signedIn onNavigate={navigate} />;
   }
-  if (cleanPath === '/work') {
+  if (cleanPath === wp.boards) {
     return <WorkHomePage onNavigate={navigate} />;
   }
-  const workBoardMatch = cleanPath.match(/^\/work\/([^/]+)$/);
+  const workBoardMatch = cleanPath.match(/^\/workpool\/boards\/([^/]+)$/);
   if (workBoardMatch) {
     return <WorkBoardPage boardId={decodeURIComponent(workBoardMatch[1])} onNavigate={navigate} />;
   }

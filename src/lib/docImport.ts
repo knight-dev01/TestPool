@@ -12,6 +12,8 @@ export interface ImportedCase {
   expected?: string;
   priority?: string;
   details?: string;
+  /** Tester's name, from a file that says who tests each case. */
+  assignee?: string;
 }
 
 export type CaseField = keyof ImportedCase | 'ignore';
@@ -195,45 +197,131 @@ export function parseCsv(text: string): ParsedDoc {
 
 /* ----------------------------------------------------------------- json */
 
-/** JSON made by an AI: an array of cases (or {cases: [...]}) with loose key names. */
+/**
+ * TestPool's QAT import format. Admins copy it (or the ready-made AI prompt
+ * that contains it); a file must follow it exactly or nothing is imported,
+ * and every problem is listed by case so it can be fixed in one go.
+ */
+export const QAT_JSON_FORMAT = 'testpool-qat-v1';
+
+export const QAT_JSON_EXAMPLE = `{
+  "format": "${QAT_JSON_FORMAT}",
+  "cases": [
+    {
+      "caseId": "TC-001",
+      "title": "Log in with a valid email and password",
+      "module": "Login",
+      "steps": ["Open the app", "Enter a valid email and password", "Tap Sign in"],
+      "expected": "The home screen opens",
+      "priority": "High",
+      "assignee": "Kemi Adeyemi"
+    }
+  ]
+}`;
+
+const CASE_KEYS = ['caseId', 'title', 'module', 'steps', 'expected', 'priority', 'assignee'] as const;
+const PRIORITIES = ['High', 'Medium', 'Low'];
+
+export class CasesJsonError extends Error {
+  constructor(public problems: string[]) {
+    super(problems.length === 1 ? problems[0] : `${problems.length} problems in the JSON`);
+  }
+}
+
+/**
+ * Reads JSON in the TestPool QAT format, strictly. Throws CasesJsonError
+ * listing every problem (wrong top level, unknown keys, missing or wrong
+ * values, duplicate IDs) so nothing half-imports.
+ */
 export function parseCasesJson(text: string): ImportedCase[] {
-  const cleaned = text.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+  // AIs often wrap JSON in ``` fences; that's the only thing forgiven.
+  const cleaned = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
   let data: unknown;
   try {
     data = JSON.parse(cleaned);
-  } catch {
-    throw new Error('That is not valid JSON. Paste exactly what the AI returned.');
+  } catch (e) {
+    throw new CasesJsonError([`Not valid JSON: ${e instanceof Error ? e.message : 'could not read it'}. Paste exactly what the AI returned.`]);
   }
-  const list = Array.isArray(data)
-    ? data
-    : Array.isArray((data as {cases?: unknown}).cases)
-      ? (data as {cases: unknown[]}).cases
-      : Array.isArray((data as {testCases?: unknown}).testCases)
-        ? (data as {testCases: unknown[]}).testCases
-        : null;
-  if (!list) throw new Error('Expected a list of test cases.');
-  const pick = (o: Record<string, unknown>, keys: string[]) => {
-    for (const [k, v] of Object.entries(o)) {
-      if (keys.includes(k.toLowerCase().replace(/[^a-z]/g, '')) && v != null) {
-        return Array.isArray(v) ? v.map(String).join('\n') : String(v);
-      }
+  const top = data as {format?: unknown; cases?: unknown};
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new CasesJsonError([`The JSON must be an object: { "format": "${QAT_JSON_FORMAT}", "cases": [ … ] }.`]);
+  }
+  const problems: string[] = [];
+  for (const k of Object.keys(top)) {
+    if (k !== 'format' && k !== 'cases') problems.push(`Unknown top-level key "${k}". Only "format" and "cases" are allowed.`);
+  }
+  if (top.format !== QAT_JSON_FORMAT) problems.push(`"format" must be "${QAT_JSON_FORMAT}".`);
+  if (!Array.isArray(top.cases)) {
+    problems.push('"cases" must be a list.');
+    throw new CasesJsonError(problems);
+  }
+  if (top.cases.length === 0) problems.push('"cases" is empty.');
+  if (top.cases.length > 2000) problems.push('At most 2000 cases per import.');
+
+  const seen = new Map<string, number>();
+  const out: ImportedCase[] = [];
+  top.cases.slice(0, 2000).forEach((raw, i) => {
+    const where = `Case ${i + 1}`;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      problems.push(`${where}: must be an object.`);
+      return;
     }
-    return '';
-  };
-  return list
-    .map((raw) => {
-      const o = (raw || {}) as Record<string, unknown>;
-      return {
-        caseId: pick(o, ['caseid', 'id', 'tcid', 'testcaseid', 'testcase']),
-        title: pick(o, ['title', 'name', 'summary', 'testtitle', 'scenario', 'description']),
-        module: pick(o, ['module', 'feature', 'area', 'component']),
-        steps: pick(o, ['steps', 'teststeps', 'procedure']),
-        expected: pick(o, ['expected', 'expectedresult', 'expectedoutput', 'expectedoutcome']),
-        priority: pick(o, ['priority', 'severity']),
-      };
-    })
-    .filter((c) => c.title || c.caseId)
-    .map((c) => ({...c, title: c.title || c.caseId}));
+    const o = raw as Record<string, unknown>;
+    const name = typeof o.caseId === 'string' && o.caseId.trim() ? `${where} (${o.caseId.trim()})` : where;
+    for (const k of Object.keys(o)) {
+      if (!(CASE_KEYS as readonly string[]).includes(k)) problems.push(`${name}: unknown key "${k}".`);
+    }
+    const text = (k: string, max: number, required: boolean): string => {
+      const v = o[k];
+      if (v === undefined || v === null) {
+        if (required) problems.push(`${name}: "${k}" is missing.`);
+        return '';
+      }
+      if (typeof v !== 'string') {
+        problems.push(`${name}: "${k}" must be text.`);
+        return '';
+      }
+      const t = v.trim();
+      if (required && !t) problems.push(`${name}: "${k}" is empty.`);
+      if (t.length > max) problems.push(`${name}: "${k}" is longer than ${max} characters.`);
+      return t;
+    };
+    const caseId = text('caseId', 60, true);
+    const title = text('title', 120, true);
+    const module = text('module', 80, false);
+    const expected = text('expected', 600, false);
+    const assignee = text('assignee', 80, false);
+    let steps = '';
+    if (o.steps !== undefined && o.steps !== null) {
+      if (typeof o.steps === 'string') steps = o.steps.trim();
+      else if (Array.isArray(o.steps) && o.steps.every((x) => typeof x === 'string')) {
+        steps = (o.steps as string[]).map((x, n) => `${n + 1}. ${x.trim()}`).join('\n');
+      } else problems.push(`${name}: "steps" must be text or a list of text.`);
+      if (steps.length > 1200) problems.push(`${name}: "steps" is longer than 1200 characters.`);
+    }
+    let priority = '';
+    if (o.priority !== undefined && o.priority !== null) {
+      if (typeof o.priority !== 'string' || !PRIORITIES.includes(o.priority)) {
+        problems.push(`${name}: "priority" must be "High", "Medium" or "Low".`);
+      } else priority = o.priority;
+    }
+    if (caseId) {
+      const key = caseId.toLowerCase();
+      if (seen.has(key)) problems.push(`${name}: same caseId as case ${seen.get(key)! + 1}.`);
+      else seen.set(key, i);
+    }
+    out.push({
+      caseId,
+      title,
+      ...(module ? {module} : {}),
+      ...(steps ? {steps} : {}),
+      ...(expected ? {expected} : {}),
+      ...(priority ? {priority} : {}),
+      ...(assignee ? {assignee} : {}),
+    });
+  });
+  if (problems.length) throw new CasesJsonError(problems);
+  return out;
 }
 
 /* -------------------------------------------------------------- mapping */
@@ -276,16 +364,36 @@ export function rowsToCases(table: ParsedTable, mapping: CaseField[]): ImportedC
     .map((c) => ({...c, title: (c.title || c.caseId || '').slice(0, 120)}) as ImportedCase);
 }
 
-/** Prompt to give any AI along with the document, so it returns importable JSON. */
-export const AI_IMPORT_PROMPT = `Read the attached test case document and return ONLY a JSON array, no other text.
-One object per test case, with these keys:
-  "caseId"   - the test case ID (e.g. "TC-001"); make one up in order if missing
-  "title"    - a short name for the test case
-  "module"   - the feature or screen it belongs to
-  "steps"    - the steps, one per line
-  "expected" - the expected result
-  "priority" - High, Medium or Low
-Keep the wording from the document. Do not skip any test case.`;
+/**
+ * The instruction to give any AI with the test case document. It contains the
+ * exact format, so the JSON it returns can be imported as it is. Tester names
+ * (no emails) are included so the AI can fill "assignee" if asked to.
+ */
+export function buildAiImportPrompt(testerNames: string[] = []): string {
+  return `Read the attached test case document and turn it into JSON for TestPool.
+Return ONLY the JSON below, with no other text before or after it.
+
+Use exactly this format (same key names, same spelling, nothing extra):
+${QAT_JSON_EXAMPLE}
+
+Rules:
+- "format" must be "${QAT_JSON_FORMAT}".
+- One object in "cases" per test case. Do not skip any; do not invent new ones.
+- "caseId" (required): the document's test case ID; if it has none, number them TC-001, TC-002, …
+  Every caseId must be different.
+- "title" (required): a short name for the case, at most 120 characters.
+- "module", "steps", "expected" (optional): keep the document's wording. "steps" is a list, one step per item.
+- "priority" (optional): exactly "High", "Medium" or "Low".
+- "assignee" (optional): ${
+    testerNames.length
+      ? `only if the document says who tests the case, or you are asked to share the cases out. Use one of these exact names: ${testerNames.map((n) => `"${n}"`).join(', ')}.`
+      : 'leave it out.'
+  }
+- Leave out a key rather than writing null or an empty string.`;
+}
+
+/** The plain prompt (no tester names), kept for older callers. */
+export const AI_IMPORT_PROMPT = buildAiImportPrompt();
 
 export async function parseImportFile(file: File): Promise<ParsedDoc | {cases: ImportedCase[]}> {
   const name = file.name.toLowerCase();

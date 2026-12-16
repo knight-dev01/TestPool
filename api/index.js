@@ -720,6 +720,9 @@ function qatRowsForDay(c, day) {
     const doneUpTo = (d) => [...firsts.entries()].filter(([k, f]) => f.date <= d && isAssigned(k)).length;
     const doneOn = [...firsts.entries()].filter(([, f]) => f.date === day);
     const doneAssignedOn = doneOn.filter(([k]) => isAssigned(k)).length;
+    const waitingKeys = new Set(
+      c.logs.filter((l) => l.testerId === t.id && l.reviewStatus === "pending" && l.date <= day).map((l) => caseKeyOf(l, tasks)).filter((k) => isAssigned(k) && !(firsts.get(k) && firsts.get(k).date <= day))
+    );
     const prev = addDaysToDateStr(day, -1);
     const broughtForward = day <= c.startDate ? 0 : Math.max(0, assignedUpTo(prev) - doneUpTo(prev));
     const additions = assignedUpTo(day) - (day <= c.startDate ? 0 : assignedUpTo(prev));
@@ -744,7 +747,9 @@ function qatRowsForDay(c, day) {
         0
       ),
       completion: qatCount > 0 ? Math.min(100, Math.round(doneUpTo(day) / qatCount * 100)) : null,
-      extras: doneOn.filter(([k]) => !isAssigned(k)).length
+      extras: doneOn.filter(([k]) => !isAssigned(k)).length,
+      doneToDate: doneUpTo(day),
+      waiting: waitingKeys.size
     };
   });
 }
@@ -1053,8 +1058,13 @@ function buildPeriodRecord(sprint, allStats, window2, closedBy, today = getLocal
     }))
   };
 }
-function isAssignedTo(task, memberId) {
-  return Boolean(task.forEveryone) || task.assigneeIds.includes(memberId);
+function isAssignedTo(task, memberId, department) {
+  return Boolean(task.forEveryone) || task.assigneeIds.includes(memberId) || Boolean(department && task.departments?.includes(department));
+}
+function suggestedTaskPoints(task, quantity, approvedBefore = 0) {
+  if (!task.target) return task.points;
+  const bonus = task.completionBonus && approvedBefore < task.target && approvedBefore + quantity >= task.target ? task.completionBonus : 0;
+  return task.points * quantity + bonus;
 }
 function taskOccurrence(task, date) {
   switch (task.repeat) {
@@ -1453,897 +1463,6 @@ function getWorkStorage(projectId) {
   return workStoragePromise;
 }
 
-// server/workRoutes.ts
-var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-var str = (v, max) => String(v ?? "").trim().slice(0, max);
-var int = (v, min, max, fallback) => {
-  const n = Math.round(Number(v));
-  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
-};
-var isDate = (v) => typeof v === "string" && DATE_RE.test(v);
-function readWorkTypes(raw, existing = []) {
-  if (!Array.isArray(raw)) throw new WorkError(400, "Add at least one work type");
-  const types = raw.slice(0, WORK_LIMITS.maxWorkTypes).map((t) => {
-    const label = str(t?.label, 60);
-    if (!label) throw new WorkError(400, "Every work type needs a name");
-    const keep = existing.find((e) => e.id === t?.id);
-    return {
-      id: keep?.id || generateId("wt"),
-      label,
-      points: int(t?.points, 0, 1e4, 10),
-      ...str(t?.hint, 120) ? { hint: str(t?.hint, 120) } : {},
-      ...t?.requiresEvidence ? { requiresEvidence: true } : {},
-      ...str(t?.icon, 30) ? { icon: str(t?.icon, 30) } : {}
-    };
-  });
-  if (types.length === 0) throw new WorkError(400, "Add at least one work type");
-  return types;
-}
-function readRules(raw, base = {}) {
-  const r = raw ?? {};
-  return {
-    minActiveDays: int(r.minActiveDays ?? base.minActiveDays, 0, 366, 0),
-    minApproved: int(r.minApproved ?? base.minApproved, 0, 1e4, 0),
-    maxPerDay: int(r.maxPerDay ?? base.maxPerDay, 1, 500, WORK_LIMITS.defaultMaxPerDay),
-    closeGraceDays: int(r.closeGraceDays ?? base.closeGraceDays, 0, 14, 3),
-    allowOtherWork: (r.allowOtherWork ?? base.allowOtherWork) !== false
-  };
-}
-function readSchedule(body, current) {
-  const cadence = (body.cadence ?? current?.cadence ?? "ongoing") === "sprint" ? "sprint" : "ongoing";
-  const period = (body.period ?? current?.period ?? "month") === "week" ? "week" : "month";
-  const startDate = body.startDate ?? current?.startDate ?? getLocalDateString();
-  if (!isDate(startDate)) throw new WorkError(400, "Pick a start date");
-  let endDate = "";
-  if (cadence === "sprint") {
-    endDate = body.endDate ?? current?.endDate;
-    if (!isDate(endDate) || endDate < startDate) throw new WorkError(400, "Pick an end date after the start");
-    if (getCampaignTotalDays(startDate, endDate) > WORK_LIMITS.maxSprintDays) {
-      throw new WorkError(400, `A sprint can be at most ${WORK_LIMITS.maxSprintDays} days. Use an everyday board for longer.`);
-    }
-  }
-  return { cadence, ...cadence === "ongoing" ? { period } : {}, startDate, endDate };
-}
-function readEvidence(raw) {
-  if (!Array.isArray(raw)) return [];
-  return raw.slice(0, WORK_LIMITS.maxEvidence).flatMap((e) => {
-    const url = str(e?.url, 2e3);
-    if (!/^https:\/\//i.test(url)) return [];
-    return [
-      {
-        url,
-        ...str(e?.label, 120) ? { label: str(e?.label, 120) } : {},
-        ...str(e?.fileId, 200) ? { fileId: str(e?.fileId, 200) } : {},
-        ...str(e?.mimeType, 100) ? { mimeType: str(e?.mimeType, 100) } : {}
-      }
-    ];
-  });
-}
-function readTask(body, board, base) {
-  const title = str(body.title ?? base?.title, WORK_LIMITS.maxTitle);
-  if (!title) throw new WorkError(400, "Give the task a title");
-  const repeats = ["none", "daily", "weekdays", "weekly"];
-  const repeat = repeats.includes(body.repeat) ? body.repeat : base?.repeat ?? "none";
-  const forEveryone = Boolean(body.forEveryone ?? base?.forEveryone);
-  const memberIds = new Set(board.members.filter((m) => m.role === "member").map((m) => m.id));
-  const assigneeIds = forEveryone ? [] : (Array.isArray(body.assigneeIds) ? body.assigneeIds : base?.assigneeIds ?? []).map((v) => String(v)).filter((id) => memberIds.has(id));
-  if (!forEveryone && assigneeIds.length === 0) throw new WorkError(400, "Assign the task to someone");
-  const workTypeId = str(body.workTypeId ?? base?.workTypeId, 60);
-  const dueDate = body.dueDate ?? base?.dueDate;
-  const details = str(body.details ?? base?.details, WORK_LIMITS.maxNote);
-  return {
-    title,
-    ...details ? { details } : {},
-    ...workTypeId && board.workTypes.some((t) => t.id === workTypeId) ? { workTypeId } : {},
-    points: int(body.points ?? base?.points, 0, 1e4, 10),
-    assigneeIds,
-    ...forEveryone ? { forEveryone: true } : {},
-    repeat,
-    ...repeat === "none" && isDate(dueDate) ? { dueDate } : {},
-    ...body.requiresEvidence ?? base?.requiresEvidence ? { requiresEvidence: true } : {},
-    ...base?.files ? { files: base.files } : {},
-    ...body.archived ?? base?.archived ? { archived: true } : {}
-  };
-}
-function statsDelta(stats, before, after) {
-  let s = stats;
-  if (before) s = applyItemToStats(s, before, -1);
-  if (after) s = applyItemToStats(s, after, 1);
-  return s;
-}
-function registerWorkRoutes(app, deps) {
-  const store = () => getWorkStorage(deps.projectId);
-  const handle = (fn) => async (req, res) => {
-    try {
-      await fn(req, res, await store());
-    } catch (err) {
-      if (err instanceof WorkError) {
-        res.status(err.status).json({ error: err.message });
-        return;
-      }
-      console.error(`${req.method} ${req.path} error:`, err);
-      res.status(500).json({ error: "Something went wrong. Please try again." });
-    }
-  };
-  const canManage = (board, user) => Boolean(user.isSuperAdmin) || user.accountRole === "admin" && deps.companyIdOfUser(user) === board.companyId;
-  const isMember = (board, uid) => board.members.some((m) => m.id === uid && m.role === "member");
-  async function loadBoard(db, req, manage = false) {
-    const user = req.authUser;
-    const board = await db.getSprint(String(req.params.id));
-    if (!board) throw new WorkError(404, "Board not found");
-    const admin = canManage(board, user);
-    if (manage && !admin) throw new WorkError(403, "Only company admins can do that");
-    if (!admin && !board.memberIds.includes(user.uid)) throw new WorkError(403, "You are not on this board");
-    return { board, user, admin };
-  }
-  const forViewer = (board, admin) => ({
-    ...board,
-    canManage: admin,
-    members: admin ? board.members : board.members.map(({ email: _e, ...m }) => m),
-    ...admin ? {} : { removedIds: void 0 }
-  });
-  async function closeDuePeriods(db, board, today) {
-    const closed = new Set((await db.listPeriods(board.id)).map((p) => p.key));
-    const due = periodsDueToClose(board, today, closed);
-    if (due.length === 0) return closed;
-    const stats = await db.listStats(board.id);
-    for (const w of due) {
-      if (await db.savePeriod(board.id, buildPeriodRecord(board, stats, w, "auto", today))) {
-        closed.add(w.key);
-      }
-    }
-    return closed;
-  }
-  async function tasksForMember(db, board, uid, today) {
-    const tasks = (await db.listTasks(board.id)).filter((t) => !t.archived && isAssignedTo(t, uid));
-    const out = [];
-    await Promise.all(
-      tasks.map(async (t) => {
-        const occurrence = taskOccurrence(t, today);
-        if (!occurrence) return;
-        const item = await db.getItem(board.id, taskItemId(t.id, uid, occurrence));
-        out.push({
-          ...t,
-          occurrence,
-          ...item ? { myItem: { id: item.id, status: item.status, points: item.points, ...item.reviewNote ? { reviewNote: item.reviewNote } : {} } } : {},
-          overdue: !item && isTaskOverdue(t, today)
-        });
-      })
-    );
-    const rank = (t) => t.myItem ? t.myItem.status === "changes" ? 1 : 3 : t.overdue ? 0 : 2;
-    return out.sort((a, b) => rank(a) - rank(b) || (a.dueDate || "9").localeCompare(b.dueDate || "9"));
-  }
-  app.get("/api/public/work-invite/:code", handle(async (req, res, db) => {
-    const board = await db.findSprintByInvite(String(req.params.code));
-    if (!board || board.archived) throw new WorkError(404, "Invite link not found");
-    const preview = {
-      id: board.id,
-      name: board.name,
-      companyName: board.companyName || "",
-      ownerName: board.ownerName,
-      inviteCode: board.inviteCode,
-      cadence: board.cadence,
-      ...board.period ? { period: board.period } : {},
-      startDate: board.startDate,
-      endDate: board.endDate,
-      memberCount: board.members.filter((m) => m.role === "member").length,
-      workTypes: board.workTypes.map((t) => ({ label: t.label, points: t.points }))
-    };
-    res.json({ invite: preview });
-  }));
-  app.get("/api/work/boards", deps.requireAuth, handle(async (req, res, db) => {
-    const user = req.authUser;
-    const today = getLocalDateString();
-    const companyId = deps.companyIdOfUser(user);
-    let boards;
-    if (user.accountRole === "admin" && companyId) {
-      boards = await db.listSprintsByCompany(companyId);
-    } else {
-      boards = await db.listSprintsByMember(user.uid);
-      if (companyId) {
-        const missing = (await db.listSprintsByCompany(companyId)).filter(
-          (b) => b.autoJoin && !b.archived && !b.memberIds.includes(user.uid) && !b.removedIds?.includes(user.uid)
-        );
-        for (const m of missing) {
-          const joined = await db.updateSprint(
-            m.id,
-            (b) => b.memberIds.includes(user.uid) || b.removedIds?.includes(user.uid) || b.members.length >= WORK_LIMITS.maxMembers ? null : addMembers(b, [memberFrom(user)])
-          );
-          if (joined?.memberIds.includes(user.uid)) boards.push(joined);
-        }
-      }
-    }
-    const rows = await Promise.all(
-      boards.map(async (b) => {
-        const admin = canManage(b, user);
-        const summary = summarizeSprint(b, await db.listStats(b.id), today);
-        const mine = summary.standings.find((s) => s.member.id === user.uid);
-        return {
-          board: forViewer(b, admin),
-          summary: {
-            status: summary.status,
-            from: summary.from,
-            to: summary.to,
-            totalPoints: summary.totalPoints,
-            totalPending: summary.totalPending,
-            activeToday: summary.activeToday,
-            members: summary.standings.length,
-            // Admins: logs waiting for them (stats also count ones sent back for a fix).
-            ...admin ? { toReview: (await db.listItems(b.id, { status: "pending", limit: 1e3 })).length } : {}
-          },
-          ...mine ? { mine } : {}
-        };
-      })
-    );
-    res.json({ boards: rows, today });
-  }));
-  app.post("/api/work/boards", deps.requireAuth, handle(async (req, res, db) => {
-    const user = req.authUser;
-    if (user.accountRole !== "admin") throw new WorkError(403, "Only company admins can create boards");
-    const body = req.body ?? {};
-    const name = str(body.name, 80);
-    if (!name) throw new WorkError(400, "Give the board a name");
-    const template = findWorkTemplate(str(body.templateId, 40));
-    const workTypes = readWorkTypes(body.workTypes ?? template?.workTypes);
-    const schedule = readSchedule(body);
-    let inviteCode = generateInviteCode();
-    while (await db.findSprintByInvite(inviteCode)) inviteCode = generateInviteCode();
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const teams = Array.isArray(body.teams) ? [...new Set(body.teams.map((t) => str(t, 40)).filter(Boolean))].slice(0, 30) : [];
-    const board = {
-      id: generateId("wb"),
-      companyId: deps.companyIdOfUser(user),
-      ...user.companyName ? { companyName: user.companyName } : {},
-      ownerId: user.uid,
-      ownerName: user.name,
-      name,
-      ...str(body.description, 500) ? { description: str(body.description, 500) } : {},
-      ...template ? { templateId: template.id } : {},
-      ...schedule,
-      inviteCode,
-      workTypes,
-      ...teams.length ? { teams } : {},
-      rules: readRules(body.rules, template?.rules),
-      members: [],
-      memberIds: [],
-      autoJoin: body.autoJoin !== false,
-      createdAt: now,
-      updatedAt: now
-    };
-    const staff = await deps.companyMembers(user);
-    const picked = Array.isArray(body.memberIds) ? new Set(body.memberIds.map(String)) : null;
-    const startWith = board.autoJoin ? staff : staff.filter((u) => picked?.has(u.uid));
-    if (startWith.length > WORK_LIMITS.maxMembers) {
-      throw new WorkError(400, `A board can have at most ${WORK_LIMITS.maxMembers} people`);
-    }
-    board.members = startWith.map((u) => memberFrom(u));
-    board.memberIds = board.members.map((m) => m.id);
-    await db.createSprint(board);
-    res.status(201).json({ board: forViewer(board, true) });
-  }));
-  app.get("/api/work/boards/:id", deps.requireAuth, handle(async (req, res, db) => {
-    const { board, user, admin } = await loadBoard(db, req);
-    const today = getLocalDateString();
-    const closed = await closeDuePeriods(db, board, today);
-    const summary = summarizeSprint(board, await db.listStats(board.id), today);
-    const tasks = admin ? await db.listTasks(board.id) : await tasksForMember(db, board, user.uid, today);
-    res.json({
-      board: forViewer(board, admin),
-      summary,
-      tasks,
-      // Members on the board also get their own to-do list when the viewer is an admin who is also a member.
-      ...admin && isMember(board, user.uid) ? { myTasks: await tasksForMember(db, board, user.uid, today) } : {},
-      closedPeriods: [...closed],
-      currentPeriod: board.cadence === "ongoing" ? periodKey(board, today) : "sprint",
-      today
-    });
-  }));
-  app.patch("/api/work/boards/:id", deps.requireAuth, handle(async (req, res, db) => {
-    await loadBoard(db, req, true);
-    const body = req.body ?? {};
-    const updated = await db.updateSprint(String(req.params.id), (b) => {
-      const next = { ...b, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
-      if (body.name !== void 0) {
-        next.name = str(body.name, 80);
-        if (!next.name) throw new WorkError(400, "Give the board a name");
-      }
-      if (body.description !== void 0) next.description = str(body.description, 500);
-      if (body.workTypes !== void 0) next.workTypes = readWorkTypes(body.workTypes, b.workTypes);
-      if (body.rules !== void 0) next.rules = readRules(body.rules, b.rules);
-      if (["cadence", "period", "startDate", "endDate"].some((k) => body[k] !== void 0)) {
-        Object.assign(next, readSchedule(body, b));
-        if (next.cadence === "ongoing") next.endDate = "";
-        else delete next.period;
-      }
-      if (body.teams !== void 0 && Array.isArray(body.teams)) {
-        next.teams = [...new Set(body.teams.map((t) => str(t, 40)).filter(Boolean))].slice(0, 30);
-      }
-      if (body.archived !== void 0) next.archived = Boolean(body.archived);
-      if (body.autoJoin !== void 0) next.autoJoin = Boolean(body.autoJoin);
-      return next;
-    });
-    res.json({ board: forViewer(updated, true) });
-  }));
-  app.delete("/api/work/boards/:id", deps.requireAuth, handle(async (req, res, db) => {
-    await loadBoard(db, req, true);
-    await db.deleteSprint(String(req.params.id));
-    res.json({ ok: true });
-  }));
-  app.post("/api/work/boards/:id/invite/reset", deps.requireAuth, handle(async (req, res, db) => {
-    await loadBoard(db, req, true);
-    let code = generateInviteCode();
-    while (await db.findSprintByInvite(code)) code = generateInviteCode();
-    const updated = await db.updateSprint(String(req.params.id), (b) => ({
-      ...b,
-      inviteCode: code,
-      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-    }));
-    res.json({ board: forViewer(updated, true) });
-  }));
-  const memberFrom = (u, team) => ({
-    id: u.uid,
-    name: u.name,
-    email: u.email,
-    ...u.avatarSeed ? { avatarSeed: u.avatarSeed } : {},
-    role: "member",
-    ...team ? { team } : {},
-    joinedAt: (/* @__PURE__ */ new Date()).toISOString()
-  });
-  const addMembers = (b, members) => {
-    const fresh = members.filter((m) => !b.memberIds.includes(m.id));
-    if (b.members.length + fresh.length > WORK_LIMITS.maxMembers) {
-      throw new WorkError(400, `A board can have at most ${WORK_LIMITS.maxMembers} people`);
-    }
-    const added = new Set(members.map((m) => m.id));
-    return {
-      ...b,
-      members: [...b.members, ...fresh],
-      memberIds: [...b.memberIds, ...fresh.map((m) => m.id)],
-      ...b.removedIds ? { removedIds: b.removedIds.filter((id) => !added.has(id)) } : {},
-      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-  };
-  app.post("/api/work/join/:code", deps.requireAuth, handle(async (req, res, db) => {
-    const user = req.authUser;
-    const found = await db.findSprintByInvite(String(req.params.code));
-    if (!found || found.archived) throw new WorkError(404, "Invite link not found");
-    if (found.memberIds.includes(user.uid)) {
-      res.json({ board: forViewer(found, canManage(found, user)), alreadyJoined: true });
-      return;
-    }
-    if (user.accountRole === "admin" && deps.companyIdOfUser(user) !== found.companyId) {
-      throw new WorkError(403, "Admin accounts can only join their own company\u2019s boards");
-    }
-    const record = await deps.getUser(user.uid);
-    if (record && user.accountRole === "user") {
-      if (record.companyOwnerId && record.companyOwnerId !== found.companyId) {
-        throw new WorkError(409, "Your account belongs to another company");
-      }
-      if (!record.companyOwnerId) {
-        record.companyOwnerId = found.companyId;
-        if (found.companyName) record.companyName = found.companyName;
-        record.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-        await deps.saveUser(record);
-      }
-    }
-    const updated = await db.updateSprint(
-      found.id,
-      (b) => b.memberIds.includes(user.uid) ? null : addMembers(b, [memberFrom(user)])
-    );
-    res.json({ board: forViewer(updated, canManage(updated, user)) });
-  }));
-  app.post("/api/work/boards/:id/members", deps.requireAuth, handle(async (req, res, db) => {
-    const { board } = await loadBoard(db, req, true);
-    const body = req.body ?? {};
-    const ids = Array.isArray(body.userIds) ? [...new Set(body.userIds.map(String))].slice(0, 200) : [];
-    const team = str(body.team, 40) || void 0;
-    const users = (await Promise.all(ids.map((id) => deps.getUser(id)))).filter(
-      (u) => Boolean(u) && deps.companyIdOfUser(u) === board.companyId
-    );
-    if (users.length === 0) throw new WorkError(400, "Pick people from your company");
-    const updated = await db.updateSprint(board.id, (b) => addMembers(b, users.map((u) => memberFrom(u, team))));
-    res.json({ board: forViewer(updated, true) });
-  }));
-  app.patch("/api/work/boards/:id/members/:uid", deps.requireAuth, handle(async (req, res, db) => {
-    await loadBoard(db, req, true);
-    const body = req.body ?? {};
-    const uid = String(req.params.uid);
-    const updated = await db.updateSprint(String(req.params.id), (b) => {
-      if (!b.memberIds.includes(uid)) throw new WorkError(404, "Not on this board");
-      return {
-        ...b,
-        members: b.members.map(
-          (m) => m.id === uid ? { ...m, ...str(body.team, 40) ? { team: str(body.team, 40) } : { team: void 0 } } : m
-        ),
-        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-      };
-    });
-    res.json({ board: forViewer(updated, true) });
-  }));
-  app.delete("/api/work/boards/:id/members/:uid", deps.requireAuth, handle(async (req, res, db) => {
-    await loadBoard(db, req, true);
-    const uid = String(req.params.uid);
-    const updated = await db.updateSprint(String(req.params.id), (b) => ({
-      ...b,
-      members: b.members.filter((m) => m.id !== uid),
-      memberIds: b.memberIds.filter((id) => id !== uid),
-      removedIds: [.../* @__PURE__ */ new Set([...b.removedIds ?? [], uid])],
-      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-    }));
-    res.json({ board: forViewer(updated, true) });
-  }));
-  app.post("/api/work/boards/:id/tasks", deps.requireAuth, handle(async (req, res, db) => {
-    const { board, user } = await loadBoard(db, req, true);
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const task = {
-      id: generateId("wk"),
-      sprintId: board.id,
-      ...readTask(req.body ?? {}, board),
-      createdBy: user.uid,
-      createdAt: now,
-      updatedAt: now
-    };
-    await db.saveTask(task);
-    res.status(201).json({ task });
-  }));
-  app.patch("/api/work/boards/:id/tasks/:taskId", deps.requireAuth, handle(async (req, res, db) => {
-    const { board } = await loadBoard(db, req, true);
-    const current = await db.getTask(board.id, String(req.params.taskId));
-    if (!current) throw new WorkError(404, "Task not found");
-    const { details: _d, workTypeId: _w, dueDate: _due, forEveryone: _f, requiresEvidence: _r, archived: _a, ...kept } = current;
-    const task = {
-      ...kept,
-      ...readTask(req.body ?? {}, board, current),
-      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    await db.saveTask(task);
-    res.json({ task });
-  }));
-  app.delete("/api/work/boards/:id/tasks/:taskId", deps.requireAuth, handle(async (req, res, db) => {
-    const { board } = await loadBoard(db, req, true);
-    if (!await db.deleteTask(board.id, String(req.params.taskId))) throw new WorkError(404, "Task not found");
-    res.json({ ok: true });
-  }));
-  app.get("/api/work/boards/:id/items", deps.requireAuth, handle(async (req, res, db) => {
-    const { board, user, admin } = await loadBoard(db, req);
-    const q2 = req.query;
-    const memberId = admin ? q2.member || void 0 : user.uid;
-    const status = ["pending", "approved", "rejected", "changes"].includes(q2.status || "") ? q2.status : void 0;
-    const items = await db.listItems(board.id, {
-      memberId,
-      status,
-      ...isDate(q2.from) ? { from: q2.from } : {},
-      ...isDate(q2.to) ? { to: q2.to } : {},
-      ...q2.task ? { taskId: q2.task } : {},
-      limit: int(q2.limit, 1, 1e3, 200)
-    });
-    res.json({ items });
-  }));
-  function checkWorkDate(board, date, today, closed) {
-    if (!isDate(date)) throw new WorkError(400, "Pick the day you did it");
-    if (board.archived) throw new WorkError(400, "This board is closed");
-    if (date < board.startDate) throw new WorkError(400, "That day is before the board started");
-    if (date > addDaysToDateStr(today, 1)) throw new WorkError(400, "You can\u2019t log work for a future day");
-    if (board.cadence === "sprint" && date > board.endDate) throw new WorkError(400, "That day is after the sprint ended");
-    if (!isDateOpen(board, date, closed)) {
-      throw new WorkError(400, "That period is closed and its totals are final");
-    }
-  }
-  app.post("/api/work/boards/:id/items", deps.requireAuth, handle(async (req, res, db) => {
-    const { board, user } = await loadBoard(db, req);
-    if (!isMember(board, user.uid)) throw new WorkError(403, "Only board members can log work");
-    const body = req.body ?? {};
-    const today = getLocalDateString();
-    const closed = await closeDuePeriods(db, board, today);
-    const date = isDate(body.date) ? body.date : today;
-    checkWorkDate(board, date, today, closed);
-    const note = str(body.note, WORK_LIMITS.maxNote);
-    const evidence = readEvidence(body.evidence);
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    let itemId;
-    let base;
-    const taskId = str(body.taskId, 80);
-    if (taskId) {
-      const task = await db.getTask(board.id, taskId);
-      if (!task || task.archived) throw new WorkError(404, "Task not found");
-      if (!isAssignedTo(task, user.uid)) throw new WorkError(403, "This task isn\u2019t assigned to you");
-      const occurrence = taskOccurrence(task, date);
-      if (!occurrence) throw new WorkError(400, "This task only runs on weekdays");
-      if (task.requiresEvidence && evidence.length === 0) throw new WorkError(400, "Add a photo or link as proof");
-      itemId = taskItemId(task.id, user.uid, occurrence);
-      base = {
-        taskId: task.id,
-        occurrence,
-        workTypeId: task.workTypeId || "task",
-        workTypeLabel: task.title,
-        title: str(body.title, WORK_LIMITS.maxTitle) || task.title,
-        quantity: 1
-      };
-    } else {
-      if (board.rules.allowOtherWork === false) throw new WorkError(400, "On this board only assigned tasks earn points");
-      const type = board.workTypes.find((t) => t.id === str(body.workTypeId, 60));
-      if (!type) throw new WorkError(400, "Pick what kind of work it was");
-      if (type.requiresEvidence && evidence.length === 0) throw new WorkError(400, "Add a photo or link as proof");
-      itemId = generateId("wi");
-      base = {
-        workTypeId: type.id,
-        workTypeLabel: type.label,
-        title: str(body.title, WORK_LIMITS.maxTitle) || type.label,
-        quantity: int(body.quantity, 1, WORK_LIMITS.maxQuantity, 1)
-      };
-    }
-    const maxPerDay = board.rules.maxPerDay || WORK_LIMITS.defaultMaxPerDay;
-    const item = await db.mutateItem(board.id, itemId, user.uid, (current, stats) => {
-      if (current && current.status !== "rejected") {
-        throw new WorkError(409, current.status === "changes" ? "You already logged this. Open it to make the changes asked for." : "You already logged this task");
-      }
-      if ((stats.days[date] || 0) >= maxPerDay) {
-        throw new WorkError(429, `That\u2019s the most you can log in one day (${maxPerDay})`);
-      }
-      return {
-        id: itemId,
-        sprintId: board.id,
-        memberId: user.uid,
-        memberName: user.name,
-        ...base,
-        ...note ? { note } : {},
-        date,
-        ...evidence.length ? { evidence } : {},
-        status: "pending",
-        points: 0,
-        createdAt: current?.createdAt ?? now,
-        updatedAt: now
-      };
-    }, statsDelta);
-    res.status(201).json({ item });
-  }));
-  app.patch("/api/work/boards/:id/items/:itemId", deps.requireAuth, handle(async (req, res, db) => {
-    const { board, user } = await loadBoard(db, req);
-    const body = req.body ?? {};
-    const itemId = String(req.params.itemId);
-    const existing = await db.getItem(board.id, itemId);
-    if (!existing || existing.memberId !== user.uid) throw new WorkError(404, "Log not found");
-    const today = getLocalDateString();
-    const closed = await closeDuePeriods(db, board, today);
-    const date = !existing.taskId && isDate(body.date) ? body.date : existing.date;
-    checkWorkDate(board, date, today, closed);
-    const item = await db.mutateItem(board.id, itemId, user.uid, (current) => {
-      if (!current) throw new WorkError(404, "Log not found");
-      if (current.status !== "pending" && current.status !== "changes") {
-        throw new WorkError(400, "Reviewed logs can\u2019t be edited");
-      }
-      const evidence = body.evidence !== void 0 ? readEvidence(body.evidence) : current.evidence ?? [];
-      const type = current.taskId ? null : board.workTypes.find((t) => t.id === str(body.workTypeId ?? current.workTypeId, 60));
-      if (!current.taskId && !type) throw new WorkError(400, "Pick what kind of work it was");
-      return {
-        ...current,
-        ...type ? { workTypeId: type.id, workTypeLabel: type.label } : {},
-        title: str(body.title ?? current.title, WORK_LIMITS.maxTitle) || current.title,
-        note: str(body.note ?? current.note, WORK_LIMITS.maxNote) || void 0,
-        quantity: current.taskId ? 1 : int(body.quantity ?? current.quantity, 1, WORK_LIMITS.maxQuantity, 1),
-        date,
-        evidence: evidence.length ? evidence : void 0,
-        // Fixing a "changes asked" log sends it back for review.
-        status: "pending",
-        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-      };
-    }, statsDelta);
-    res.json({ item });
-  }));
-  app.delete("/api/work/boards/:id/items/:itemId", deps.requireAuth, handle(async (req, res, db) => {
-    const { board, user, admin } = await loadBoard(db, req);
-    const existing = await db.getItem(board.id, String(req.params.itemId));
-    if (!existing || !admin && existing.memberId !== user.uid) throw new WorkError(404, "Log not found");
-    await db.mutateItem(board.id, existing.id, existing.memberId, (current) => {
-      if (!current) return null;
-      if (!admin && current.status === "approved") throw new WorkError(400, "Approved logs can\u2019t be deleted");
-      return null;
-    }, statsDelta);
-    res.json({ ok: true });
-  }));
-  app.post("/api/work/boards/:id/items/:itemId/review", deps.requireAuth, handle(async (req, res, db) => {
-    const { board, user } = await loadBoard(db, req, true);
-    const body = req.body ?? {};
-    const decision = body.decision;
-    if (decision !== "approve" && decision !== "reject" && decision !== "changes") {
-      throw new WorkError(400, "Choose approve, reject or ask for changes");
-    }
-    const existing = await db.getItem(board.id, String(req.params.itemId));
-    if (!existing) throw new WorkError(404, "Log not found");
-    if (existing.memberId === user.uid && !user.isSuperAdmin) {
-      throw new WorkError(403, "Someone else has to review your own work");
-    }
-    const note = str(body.note, 1e3);
-    if (decision !== "approve" && !note) throw new WorkError(400, "Add a short note so they know why");
-    const task = existing.taskId ? await db.getTask(board.id, existing.taskId) : null;
-    const type = board.workTypes.find((t) => t.id === existing.workTypeId);
-    const suggested = task ? task.points : (type?.points ?? 0) * existing.quantity;
-    const points = body.points !== void 0 && body.points !== null && body.points !== "" ? int(body.points, 0, 1e5, suggested) : suggested;
-    const item = await db.mutateItem(board.id, existing.id, existing.memberId, (current) => {
-      if (!current) throw new WorkError(404, "Log not found");
-      return {
-        ...current,
-        status: decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "changes",
-        points: decision === "approve" ? points : 0,
-        reviewerId: user.uid,
-        reviewerName: user.name,
-        reviewNote: note || void 0,
-        reviewedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-      };
-    }, statsDelta);
-    const closed = new Set((await db.listPeriods(board.id)).map((p) => p.key));
-    res.json({
-      item,
-      // Reviewing work from a closed month changes all-time points, not that month's record.
-      lateForClosedPeriod: !isDateOpen(board, existing.date, closed)
-    });
-  }));
-  app.get("/api/work/boards/:id/periods", deps.requireAuth, handle(async (req, res, db) => {
-    const { board } = await loadBoard(db, req);
-    await closeDuePeriods(db, board, getLocalDateString());
-    res.json({ periods: await db.listPeriods(board.id) });
-  }));
-  app.post("/api/work/boards/:id/periods/close", deps.requireAuth, handle(async (req, res, db) => {
-    const { board, user } = await loadBoard(db, req, true);
-    const today = getLocalDateString();
-    const key = str((req.body ?? {}).key, 20);
-    let window2;
-    if (key) {
-      const existing = (await db.listPeriods(board.id)).find((p) => p.key === key);
-      if (!existing) throw new WorkError(404, "That period hasn\u2019t been closed yet");
-      window2 = { key, from: existing.from, to: existing.to };
-    } else {
-      if (board.cadence === "sprint") {
-        if (today <= board.endDate) throw new WorkError(400, "The sprint hasn\u2019t ended yet");
-        window2 = { key: "sprint", from: board.startDate, to: board.endDate };
-      } else {
-        const prevDay = addDaysToDateStr(boardWindow(board, today).from, -1);
-        if (prevDay < board.startDate) throw new WorkError(400, "No period has ended yet");
-        window2 = { key: periodKey(board, prevDay), ...boardWindow(board, prevDay) };
-      }
-    }
-    const record = buildPeriodRecord(board, await db.listStats(board.id), window2, user.uid, today);
-    await db.savePeriod(board.id, record, true);
-    res.json({ period: record });
-  }));
-  app.post("/api/work/boards/:id/repair", deps.requireAuth, handle(async (req, res, db) => {
-    const { board } = await loadBoard(db, req, true);
-    const items = await db.listItems(board.id);
-    const ids = [.../* @__PURE__ */ new Set([...board.memberIds, ...items.map((i) => i.memberId)])];
-    await db.replaceStats(board.id, ids.map((id) => statsFromItems(id, items)));
-    res.json({ ok: true, members: ids.length, items: items.length });
-  }));
-}
-
-// server/linkPreview.ts
-import { lookup } from "node:dns/promises";
-import net from "node:net";
-
-// src/lib/url.ts
-function cleanPastedUrl(raw) {
-  return raw.replace(/[\s​-‍⁠﻿]+/g, "").replace(/^[<"'(\[]+|[>"')\],.;]+$/g, "");
-}
-function isLocalHost(hostname) {
-  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (h === "localhost" || h === "::1" || /\.(localhost|local|test|internal)$/.test(h)) return true;
-  const m = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
-  if (!m) return false;
-  const [a, b] = [Number(m[1]), Number(m[2])];
-  return a === 127 || a === 10 || a === 192 && b === 168 || a === 172 && b >= 16 && b <= 31 || a === 0;
-}
-function normalizeAppLink(raw) {
-  const value = cleanPastedUrl(raw);
-  if (!value) return "";
-  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(value);
-  let candidate = value;
-  if (!hasScheme) {
-    const host = value.split(/[/:?#]/)[0] || "";
-    candidate = `${isLocalHost(host) ? "http" : "https"}://${value}`;
-  }
-  try {
-    const u = new URL(candidate);
-    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
-    if (!u.hostname.includes(".") && !isLocalHost(u.hostname)) return null;
-    return u.toString().slice(0, 500);
-  } catch {
-    return null;
-  }
-}
-function isLocalAppLink(url) {
-  try {
-    return isLocalHost(new URL(url).hostname);
-  } catch {
-    return false;
-  }
-}
-
-// server/linkPreview.ts
-var MAX_BYTES = 600 * 1024;
-var TIMEOUT_MS = 6e3;
-var MAX_REDIRECTS = 4;
-function normalizeAppUrl(raw) {
-  return normalizeAppLink(raw);
-}
-function isPrivateIp(ip) {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split(".").map(Number);
-    return a === 0 || a === 10 || a === 127 || a === 100 && b >= 64 && b <= 127 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a >= 224;
-  }
-  const v6 = ip.toLowerCase();
-  if (v6.startsWith("::ffff:")) return isPrivateIp(v6.slice(7));
-  return v6 === "::" || v6 === "::1" || v6.startsWith("fc") || v6.startsWith("fd") || v6.startsWith("fe80") || v6.startsWith("ff");
-}
-async function assertPublicHost(hostname) {
-  const host = hostname.replace(/^\[|\]$/g, "");
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal")) {
-    throw new Error("private host");
-  }
-  const addresses = net.isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
-  if (addresses.length === 0 || addresses.some((a) => isPrivateIp(a.address))) {
-    throw new Error("private host");
-  }
-}
-async function readLimited(res) {
-  const reader = res.body?.getReader();
-  if (!reader) return "";
-  const chunks = [];
-  let total = 0;
-  while (total < MAX_BYTES) {
-    const { done, value } = await reader.read();
-    if (done || !value) break;
-    chunks.push(value);
-    total += value.length;
-  }
-  await reader.cancel().catch(() => void 0);
-  return Buffer.concat(chunks).toString("utf8");
-}
-function decodeEntities(s) {
-  return s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
-}
-function attrs(tag) {
-  const out = {};
-  for (const m of tag.matchAll(/([a-zA-Z:-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
-    out[m[1].toLowerCase()] = m[3] ?? m[4] ?? m[5] ?? "";
-  }
-  return out;
-}
-function absolute(href, base) {
-  if (!href.trim()) return "";
-  try {
-    const u = new URL(href, base);
-    return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : "";
-  } catch {
-    return "";
-  }
-}
-function parsePreview(html, pageUrl) {
-  const head = html.slice(0, 2e5);
-  const meta = {};
-  for (const m of head.matchAll(/<meta\b[^>]*>/gi)) {
-    const a = attrs(m[0]);
-    const key = (a.property || a.name || "").toLowerCase();
-    if (key && a.content && !(key in meta)) meta[key] = a.content;
-  }
-  let icon = "";
-  for (const m of head.matchAll(/<link\b[^>]*>/gi)) {
-    const a = attrs(m[0]);
-    const rel = (a.rel || "").toLowerCase();
-    if (a.href && /(^|\s)(apple-touch-icon|icon)(\s|$)/.test(rel)) {
-      icon = a.href;
-      if (rel.includes("apple-touch-icon")) break;
-    }
-  }
-  const titleTag = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1] ?? "";
-  const host = new URL(pageUrl).hostname.replace(/^www\./, "");
-  return {
-    url: pageUrl,
-    title: decodeEntities(meta["og:title"] || meta["twitter:title"] || titleTag).slice(0, 140),
-    description: decodeEntities(
-      meta["og:description"] || meta["twitter:description"] || meta.description || ""
-    ).slice(0, 280),
-    image: absolute(
-      meta["og:image:secure_url"] || meta["og:image"] || meta["og:image:url"] || meta["twitter:image"] || meta["twitter:image:src"] || "",
-      pageUrl
-    ),
-    favicon: absolute(icon || "/favicon.ico", pageUrl),
-    siteName: decodeEntities(meta["og:site_name"] || meta["application-name"] || host).slice(0, 80)
-  };
-}
-async function fetchLinkPreview(url) {
-  const fetchedAt = (/* @__PURE__ */ new Date()).toISOString();
-  const host = (() => {
-    try {
-      return new URL(url).hostname.replace(/^www\./, "");
-    } catch {
-      return url;
-    }
-  })();
-  const minimal = { url, title: "", description: "", image: "", favicon: "", siteName: host, fetchedAt };
-  if (isLocalAppLink(url)) return minimal;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  try {
-    let current = url;
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      const u = new URL(current);
-      await assertPublicHost(u.hostname);
-      const res = await fetch(current, {
-        redirect: "manual",
-        signal: controller.signal,
-        headers: {
-          // Many sites only serve OG tags to link-preview bots.
-          "User-Agent": "Mozilla/5.0 (compatible; TestPoolLinkPreview/1.0; +https://testpool-xi.vercel.app)",
-          Accept: "text/html,application/xhtml+xml"
-        }
-      });
-      if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
-        current = new URL(res.headers.get("location"), current).toString();
-        continue;
-      }
-      if (!res.ok || !(res.headers.get("content-type") || "").includes("html")) {
-        return { ...minimal, url: current, favicon: absolute("/favicon.ico", current) };
-      }
-      const html = await readLimited(res);
-      return { ...parsePreview(html, current), url: current, fetchedAt };
-    }
-    return minimal;
-  } catch {
-    return minimal;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-async function checkEmbeddable(url, ourOrigin) {
-  if (isLocalAppLink(url)) return { embeddable: "unknown", reason: "local", url };
-  if (url.startsWith("http://")) return { embeddable: "no", reason: "insecure", url };
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  try {
-    let current = url;
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      const u = new URL(current);
-      await assertPublicHost(u.hostname);
-      const res = await fetch(current, {
-        redirect: "manual",
-        signal: controller.signal,
-        headers: {
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
-          Accept: "text/html,application/xhtml+xml"
-        }
-      });
-      if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
-        current = new URL(res.headers.get("location"), current).toString();
-        if (current.startsWith("http://")) return { embeddable: "no", reason: "insecure", url: current };
-        continue;
-      }
-      void res.body?.cancel().catch(() => {
-      });
-      const xfo = (res.headers.get("x-frame-options") || "").trim().toLowerCase();
-      if (xfo === "deny" || xfo === "sameorigin" || xfo.startsWith("allow-from")) {
-        return { embeddable: "no", reason: "blocked", url: current };
-      }
-      const csp = res.headers.get("content-security-policy") || "";
-      const fa = csp.split(";").map((d) => d.trim()).find((d) => d.toLowerCase().startsWith("frame-ancestors"));
-      if (fa) {
-        const sources = fa.split(/\s+/).slice(1).map((s) => s.toLowerCase());
-        const ours = ourOrigin.toLowerCase();
-        const ourHost = new URL(ours).host;
-        const allowed = sources.some(
-          (s) => s === "*" || s === "https:" || s === ours || s === ourHost || s.startsWith("*.") && ourHost.endsWith(s.slice(1)) || s.startsWith("https://*.") && ourHost.endsWith(s.slice("https://*".length))
-        );
-        if (!allowed) return { embeddable: "no", reason: "blocked", url: current };
-      }
-      return { embeddable: "yes", url: current };
-    }
-    return { embeddable: "unknown", url };
-  } catch {
-    return { embeddable: "unknown", url };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 // server/googleDrive.ts
 import crypto from "node:crypto";
 var OAUTH_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -2687,7 +1806,1069 @@ function isGoogleUploadSessionUrl(url) {
   }
 }
 
+// server/workRoutes.ts
+var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+var str = (v, max) => String(v ?? "").trim().slice(0, max);
+var int = (v, min, max, fallback) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+};
+var isDate = (v) => typeof v === "string" && DATE_RE.test(v);
+function readWorkTypes(raw, existing = []) {
+  if (!Array.isArray(raw)) throw new WorkError(400, "Add at least one work type");
+  const types = raw.slice(0, WORK_LIMITS.maxWorkTypes).map((t) => {
+    const label = str(t?.label, 60);
+    if (!label) throw new WorkError(400, "Every work type needs a name");
+    const keep = existing.find((e) => e.id === t?.id);
+    return {
+      id: keep?.id || generateId("wt"),
+      label,
+      points: int(t?.points, 0, 1e4, 10),
+      ...str(t?.hint, 120) ? { hint: str(t?.hint, 120) } : {},
+      ...t?.requiresEvidence ? { requiresEvidence: true } : {},
+      ...str(t?.icon, 30) ? { icon: str(t?.icon, 30) } : {}
+    };
+  });
+  if (types.length === 0) throw new WorkError(400, "Add at least one work type");
+  return types;
+}
+function readRules(raw, base = {}) {
+  const r = raw ?? {};
+  return {
+    minActiveDays: int(r.minActiveDays ?? base.minActiveDays, 0, 366, 0),
+    minApproved: int(r.minApproved ?? base.minApproved, 0, 1e4, 0),
+    maxPerDay: int(r.maxPerDay ?? base.maxPerDay, 1, 500, WORK_LIMITS.defaultMaxPerDay),
+    closeGraceDays: int(r.closeGraceDays ?? base.closeGraceDays, 0, 14, 3),
+    allowOtherWork: (r.allowOtherWork ?? base.allowOtherWork) !== false
+  };
+}
+function readSchedule(body, current) {
+  const cadence = (body.cadence ?? current?.cadence ?? "ongoing") === "sprint" ? "sprint" : "ongoing";
+  const period = (body.period ?? current?.period ?? "month") === "week" ? "week" : "month";
+  const startDate = body.startDate ?? current?.startDate ?? getLocalDateString();
+  if (!isDate(startDate)) throw new WorkError(400, "Pick a start date");
+  let endDate = "";
+  if (cadence === "sprint") {
+    endDate = body.endDate ?? current?.endDate;
+    if (!isDate(endDate) || endDate < startDate) throw new WorkError(400, "Pick an end date after the start");
+    if (getCampaignTotalDays(startDate, endDate) > WORK_LIMITS.maxSprintDays) {
+      throw new WorkError(400, `A sprint can be at most ${WORK_LIMITS.maxSprintDays} days. Use an everyday board for longer.`);
+    }
+  }
+  return { cadence, ...cadence === "ongoing" ? { period } : {}, startDate, endDate };
+}
+function readEvidence(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, WORK_LIMITS.maxEvidence).flatMap((e) => {
+    const fileId = /^[A-Za-z0-9_-]{10,200}$/.test(str(e?.fileId, 200)) ? str(e?.fileId, 200) : "";
+    const url = fileId ? driveFileUrl(fileId) : str(e?.url, 2e3);
+    if (!/^https:\/\//i.test(url)) return [];
+    return [
+      {
+        url,
+        ...str(e?.label, 120) ? { label: str(e?.label, 120) } : {},
+        ...fileId ? { fileId } : {},
+        ...str(e?.mimeType, 100) ? { mimeType: str(e?.mimeType, 100) } : {}
+      }
+    ];
+  });
+}
+function readTask(body, board, base) {
+  const title = str(body.title ?? base?.title, WORK_LIMITS.maxTitle);
+  if (!title) throw new WorkError(400, "Give the task a title");
+  const repeats = ["none", "daily", "weekdays", "weekly"];
+  const repeat = repeats.includes(body.repeat) ? body.repeat : base?.repeat ?? "none";
+  const forEveryone = Boolean(body.forEveryone ?? base?.forEveryone);
+  const memberIds = new Set(board.members.filter((m) => m.role === "member").map((m) => m.id));
+  const assigneeIds = forEveryone ? [] : (Array.isArray(body.assigneeIds) ? body.assigneeIds : base?.assigneeIds ?? []).map((v) => String(v)).filter((id) => memberIds.has(id));
+  const boardDepartments = new Set(board.teams ?? []);
+  const departments = forEveryone ? [] : [
+    ...new Set(
+      (Array.isArray(body.departments) ? body.departments : base?.departments ?? []).map((v) => str(v, 40)).filter((d) => boardDepartments.has(d))
+    )
+  ];
+  if (!forEveryone && assigneeIds.length === 0 && departments.length === 0) {
+    throw new WorkError(400, "Assign the task to someone or a department");
+  }
+  const target = int(body.target ?? base?.target, 0, WORK_LIMITS.maxQuantity, 0);
+  const completionBonus = target ? int(body.completionBonus ?? base?.completionBonus, 0, 1e4, 0) : 0;
+  const workTypeId = str(body.workTypeId ?? base?.workTypeId, 60);
+  const dueDate = body.dueDate ?? base?.dueDate;
+  const details = str(body.details ?? base?.details, WORK_LIMITS.maxNote);
+  return {
+    title,
+    ...details ? { details } : {},
+    ...workTypeId && board.workTypes.some((t) => t.id === workTypeId) ? { workTypeId } : {},
+    points: int(body.points ?? base?.points, 0, 1e4, 10),
+    assigneeIds,
+    ...forEveryone ? { forEveryone: true } : {},
+    ...departments.length ? { departments } : {},
+    ...target ? { target } : {},
+    ...completionBonus ? { completionBonus } : {},
+    repeat,
+    ...repeat === "none" && isDate(dueDate) ? { dueDate } : {},
+    ...body.requiresEvidence ?? base?.requiresEvidence ? { requiresEvidence: true } : {},
+    ...base?.files ? { files: base.files } : {},
+    ...body.archived ?? base?.archived ? { archived: true } : {}
+  };
+}
+function readRename(raw) {
+  const r = raw ?? {};
+  const from = str(r.from, 40);
+  const to = str(r.to, 40);
+  return from && to && from !== to ? { from, to } : null;
+}
+function statsDelta(stats, before, after) {
+  let s = stats;
+  if (before) s = applyItemToStats(s, before, -1);
+  if (after) s = applyItemToStats(s, after, 1);
+  return s;
+}
+function registerWorkRoutes(app, deps) {
+  const store = () => getWorkStorage(deps.projectId);
+  const handle = (fn) => async (req, res) => {
+    try {
+      await fn(req, res, await store());
+    } catch (err) {
+      if (err instanceof WorkError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      console.error(`${req.method} ${req.path} error:`, err);
+      res.status(500).json({ error: "Something went wrong. Please try again." });
+    }
+  };
+  const canManage = (board, user) => Boolean(user.isSuperAdmin) || user.accountRole === "admin" && deps.companyIdOfUser(user) === board.companyId;
+  const isMember = (board, uid) => board.members.some((m) => m.id === uid && m.role === "member");
+  async function loadBoard(db, req, manage = false) {
+    const user = req.authUser;
+    const board = await db.getSprint(String(req.params.id));
+    if (!board) throw new WorkError(404, "Board not found");
+    const admin = canManage(board, user);
+    if (manage && !admin) throw new WorkError(403, "Only company admins can do that");
+    if (!admin && !board.memberIds.includes(user.uid)) throw new WorkError(403, "You are not on this board");
+    return { board, user, admin };
+  }
+  const forViewer = (board, admin) => ({
+    ...board,
+    canManage: admin,
+    members: admin ? board.members : board.members.map(({ email: _e, ...m }) => m),
+    ...admin ? {} : { removedIds: void 0 }
+  });
+  async function closeDuePeriods(db, board, today) {
+    const closed = new Set((await db.listPeriods(board.id)).map((p) => p.key));
+    const due = periodsDueToClose(board, today, closed);
+    if (due.length === 0) return closed;
+    const stats = await db.listStats(board.id);
+    for (const w of due) {
+      if (await db.savePeriod(board.id, buildPeriodRecord(board, stats, w, "auto", today))) {
+        closed.add(w.key);
+      }
+    }
+    return closed;
+  }
+  async function occurrenceLogs(db, boardId, taskId, uid, occurrence) {
+    return (await db.listItems(boardId, { memberId: uid, taskId, limit: 1e3 })).filter(
+      (i) => i.occurrence === occurrence && i.status !== "rejected"
+    );
+  }
+  async function tasksForMember(db, board, uid, today) {
+    const department = board.members.find((m) => m.id === uid)?.team;
+    const tasks = (await db.listTasks(board.id)).filter((t) => !t.archived && isAssignedTo(t, uid, department));
+    const out = [];
+    await Promise.all(
+      tasks.map(async (t) => {
+        const occurrence = taskOccurrence(t, today);
+        if (!occurrence) return;
+        if (t.target) {
+          const logs = await occurrenceLogs(db, board.id, t.id, uid, occurrence);
+          const approved = logs.filter((i) => i.status === "approved").reduce((n, i) => n + i.quantity, 0);
+          const waiting = logs.filter((i) => i.status === "pending").reduce((n, i) => n + i.quantity, 0);
+          const fix = logs.find((i) => i.status === "changes");
+          const latest = [...logs].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+          const shown = fix ?? (approved + waiting >= t.target ? latest : void 0);
+          out.push({
+            ...t,
+            occurrence,
+            progress: { approved, waiting, target: t.target },
+            ...shown ? { myItem: { id: shown.id, status: shown.status, points: shown.points, ...shown.reviewNote ? { reviewNote: shown.reviewNote } : {} } } : {},
+            overdue: approved + waiting < t.target && isTaskOverdue(t, today)
+          });
+          return;
+        }
+        const item = await db.getItem(board.id, taskItemId(t.id, uid, occurrence));
+        out.push({
+          ...t,
+          occurrence,
+          ...item ? { myItem: { id: item.id, status: item.status, points: item.points, ...item.reviewNote ? { reviewNote: item.reviewNote } : {} } } : {},
+          overdue: !item && isTaskOverdue(t, today)
+        });
+      })
+    );
+    const rank = (t) => t.myItem ? t.myItem.status === "changes" ? 1 : 3 : t.overdue ? 0 : 2;
+    return out.sort((a, b) => rank(a) - rank(b) || (a.dueDate || "9").localeCompare(b.dueDate || "9"));
+  }
+  app.get("/api/public/work-invite/:code", handle(async (req, res, db) => {
+    const board = await db.findSprintByInvite(String(req.params.code));
+    if (!board || board.archived) throw new WorkError(404, "Invite link not found");
+    const preview = {
+      id: board.id,
+      name: board.name,
+      companyName: board.companyName || "",
+      ownerName: board.ownerName,
+      inviteCode: board.inviteCode,
+      cadence: board.cadence,
+      ...board.period ? { period: board.period } : {},
+      startDate: board.startDate,
+      endDate: board.endDate,
+      memberCount: board.members.filter((m) => m.role === "member").length,
+      workTypes: board.workTypes.map((t) => ({ label: t.label, points: t.points }))
+    };
+    res.json({ invite: preview });
+  }));
+  app.get("/api/work/boards", deps.requireAuth, handle(async (req, res, db) => {
+    const user = req.authUser;
+    const today = getLocalDateString();
+    const companyId = deps.companyIdOfUser(user);
+    let boards;
+    if (user.accountRole === "admin" && companyId) {
+      boards = await db.listSprintsByCompany(companyId);
+    } else {
+      boards = await db.listSprintsByMember(user.uid);
+      if (companyId) {
+        const missing = (await db.listSprintsByCompany(companyId)).filter(
+          (b) => b.autoJoin && !b.archived && !b.memberIds.includes(user.uid) && !b.removedIds?.includes(user.uid)
+        );
+        for (const m of missing) {
+          const joined = await db.updateSprint(
+            m.id,
+            (b) => b.memberIds.includes(user.uid) || b.removedIds?.includes(user.uid) || b.members.length >= WORK_LIMITS.maxMembers ? null : addMembers(b, [memberFrom(user)])
+          );
+          if (joined?.memberIds.includes(user.uid)) boards.push(joined);
+        }
+      }
+    }
+    const rows = await Promise.all(
+      boards.map(async (b) => {
+        const admin = canManage(b, user);
+        const summary = summarizeSprint(b, await db.listStats(b.id), today);
+        const mine = summary.standings.find((s) => s.member.id === user.uid);
+        return {
+          board: forViewer(b, admin),
+          summary: {
+            status: summary.status,
+            from: summary.from,
+            to: summary.to,
+            totalPoints: summary.totalPoints,
+            totalPending: summary.totalPending,
+            activeToday: summary.activeToday,
+            members: summary.standings.length,
+            // Admins: logs waiting for them (stats also count ones sent back for a fix).
+            ...admin ? { toReview: (await db.listItems(b.id, { status: "pending", limit: 1e3 })).length } : {}
+          },
+          ...mine ? { mine } : {}
+        };
+      })
+    );
+    res.json({ boards: rows, today });
+  }));
+  app.post("/api/work/boards", deps.requireAuth, handle(async (req, res, db) => {
+    const user = req.authUser;
+    if (user.accountRole !== "admin") throw new WorkError(403, "Only company admins can create boards");
+    const body = req.body ?? {};
+    const name = str(body.name, 80);
+    if (!name) throw new WorkError(400, "Give the board a name");
+    const template = findWorkTemplate(str(body.templateId, 40));
+    const workTypes = readWorkTypes(body.workTypes ?? template?.workTypes);
+    const schedule = readSchedule(body);
+    let inviteCode = generateInviteCode();
+    while (await db.findSprintByInvite(inviteCode)) inviteCode = generateInviteCode();
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const teams = Array.isArray(body.teams) ? [...new Set(body.teams.map((t) => str(t, 40)).filter(Boolean))].slice(0, 30) : [];
+    const board = {
+      id: generateId("wb"),
+      companyId: deps.companyIdOfUser(user),
+      ...user.companyName ? { companyName: user.companyName } : {},
+      ownerId: user.uid,
+      ownerName: user.name,
+      name,
+      ...str(body.description, 500) ? { description: str(body.description, 500) } : {},
+      ...template ? { templateId: template.id } : {},
+      ...schedule,
+      inviteCode,
+      workTypes,
+      ...teams.length ? { teams } : {},
+      rules: readRules(body.rules, template?.rules),
+      members: [],
+      memberIds: [],
+      autoJoin: body.autoJoin !== false,
+      createdAt: now,
+      updatedAt: now
+    };
+    const staff = await deps.companyMembers(user);
+    const picked = Array.isArray(body.memberIds) ? new Set(body.memberIds.map(String)) : null;
+    const startWith = board.autoJoin ? staff : staff.filter((u) => picked?.has(u.uid));
+    if (startWith.length > WORK_LIMITS.maxMembers) {
+      throw new WorkError(400, `A board can have at most ${WORK_LIMITS.maxMembers} people`);
+    }
+    board.members = startWith.map((u) => memberFrom(u));
+    board.memberIds = board.members.map((m) => m.id);
+    await db.createSprint(board);
+    res.status(201).json({ board: forViewer(board, true) });
+  }));
+  app.get("/api/work/boards/:id", deps.requireAuth, handle(async (req, res, db) => {
+    const { board, user, admin } = await loadBoard(db, req);
+    const today = getLocalDateString();
+    const closed = await closeDuePeriods(db, board, today);
+    const summary = summarizeSprint(board, await db.listStats(board.id), today);
+    const tasks = admin ? await db.listTasks(board.id) : await tasksForMember(db, board, user.uid, today);
+    res.json({
+      board: forViewer(board, admin),
+      summary,
+      tasks,
+      // Members on the board also get their own to-do list when the viewer is an admin who is also a member.
+      ...admin && isMember(board, user.uid) ? { myTasks: await tasksForMember(db, board, user.uid, today) } : {},
+      closedPeriods: [...closed],
+      currentPeriod: board.cadence === "ongoing" ? periodKey(board, today) : "sprint",
+      today
+    });
+  }));
+  app.patch("/api/work/boards/:id", deps.requireAuth, handle(async (req, res, db) => {
+    await loadBoard(db, req, true);
+    const body = req.body ?? {};
+    const updated = await db.updateSprint(String(req.params.id), (b) => {
+      const next = { ...b, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+      if (body.name !== void 0) {
+        next.name = str(body.name, 80);
+        if (!next.name) throw new WorkError(400, "Give the board a name");
+      }
+      if (body.description !== void 0) next.description = str(body.description, 500);
+      if (body.workTypes !== void 0) next.workTypes = readWorkTypes(body.workTypes, b.workTypes);
+      if (body.rules !== void 0) next.rules = readRules(body.rules, b.rules);
+      if (["cadence", "period", "startDate", "endDate"].some((k) => body[k] !== void 0)) {
+        Object.assign(next, readSchedule(body, b));
+        if (next.cadence === "ongoing") next.endDate = "";
+        else delete next.period;
+      }
+      if (body.teams !== void 0 && Array.isArray(body.teams)) {
+        next.teams = [...new Set(body.teams.map((t) => str(t, 40)).filter(Boolean))].slice(0, 30);
+        const rename = readRename(body.renameTeam);
+        const kept = new Set(next.teams);
+        next.members = b.members.map((m) => {
+          if (!m.team) return m;
+          const team = rename && m.team === rename.from ? rename.to : m.team;
+          return kept.has(team) ? { ...m, team } : { ...m, team: void 0 };
+        });
+      }
+      if (body.archived !== void 0) next.archived = Boolean(body.archived);
+      if (body.autoJoin !== void 0) next.autoJoin = Boolean(body.autoJoin);
+      return next;
+    });
+    if (body.teams !== void 0 && updated) {
+      const rename = readRename(body.renameTeam);
+      const kept = new Set(updated.teams ?? []);
+      for (const t of await db.listTasks(updated.id)) {
+        if (!t.departments?.length) continue;
+        const departments = [...new Set(t.departments.map((d) => rename && d === rename.from ? rename.to : d))].filter((d) => kept.has(d));
+        if (departments.join("|") === t.departments.join("|")) continue;
+        const { departments: _old, ...rest } = t;
+        await db.saveTask({ ...rest, ...departments.length ? { departments } : {}, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+      }
+    }
+    res.json({ board: forViewer(updated, true) });
+  }));
+  app.delete("/api/work/boards/:id", deps.requireAuth, handle(async (req, res, db) => {
+    await loadBoard(db, req, true);
+    await db.deleteSprint(String(req.params.id));
+    res.json({ ok: true });
+  }));
+  app.post("/api/work/boards/:id/invite/reset", deps.requireAuth, handle(async (req, res, db) => {
+    await loadBoard(db, req, true);
+    let code = generateInviteCode();
+    while (await db.findSprintByInvite(code)) code = generateInviteCode();
+    const updated = await db.updateSprint(String(req.params.id), (b) => ({
+      ...b,
+      inviteCode: code,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    }));
+    res.json({ board: forViewer(updated, true) });
+  }));
+  const memberFrom = (u, team) => ({
+    id: u.uid,
+    name: u.name,
+    email: u.email,
+    ...u.avatarSeed ? { avatarSeed: u.avatarSeed } : {},
+    role: "member",
+    ...team ? { team } : {},
+    joinedAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  const addMembers = (b, members) => {
+    const fresh = members.filter((m) => !b.memberIds.includes(m.id));
+    if (b.members.length + fresh.length > WORK_LIMITS.maxMembers) {
+      throw new WorkError(400, `A board can have at most ${WORK_LIMITS.maxMembers} people`);
+    }
+    const added = new Set(members.map((m) => m.id));
+    return {
+      ...b,
+      members: [...b.members, ...fresh],
+      memberIds: [...b.memberIds, ...fresh.map((m) => m.id)],
+      ...b.removedIds ? { removedIds: b.removedIds.filter((id) => !added.has(id)) } : {},
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+  };
+  app.post("/api/work/join/:code", deps.requireAuth, handle(async (req, res, db) => {
+    const user = req.authUser;
+    const found = await db.findSprintByInvite(String(req.params.code));
+    if (!found || found.archived) throw new WorkError(404, "Invite link not found");
+    if (found.memberIds.includes(user.uid)) {
+      res.json({ board: forViewer(found, canManage(found, user)), alreadyJoined: true });
+      return;
+    }
+    if (user.accountRole === "admin" && deps.companyIdOfUser(user) !== found.companyId) {
+      throw new WorkError(403, "Admin accounts can only join their own company\u2019s boards");
+    }
+    const record = await deps.getUser(user.uid);
+    if (record && user.accountRole === "user") {
+      if (record.companyOwnerId && record.companyOwnerId !== found.companyId) {
+        throw new WorkError(409, "Your account belongs to another company");
+      }
+      if (!record.companyOwnerId) {
+        record.companyOwnerId = found.companyId;
+        if (found.companyName) record.companyName = found.companyName;
+        record.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        await deps.saveUser(record);
+      }
+    }
+    const updated = await db.updateSprint(
+      found.id,
+      (b) => b.memberIds.includes(user.uid) ? null : addMembers(b, [memberFrom(user)])
+    );
+    res.json({ board: forViewer(updated, canManage(updated, user)) });
+  }));
+  app.post("/api/work/boards/:id/members", deps.requireAuth, handle(async (req, res, db) => {
+    const { board } = await loadBoard(db, req, true);
+    const body = req.body ?? {};
+    const ids = Array.isArray(body.userIds) ? [...new Set(body.userIds.map(String))].slice(0, 200) : [];
+    const team = str(body.team, 40) || void 0;
+    const users = (await Promise.all(ids.map((id) => deps.getUser(id)))).filter(
+      (u) => Boolean(u) && deps.companyIdOfUser(u) === board.companyId
+    );
+    if (users.length === 0) throw new WorkError(400, "Pick people from your company");
+    const updated = await db.updateSprint(board.id, (b) => addMembers(b, users.map((u) => memberFrom(u, team))));
+    res.json({ board: forViewer(updated, true) });
+  }));
+  app.patch("/api/work/boards/:id/members/:uid", deps.requireAuth, handle(async (req, res, db) => {
+    await loadBoard(db, req, true);
+    const body = req.body ?? {};
+    const uid = String(req.params.uid);
+    const updated = await db.updateSprint(String(req.params.id), (b) => {
+      if (!b.memberIds.includes(uid)) throw new WorkError(404, "Not on this board");
+      const wanted = str(body.team, 40);
+      if (wanted && b.teams?.length && !b.teams.includes(wanted)) {
+        throw new WorkError(400, "Add that department in the board settings first");
+      }
+      return {
+        ...b,
+        members: b.members.map(
+          (m) => m.id === uid ? { ...m, ...str(body.team, 40) ? { team: str(body.team, 40) } : { team: void 0 } } : m
+        ),
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+    });
+    res.json({ board: forViewer(updated, true) });
+  }));
+  app.delete("/api/work/boards/:id/members/:uid", deps.requireAuth, handle(async (req, res, db) => {
+    await loadBoard(db, req, true);
+    const uid = String(req.params.uid);
+    const updated = await db.updateSprint(String(req.params.id), (b) => ({
+      ...b,
+      members: b.members.filter((m) => m.id !== uid),
+      memberIds: b.memberIds.filter((id) => id !== uid),
+      removedIds: [.../* @__PURE__ */ new Set([...b.removedIds ?? [], uid])],
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    }));
+    res.json({ board: forViewer(updated, true) });
+  }));
+  app.post("/api/work/boards/:id/tasks", deps.requireAuth, handle(async (req, res, db) => {
+    const { board, user } = await loadBoard(db, req, true);
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const task = {
+      id: generateId("wk"),
+      sprintId: board.id,
+      ...readTask(req.body ?? {}, board),
+      createdBy: user.uid,
+      createdAt: now,
+      updatedAt: now
+    };
+    await db.saveTask(task);
+    res.status(201).json({ task });
+  }));
+  app.patch("/api/work/boards/:id/tasks/:taskId", deps.requireAuth, handle(async (req, res, db) => {
+    const { board } = await loadBoard(db, req, true);
+    const current = await db.getTask(board.id, String(req.params.taskId));
+    if (!current) throw new WorkError(404, "Task not found");
+    const {
+      details: _d,
+      workTypeId: _w,
+      dueDate: _due,
+      forEveryone: _f,
+      requiresEvidence: _r,
+      archived: _a,
+      departments: _dp,
+      target: _tg,
+      completionBonus: _cb,
+      ...kept
+    } = current;
+    const task = {
+      ...kept,
+      ...readTask(req.body ?? {}, board, current),
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    await db.saveTask(task);
+    res.json({ task });
+  }));
+  app.delete("/api/work/boards/:id/tasks/:taskId", deps.requireAuth, handle(async (req, res, db) => {
+    const { board } = await loadBoard(db, req, true);
+    if (!await db.deleteTask(board.id, String(req.params.taskId))) throw new WorkError(404, "Task not found");
+    res.json({ ok: true });
+  }));
+  app.get("/api/work/boards/:id/items", deps.requireAuth, handle(async (req, res, db) => {
+    const { board, user, admin } = await loadBoard(db, req);
+    const q2 = req.query;
+    const memberId = admin ? q2.member || void 0 : user.uid;
+    const status = ["pending", "approved", "rejected", "changes"].includes(q2.status || "") ? q2.status : void 0;
+    const items = await db.listItems(board.id, {
+      memberId,
+      status,
+      ...isDate(q2.from) ? { from: q2.from } : {},
+      ...isDate(q2.to) ? { to: q2.to } : {},
+      ...q2.task ? { taskId: q2.task } : {},
+      limit: int(q2.limit, 1, 1e3, 200)
+    });
+    res.json({ items });
+  }));
+  function checkWorkDate(board, date, today, closed) {
+    if (!isDate(date)) throw new WorkError(400, "Pick the day you did it");
+    if (board.archived) throw new WorkError(400, "This board is closed");
+    if (date < board.startDate) throw new WorkError(400, "That day is before the board started");
+    if (date > addDaysToDateStr(today, 1)) throw new WorkError(400, "You can\u2019t log work for a future day");
+    if (board.cadence === "sprint" && date > board.endDate) throw new WorkError(400, "That day is after the sprint ended");
+    if (!isDateOpen(board, date, closed)) {
+      throw new WorkError(400, "That period is closed and its totals are final");
+    }
+  }
+  app.post("/api/work/boards/:id/items", deps.requireAuth, handle(async (req, res, db) => {
+    const { board, user } = await loadBoard(db, req);
+    if (!isMember(board, user.uid)) throw new WorkError(403, "Only board members can log work");
+    const body = req.body ?? {};
+    const today = getLocalDateString();
+    const closed = await closeDuePeriods(db, board, today);
+    const date = isDate(body.date) ? body.date : today;
+    checkWorkDate(board, date, today, closed);
+    const note = str(body.note, WORK_LIMITS.maxNote);
+    const evidence = readEvidence(body.evidence);
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    let itemId;
+    let base;
+    const taskId = str(body.taskId, 80);
+    if (taskId) {
+      const task = await db.getTask(board.id, taskId);
+      if (!task || task.archived) throw new WorkError(404, "Task not found");
+      const department = board.members.find((m) => m.id === user.uid)?.team;
+      if (!isAssignedTo(task, user.uid, department)) throw new WorkError(403, "This task isn\u2019t assigned to you");
+      const occurrence = taskOccurrence(task, date);
+      if (!occurrence) throw new WorkError(400, "This task only runs on weekdays");
+      if (task.requiresEvidence && evidence.length === 0) throw new WorkError(400, "Add a file or link as proof");
+      let quantity = 1;
+      if (task.target) {
+        const logged = (await occurrenceLogs(db, board.id, task.id, user.uid, occurrence)).reduce((n, i) => n + i.quantity, 0);
+        const left = task.target - logged;
+        if (left <= 0) throw new WorkError(409, `You\u2019ve already logged all ${task.target} for this task`);
+        quantity = int(body.quantity, 1, left, 1);
+        itemId = generateId("wi");
+      } else {
+        itemId = taskItemId(task.id, user.uid, occurrence);
+      }
+      base = {
+        taskId: task.id,
+        occurrence,
+        workTypeId: task.workTypeId || "task",
+        workTypeLabel: task.title,
+        title: str(body.title, WORK_LIMITS.maxTitle) || task.title,
+        quantity
+      };
+    } else {
+      if (board.rules.allowOtherWork === false) throw new WorkError(400, "On this board only assigned tasks earn points");
+      const type = board.workTypes.find((t) => t.id === str(body.workTypeId, 60));
+      if (!type) throw new WorkError(400, "Pick what kind of work it was");
+      if (type.requiresEvidence && evidence.length === 0) throw new WorkError(400, "Add a file or link as proof");
+      itemId = generateId("wi");
+      base = {
+        workTypeId: type.id,
+        workTypeLabel: type.label,
+        title: str(body.title, WORK_LIMITS.maxTitle) || type.label,
+        quantity: int(body.quantity, 1, WORK_LIMITS.maxQuantity, 1)
+      };
+    }
+    const maxPerDay = board.rules.maxPerDay || WORK_LIMITS.defaultMaxPerDay;
+    const item = await db.mutateItem(board.id, itemId, user.uid, (current, stats) => {
+      if (current && current.status !== "rejected") {
+        throw new WorkError(409, current.status === "changes" ? "You already logged this. Open it to make the changes asked for." : "You already logged this task");
+      }
+      if ((stats.days[date] || 0) >= maxPerDay) {
+        throw new WorkError(429, `That\u2019s the most you can log in one day (${maxPerDay})`);
+      }
+      return {
+        id: itemId,
+        sprintId: board.id,
+        memberId: user.uid,
+        memberName: user.name,
+        ...base,
+        ...note ? { note } : {},
+        date,
+        ...evidence.length ? { evidence } : {},
+        status: "pending",
+        points: 0,
+        createdAt: current?.createdAt ?? now,
+        updatedAt: now
+      };
+    }, statsDelta);
+    res.status(201).json({ item });
+  }));
+  app.patch("/api/work/boards/:id/items/:itemId", deps.requireAuth, handle(async (req, res, db) => {
+    const { board, user } = await loadBoard(db, req);
+    const body = req.body ?? {};
+    const itemId = String(req.params.itemId);
+    const existing = await db.getItem(board.id, itemId);
+    if (!existing || existing.memberId !== user.uid) throw new WorkError(404, "Log not found");
+    const today = getLocalDateString();
+    const closed = await closeDuePeriods(db, board, today);
+    const date = !existing.taskId && isDate(body.date) ? body.date : existing.date;
+    checkWorkDate(board, date, today, closed);
+    const editTask = existing.taskId ? await db.getTask(board.id, existing.taskId) : null;
+    let taskQuantity = existing.quantity;
+    if (editTask?.target && body.quantity !== void 0) {
+      const others = (await occurrenceLogs(db, board.id, editTask.id, user.uid, existing.occurrence || "")).filter((i) => i.id !== existing.id).reduce((n, i) => n + i.quantity, 0);
+      taskQuantity = int(body.quantity, 1, Math.max(1, editTask.target - others), existing.quantity);
+    }
+    const editEvidence = body.evidence !== void 0 ? readEvidence(body.evidence) : existing.evidence ?? [];
+    const needsProof = editTask ? Boolean(editTask.requiresEvidence) : Boolean(board.workTypes.find((t) => t.id === str(body.workTypeId ?? existing.workTypeId, 60))?.requiresEvidence);
+    if (needsProof && editEvidence.length === 0) throw new WorkError(400, "Add a file or link as proof");
+    const item = await db.mutateItem(board.id, itemId, user.uid, (current) => {
+      if (!current) throw new WorkError(404, "Log not found");
+      if (current.status !== "pending" && current.status !== "changes") {
+        throw new WorkError(400, "Reviewed logs can\u2019t be edited");
+      }
+      const evidence = body.evidence !== void 0 ? readEvidence(body.evidence) : current.evidence ?? [];
+      const type = current.taskId ? null : board.workTypes.find((t) => t.id === str(body.workTypeId ?? current.workTypeId, 60));
+      if (!current.taskId && !type) throw new WorkError(400, "Pick what kind of work it was");
+      return {
+        ...current,
+        ...type ? { workTypeId: type.id, workTypeLabel: type.label } : {},
+        title: str(body.title ?? current.title, WORK_LIMITS.maxTitle) || current.title,
+        note: str(body.note ?? current.note, WORK_LIMITS.maxNote) || void 0,
+        quantity: current.taskId ? taskQuantity : int(body.quantity ?? current.quantity, 1, WORK_LIMITS.maxQuantity, 1),
+        date,
+        evidence: evidence.length ? evidence : void 0,
+        // Fixing a "changes asked" log sends it back for review.
+        status: "pending",
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+    }, statsDelta);
+    res.json({ item });
+  }));
+  app.delete("/api/work/boards/:id/items/:itemId", deps.requireAuth, handle(async (req, res, db) => {
+    const { board, user, admin } = await loadBoard(db, req);
+    const existing = await db.getItem(board.id, String(req.params.itemId));
+    if (!existing || !admin && existing.memberId !== user.uid) throw new WorkError(404, "Log not found");
+    await db.mutateItem(board.id, existing.id, existing.memberId, (current) => {
+      if (!current) return null;
+      if (!admin && current.status === "approved") throw new WorkError(400, "Approved logs can\u2019t be deleted");
+      return null;
+    }, statsDelta);
+    res.json({ ok: true });
+  }));
+  app.post("/api/work/boards/:id/items/:itemId/review", deps.requireAuth, handle(async (req, res, db) => {
+    const { board, user } = await loadBoard(db, req, true);
+    const body = req.body ?? {};
+    const decision = body.decision;
+    if (decision !== "approve" && decision !== "reject" && decision !== "changes") {
+      throw new WorkError(400, "Choose approve, reject or ask for changes");
+    }
+    const existing = await db.getItem(board.id, String(req.params.itemId));
+    if (!existing) throw new WorkError(404, "Log not found");
+    if (existing.memberId === user.uid && !user.isSuperAdmin) {
+      throw new WorkError(403, "Someone else has to review your own work");
+    }
+    const note = str(body.note, 1e3);
+    if (decision !== "approve" && !note) throw new WorkError(400, "Add a short note so they know why");
+    const task = existing.taskId ? await db.getTask(board.id, existing.taskId) : null;
+    const type = board.workTypes.find((t) => t.id === existing.workTypeId);
+    let approvedBefore = 0;
+    if (task?.target && existing.occurrence) {
+      approvedBefore = (await occurrenceLogs(db, board.id, task.id, existing.memberId, existing.occurrence)).filter((i) => i.id !== existing.id && i.status === "approved").reduce((n, i) => n + i.quantity, 0);
+    }
+    const suggested = task ? suggestedTaskPoints(task, existing.quantity, approvedBefore) : (type?.points ?? 0) * existing.quantity;
+    const points = body.points !== void 0 && body.points !== null && body.points !== "" ? int(body.points, 0, 1e5, suggested) : suggested;
+    const item = await db.mutateItem(board.id, existing.id, existing.memberId, (current) => {
+      if (!current) throw new WorkError(404, "Log not found");
+      return {
+        ...current,
+        status: decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "changes",
+        points: decision === "approve" ? points : 0,
+        reviewerId: user.uid,
+        reviewerName: user.name,
+        reviewNote: note || void 0,
+        reviewedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+    }, statsDelta);
+    const closed = new Set((await db.listPeriods(board.id)).map((p) => p.key));
+    res.json({
+      item,
+      // Reviewing work from a closed month changes all-time points, not that month's record.
+      lateForClosedPeriod: !isDateOpen(board, existing.date, closed)
+    });
+  }));
+  app.get("/api/work/boards/:id/periods", deps.requireAuth, handle(async (req, res, db) => {
+    const { board } = await loadBoard(db, req);
+    await closeDuePeriods(db, board, getLocalDateString());
+    res.json({ periods: await db.listPeriods(board.id) });
+  }));
+  app.post("/api/work/boards/:id/periods/close", deps.requireAuth, handle(async (req, res, db) => {
+    const { board, user } = await loadBoard(db, req, true);
+    const today = getLocalDateString();
+    const key = str((req.body ?? {}).key, 20);
+    let window2;
+    if (key) {
+      const existing = (await db.listPeriods(board.id)).find((p) => p.key === key);
+      if (!existing) throw new WorkError(404, "That period hasn\u2019t been closed yet");
+      window2 = { key, from: existing.from, to: existing.to };
+    } else {
+      if (board.cadence === "sprint") {
+        if (today <= board.endDate) throw new WorkError(400, "The sprint hasn\u2019t ended yet");
+        window2 = { key: "sprint", from: board.startDate, to: board.endDate };
+      } else {
+        const prevDay = addDaysToDateStr(boardWindow(board, today).from, -1);
+        if (prevDay < board.startDate) throw new WorkError(400, "No period has ended yet");
+        window2 = { key: periodKey(board, prevDay), ...boardWindow(board, prevDay) };
+      }
+    }
+    const record = buildPeriodRecord(board, await db.listStats(board.id), window2, user.uid, today);
+    await db.savePeriod(board.id, record, true);
+    res.json({ period: record });
+  }));
+  app.post("/api/work/boards/:id/repair", deps.requireAuth, handle(async (req, res, db) => {
+    const { board } = await loadBoard(db, req, true);
+    const items = await db.listItems(board.id);
+    const ids = [.../* @__PURE__ */ new Set([...board.memberIds, ...items.map((i) => i.memberId)])];
+    await db.replaceStats(board.id, ids.map((id) => statsFromItems(id, items)));
+    res.json({ ok: true, members: ids.length, items: items.length });
+  }));
+}
+
+// server/linkPreview.ts
+import { lookup } from "node:dns/promises";
+import net from "node:net";
+
+// src/lib/url.ts
+function cleanPastedUrl(raw) {
+  return raw.replace(/[\s​-‍⁠﻿]+/g, "").replace(/^[<"'(\[]+|[>"')\],.;]+$/g, "");
+}
+function isLocalHost(hostname) {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h === "::1" || /\.(localhost|local|test|internal)$/.test(h)) return true;
+  const m = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 127 || a === 10 || a === 192 && b === 168 || a === 172 && b >= 16 && b <= 31 || a === 0;
+}
+function normalizeAppLink(raw) {
+  const value = cleanPastedUrl(raw);
+  if (!value) return "";
+  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(value);
+  let candidate = value;
+  if (!hasScheme) {
+    const host = value.split(/[/:?#]/)[0] || "";
+    candidate = `${isLocalHost(host) ? "http" : "https"}://${value}`;
+  }
+  try {
+    const u = new URL(candidate);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    if (!u.hostname.includes(".") && !isLocalHost(u.hostname)) return null;
+    return u.toString().slice(0, 500);
+  } catch {
+    return null;
+  }
+}
+function isLocalAppLink(url) {
+  try {
+    return isLocalHost(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+// server/linkPreview.ts
+var MAX_BYTES = 600 * 1024;
+var TIMEOUT_MS = 6e3;
+var MAX_REDIRECTS = 4;
+function normalizeAppUrl(raw) {
+  return normalizeAppLink(raw);
+}
+function isPrivateIp(ip) {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split(".").map(Number);
+    return a === 0 || a === 10 || a === 127 || a === 100 && b >= 64 && b <= 127 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a >= 224;
+  }
+  const v6 = ip.toLowerCase();
+  if (v6.startsWith("::ffff:")) return isPrivateIp(v6.slice(7));
+  return v6 === "::" || v6 === "::1" || v6.startsWith("fc") || v6.startsWith("fd") || v6.startsWith("fe80") || v6.startsWith("ff");
+}
+async function assertPublicHost(hostname) {
+  const host = hostname.replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal")) {
+    throw new Error("private host");
+  }
+  const addresses = net.isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
+  if (addresses.length === 0 || addresses.some((a) => isPrivateIp(a.address))) {
+    throw new Error("private host");
+  }
+}
+async function readLimited(res) {
+  const reader = res.body?.getReader();
+  if (!reader) return "";
+  const chunks = [];
+  let total = 0;
+  while (total < MAX_BYTES) {
+    const { done, value } = await reader.read();
+    if (done || !value) break;
+    chunks.push(value);
+    total += value.length;
+  }
+  await reader.cancel().catch(() => void 0);
+  return Buffer.concat(chunks).toString("utf8");
+}
+function decodeEntities(s) {
+  return s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+}
+function attrs(tag) {
+  const out = {};
+  for (const m of tag.matchAll(/([a-zA-Z:-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
+    out[m[1].toLowerCase()] = m[3] ?? m[4] ?? m[5] ?? "";
+  }
+  return out;
+}
+function absolute(href, base) {
+  if (!href.trim()) return "";
+  try {
+    const u = new URL(href, base);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : "";
+  } catch {
+    return "";
+  }
+}
+function parsePreview(html, pageUrl) {
+  const head = html.slice(0, 2e5);
+  const meta = {};
+  for (const m of head.matchAll(/<meta\b[^>]*>/gi)) {
+    const a = attrs(m[0]);
+    const key = (a.property || a.name || "").toLowerCase();
+    if (key && a.content && !(key in meta)) meta[key] = a.content;
+  }
+  let icon = "";
+  for (const m of head.matchAll(/<link\b[^>]*>/gi)) {
+    const a = attrs(m[0]);
+    const rel = (a.rel || "").toLowerCase();
+    if (a.href && /(^|\s)(apple-touch-icon|icon)(\s|$)/.test(rel)) {
+      icon = a.href;
+      if (rel.includes("apple-touch-icon")) break;
+    }
+  }
+  const titleTag = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1] ?? "";
+  const host = new URL(pageUrl).hostname.replace(/^www\./, "");
+  return {
+    url: pageUrl,
+    title: decodeEntities(meta["og:title"] || meta["twitter:title"] || titleTag).slice(0, 140),
+    description: decodeEntities(
+      meta["og:description"] || meta["twitter:description"] || meta.description || ""
+    ).slice(0, 280),
+    image: absolute(
+      meta["og:image:secure_url"] || meta["og:image"] || meta["og:image:url"] || meta["twitter:image"] || meta["twitter:image:src"] || "",
+      pageUrl
+    ),
+    favicon: absolute(icon || "/favicon.ico", pageUrl),
+    siteName: decodeEntities(meta["og:site_name"] || meta["application-name"] || host).slice(0, 80)
+  };
+}
+async function fetchLinkPreview(url) {
+  const fetchedAt = (/* @__PURE__ */ new Date()).toISOString();
+  const host = (() => {
+    try {
+      return new URL(url).hostname.replace(/^www\./, "");
+    } catch {
+      return url;
+    }
+  })();
+  const minimal = { url, title: "", description: "", image: "", favicon: "", siteName: host, fetchedAt };
+  if (isLocalAppLink(url)) return minimal;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    let current = url;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const u = new URL(current);
+      await assertPublicHost(u.hostname);
+      const res = await fetch(current, {
+        redirect: "manual",
+        signal: controller.signal,
+        headers: {
+          // Many sites only serve OG tags to link-preview bots.
+          "User-Agent": "Mozilla/5.0 (compatible; TestPoolLinkPreview/1.0; +https://testpool-xi.vercel.app)",
+          Accept: "text/html,application/xhtml+xml"
+        }
+      });
+      if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
+        current = new URL(res.headers.get("location"), current).toString();
+        continue;
+      }
+      if (!res.ok || !(res.headers.get("content-type") || "").includes("html")) {
+        return { ...minimal, url: current, favicon: absolute("/favicon.ico", current) };
+      }
+      const html = await readLimited(res);
+      return { ...parsePreview(html, current), url: current, fetchedAt };
+    }
+    return minimal;
+  } catch {
+    return minimal;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function checkEmbeddable(url, ourOrigin) {
+  if (isLocalAppLink(url)) return { embeddable: "unknown", reason: "local", url };
+  if (url.startsWith("http://")) return { embeddable: "no", reason: "insecure", url };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    let current = url;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const u = new URL(current);
+      await assertPublicHost(u.hostname);
+      const res = await fetch(current, {
+        redirect: "manual",
+        signal: controller.signal,
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
+          Accept: "text/html,application/xhtml+xml"
+        }
+      });
+      if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
+        current = new URL(res.headers.get("location"), current).toString();
+        if (current.startsWith("http://")) return { embeddable: "no", reason: "insecure", url: current };
+        continue;
+      }
+      void res.body?.cancel().catch(() => {
+      });
+      const xfo = (res.headers.get("x-frame-options") || "").trim().toLowerCase();
+      if (xfo === "deny" || xfo === "sameorigin" || xfo.startsWith("allow-from")) {
+        return { embeddable: "no", reason: "blocked", url: current };
+      }
+      const csp = res.headers.get("content-security-policy") || "";
+      const fa = csp.split(";").map((d) => d.trim()).find((d) => d.toLowerCase().startsWith("frame-ancestors"));
+      if (fa) {
+        const sources = fa.split(/\s+/).slice(1).map((s) => s.toLowerCase());
+        const ours = ourOrigin.toLowerCase();
+        const ourHost = new URL(ours).host;
+        const allowed = sources.some(
+          (s) => s === "*" || s === "https:" || s === ours || s === ourHost || s.startsWith("*.") && ourHost.endsWith(s.slice(1)) || s.startsWith("https://*.") && ourHost.endsWith(s.slice("https://*".length))
+        );
+        if (!allowed) return { embeddable: "no", reason: "blocked", url: current };
+      }
+      return { embeddable: "yes", url: current };
+    }
+    return { embeddable: "unknown", url };
+  } catch {
+    return { embeddable: "unknown", url };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // src/lib/sheetValues.ts
+var QAT_SHEET_HEADER = [
+  "Date",
+  "QAT Name",
+  "QAT Count",
+  "QAT Brought Forward",
+  "Additions",
+  "Available",
+  "QAT Done",
+  "Carried Forward",
+  "Pass Count",
+  "Fail Count",
+  "Remark",
+  "Pts Earned",
+  "Percentage Completions",
+  "Own Cases",
+  "Waiting Review"
+];
+function buildQatRows(campaign, today = getLocalDateString()) {
+  const last = campaign.endDate && campaign.endDate < today ? campaign.endDate : today;
+  const rows = [QAT_SHEET_HEADER];
+  for (let d = campaign.startDate, n = 0; d <= last && n < 400; d = addDaysToDateStr(d, 1), n++) {
+    for (const r of qatRowsForDay(campaign, d)) {
+      rows.push([
+        d,
+        r.name,
+        r.qatCount,
+        r.broughtForward,
+        r.additions,
+        r.available,
+        r.done,
+        r.carriedForward,
+        r.pass,
+        r.fail,
+        r.remark,
+        r.points,
+        r.completion === null ? "" : `${r.completion}%`,
+        r.extras,
+        r.waiting
+      ]);
+    }
+  }
+  return rows;
+}
+function buildCaseRows(campaign) {
+  const rows = [
+    ["Case ID", "Title", "Module", "Priority", "Tester", "Assigned On", "Source", "Status", "Done On", "Log #"]
+  ];
+  for (const t of campaign.testers) {
+    const tasks = campaign.assignments?.[t.id]?.tasks ?? [];
+    if (!tasks.length) continue;
+    const mine = campaign.logs.filter((l) => l.testerId === t.id).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+    for (const task of tasks) {
+      const key = `task:${task.id}`;
+      const logs = mine.filter((l) => caseKeyOf(l, tasks) === key);
+      const done = logs.find((l) => isLogCounted(l));
+      const waiting = logs.find((l) => l.reviewStatus === "pending");
+      const sent = logs.find((l) => l.reviewStatus === "changes");
+      rows.push([
+        task.caseId || "",
+        task.title,
+        task.module || "",
+        task.priority || "",
+        t.name,
+        task.assignedOn || campaign.startDate,
+        task.source === "import" ? "Imported" : "Assigned",
+        done ? "Done" : waiting ? "Waiting review" : sent ? "Sent back" : "To do",
+        done ? done.date : "",
+        (done ?? waiting ?? sent)?.testCaseId || ""
+      ]);
+    }
+  }
+  return rows;
+}
 function buildSheetValues(campaign, summary) {
   const sharingMode = campaign.sharingMode || "auto";
   const sharingLabel = sharingMode === "manual_percent" ? "Manual % Split" : sharingMode === "manual_amount" ? "Manual Amounts" : "Automatic Formula";
@@ -2862,12 +3043,12 @@ function buildSheetValues(campaign, summary) {
     ["Minor (Full / Dup)", `${p.minorFull} / ${p.minorDup}`],
     ["Pass Pts", p.pass]
   ];
-  return { payoutsRows, logRows, rulesRows };
+  return { payoutsRows, logRows, rulesRows, qatRows: buildQatRows(campaign), caseRows: buildCaseRows(campaign) };
 }
 
 // server/googleSheets.ts
 var SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets";
-var TABS = ["Payouts", "Logs", "Rules"];
+var TABS = ["Payouts", "Logs", "Rules", "QAT", "Test cases"];
 function tabRange(tab, start = "A1") {
   return `'${tab.replace(/'/g, "''")}'!${start}`;
 }
@@ -2953,7 +3134,7 @@ async function writeCampaignToSpreadsheet(spreadsheetId, token, campaign, summar
   if (!clearRes.ok) {
     throw new Error(`Could not clear the sheet before syncing (${clearRes.status}).`);
   }
-  const { payoutsRows, logRows, rulesRows } = buildSheetValues(campaign, summary);
+  const { payoutsRows, logRows, rulesRows, qatRows, caseRows } = buildSheetValues(campaign, summary);
   const updateRes = await fetch(
     `${SHEETS_API}/${encodeURIComponent(spreadsheetId)}/values:batchUpdate`,
     {
@@ -2964,7 +3145,9 @@ async function writeCampaignToSpreadsheet(spreadsheetId, token, campaign, summar
         data: [
           { range: tabRange(tabs[0]), values: payoutsRows },
           { range: tabRange(tabs[1]), values: logRows },
-          { range: tabRange(tabs[2]), values: rulesRows }
+          { range: tabRange(tabs[2]), values: rulesRows },
+          { range: tabRange(tabs[3]), values: qatRows },
+          { range: tabRange(tabs[4]), values: caseRows }
         ]
       })
     }
@@ -3892,7 +4075,7 @@ function appendNotification(existing, item) {
     id: generateId("ntf"),
     createdAt: (/* @__PURE__ */ new Date()).toISOString()
   };
-  return [entry, ...existing || []].slice(0, 50);
+  return [entry, ...existing || []].slice(0, 200);
 }
 var vapidCache = null;
 async function getVapid() {
@@ -6633,6 +6816,77 @@ function createApiApp() {
     }
   );
   app.post(
+    "/api/work/upload-session",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        const body = req.body || {};
+        const board = await (await getWorkStorage(FIREBASE_PROJECT_ID)).getSprint(String(body.boardId || ""));
+        if (!board || !board.memberIds.includes(authUser.uid)) {
+          res.status(404).json({ error: "Board not found" });
+          return;
+        }
+        if (board.archived) {
+          res.status(400).json({ error: "This board is closed" });
+          return;
+        }
+        const fileName = String(body.fileName || "file").slice(0, 200);
+        const ext = (/\.[A-Za-z0-9]{1,8}$/.exec(fileName)?.[0] || "").toLowerCase();
+        const mimeType = String(body.mimeType || "application/octet-stream").toLowerCase();
+        if (/\.(exe|bat|cmd|sh|php|js|jar|dmg|apk|scr|msi|com)$/.test(ext) || mimeType.includes("x-msdownload") || mimeType.includes("x-executable")) {
+          res.status(400).json({ error: "That file type cannot be uploaded" });
+          return;
+        }
+        const size = Number(body.size);
+        if (!Number.isFinite(size) || size <= 0 || size > MAX_EVIDENCE_BYTES) {
+          res.status(400).json({ error: "Files must be under 250 MB" });
+          return;
+        }
+        const drive = await companyDriveFor(board.companyId);
+        if (!drive) {
+          res.status(409).json({
+            error: "Files need the company Google Drive, which isn\u2019t connected yet. Add a link instead, or ask your admin to connect Drive."
+          });
+          return;
+        }
+        const root = evidenceFolders.root(board.companyId);
+        const rootId = await drive.client.ensureFolder(root.key, root.name, null);
+        const poolId = await drive.client.ensureFolder(`wp:root:${board.companyId}`, "Workpool", rootId);
+        const boardFolder = await drive.client.ensureFolder(`wp:board:${board.id}`, board.name, poolId);
+        const parentId = await drive.client.ensureFolder(
+          `wp:member:${board.id}:${authUser.uid}`,
+          authUser.name || "Member",
+          boardFolder
+        );
+        const uploadUrl = await drive.client.createUploadSession({
+          name: fileName,
+          mimeType,
+          size,
+          parentId,
+          appProperties: { tpWorkBoard: board.id, tpUploader: authUser.uid },
+          origin: publicOrigin(req)
+        });
+        const ticket = signPayload(
+          {
+            uid: authUser.uid,
+            h: crypto2.createHash("sha256").update(uploadUrl).digest("base64url"),
+            exp: Date.now() + 60 * 60 * 1e3
+          },
+          SESSION_SECRET
+        );
+        res.json({ uploadUrl, ticket });
+      } catch (err) {
+        if (err instanceof DriveAuthError) {
+          res.status(409).json({ error: err.message });
+          return;
+        }
+        console.error("POST /api/work/upload-session error:", err);
+        res.status(500).json({ error: "Could not start the upload" });
+      }
+    }
+  );
+  app.post(
     "/api/assignment/upload-session",
     requireAuth,
     async (req, res) => {
@@ -7039,33 +7293,45 @@ function createApiApp() {
     companyIdOfUser,
     companyMembers: companyMemberAccounts
   });
-  app.get("/w/:code", async (req, res, next) => {
-    if (!IS_PRODUCTION) return next();
+  const moveTo = (to) => (req, res) => {
+    const q2 = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : "";
+    res.redirect(301, `${to(req)}${q2}`);
+  };
+  app.get("/teamwork", moveTo(() => "/workpool"));
+  app.get("/teamwork/signin", moveTo(() => "/workpool/signin"));
+  app.get("/work", moveTo(() => "/workpool/boards"));
+  app.get("/work/:id", moveTo((req) => `/workpool/boards/${encodeURIComponent(String(req.params.id))}`));
+  app.get("/w/:code", moveTo((req) => `/workpool/join/${encodeURIComponent(String(req.params.code))}`));
+  const sendWorkpoolPreview = async (req, res, next, meta) => {
     const html = await loadIndexHtml(req);
     if (!html) return next();
     const origin = publicOrigin(req);
-    let title = "You're invited to a Team Work board";
-    let description = "Log your tasks, earn points and climb the board with your team.";
+    res.status(200).set("Content-Type", "text/html; charset=utf-8").set("Cache-Control", "public, max-age=0, s-maxage=300").send(withPreviewMeta(html, { ...meta, image: `${origin}/og-workpool.png`, url: `${origin}${req.path}` }));
+  };
+  app.get("/workpool", async (req, res, next) => {
+    if (!IS_PRODUCTION) return next();
+    await sendWorkpoolPreview(req, res, next, {
+      title: "Workpool \u2014 earn points for work done",
+      description: "Earn points for work done. Log what you finished, get it approved, and watch your points add up each month.",
+      imageAlt: "Workpool: daily task boards with points"
+    });
+  });
+  app.get("/workpool/join/:code", async (req, res, next) => {
+    if (!IS_PRODUCTION) return next();
+    let title = "You're invited to a Workpool board";
+    let description = "Earn points for the work you do: log it, get it approved, climb the board with your team.";
     try {
       const code = String(req.params.code || "").trim();
       const board = code ? await (await getWorkStorage(FIREBASE_PROJECT_ID)).findSprintByInvite(code) : null;
       if (board && !board.archived) {
         const company = board.companyName ? ` at ${board.companyName}` : "";
-        title = `Join ${board.name} on TestPool Team Work`;
+        title = `Join ${board.name} on Workpool`;
         description = board.cadence === "ongoing" ? `${board.ownerName} invited you${company}. Log your tasks every day and earn points; totals are counted every ${board.period === "week" ? "week" : "month"}.` : `${board.ownerName} invited you${company}. Log your tasks from ${board.startDate} to ${board.endDate} and earn points.`;
       }
     } catch (err) {
-      console.error("Work invite preview lookup failed:", err);
+      console.error("Workpool invite preview lookup failed:", err);
     }
-    res.status(200).set("Content-Type", "text/html; charset=utf-8").set("Cache-Control", "public, max-age=0, s-maxage=300").send(
-      withPreviewMeta(html, {
-        title,
-        description,
-        image: `${origin}/og-invite.png`,
-        imageAlt: "TestPool Team Work: you're invited",
-        url: `${origin}${req.path}`
-      })
-    );
+    await sendWorkpoolPreview(req, res, next, { title, description, imageAlt: "Workpool: you're invited" });
   });
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found" });

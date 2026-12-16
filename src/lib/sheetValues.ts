@@ -1,5 +1,87 @@
 import type {Campaign, CampaignSummary} from '../types/testpool.ts';
-import {formatCurrencyExact} from './calculate.ts';
+import {addDaysToDateStr, formatCurrencyExact, getLocalDateString, isLogCounted} from './calculate.ts';
+import {caseKeyOf, qatRowsForDay} from './qat.ts';
+
+/** Header of the QAT tab (and the QAT CSV in the campaign bundle). */
+export const QAT_SHEET_HEADER = [
+  'Date',
+  'QAT Name',
+  'QAT Count',
+  'QAT Brought Forward',
+  'Additions',
+  'Available',
+  'QAT Done',
+  'Carried Forward',
+  'Pass Count',
+  'Fail Count',
+  'Remark',
+  'Pts Earned',
+  'Percentage Completions',
+  'Own Cases',
+  'Waiting Review',
+];
+
+/** Every campaign day so far (or to the end), one row per tester per day. */
+export function buildQatRows(campaign: Campaign, today: string = getLocalDateString()): (string | number)[][] {
+  const last = campaign.endDate && campaign.endDate < today ? campaign.endDate : today;
+  const rows: (string | number)[][] = [QAT_SHEET_HEADER];
+  for (let d = campaign.startDate, n = 0; d <= last && n < 400; d = addDaysToDateStr(d, 1), n++) {
+    for (const r of qatRowsForDay(campaign, d)) {
+      rows.push([
+        d,
+        r.name,
+        r.qatCount,
+        r.broughtForward,
+        r.additions,
+        r.available,
+        r.done,
+        r.carriedForward,
+        r.pass,
+        r.fail,
+        r.remark,
+        r.points,
+        r.completion === null ? '' : `${r.completion}%`,
+        r.extras,
+        r.waiting,
+      ]);
+    }
+  }
+  return rows;
+}
+
+/** Every imported or assigned test case with who has it and where it stands. */
+export function buildCaseRows(campaign: Campaign): (string | number)[][] {
+  const rows: (string | number)[][] = [
+    ['Case ID', 'Title', 'Module', 'Priority', 'Tester', 'Assigned On', 'Source', 'Status', 'Done On', 'Log #'],
+  ];
+  for (const t of campaign.testers) {
+    const tasks = campaign.assignments?.[t.id]?.tasks ?? [];
+    if (!tasks.length) continue;
+    const mine = campaign.logs
+      .filter((l) => l.testerId === t.id)
+      .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+    for (const task of tasks) {
+      const key = `task:${task.id}`;
+      const logs = mine.filter((l) => caseKeyOf(l, tasks) === key);
+      const done = logs.find((l) => isLogCounted(l));
+      const waiting = logs.find((l) => l.reviewStatus === 'pending');
+      const sent = logs.find((l) => l.reviewStatus === 'changes');
+      rows.push([
+        task.caseId || '',
+        task.title,
+        task.module || '',
+        task.priority || '',
+        t.name,
+        task.assignedOn || campaign.startDate,
+        task.source === 'import' ? 'Imported' : 'Assigned',
+        done ? 'Done' : waiting ? 'Waiting review' : sent ? 'Sent back' : 'To do',
+        done ? done.date : '',
+        (done ?? waiting ?? sent)?.testCaseId || '',
+      ]);
+    }
+  }
+  return rows;
+}
 
 /**
  * The rows written to the Payouts, Logs and Rules tabs. Shared by the browser
@@ -197,5 +279,5 @@ export function buildSheetValues(campaign: Campaign, summary: CampaignSummary) {
     ['Pass Pts', p.pass],
   ];
 
-  return {payoutsRows, logRows, rulesRows};
+  return {payoutsRows, logRows, rulesRows, qatRows: buildQatRows(campaign), caseRows: buildCaseRows(campaign)};
 }

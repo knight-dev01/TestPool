@@ -35,6 +35,10 @@ export interface QatRow {
   completion: number | null;
   /** Approved cases done that day that weren't assigned (testers' own extras). */
   extras: number;
+  /** Assigned cases approved up to and including this day. */
+  doneToDate: number;
+  /** Assigned cases logged but still waiting for the admin's review. */
+  waiting: number;
 }
 
 type QatCampaign = Pick<
@@ -100,6 +104,13 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
       const doneOn = [...firsts.entries()].filter(([, f]) => f.date === day);
       const doneAssignedOn = doneOn.filter(([k]) => isAssigned(k)).length;
 
+      // Assigned cases with a log waiting for review (not yet approved), up to this day.
+      const waitingKeys = new Set(
+        c.logs
+          .filter((l) => l.testerId === t.id && l.reviewStatus === 'pending' && l.date <= day)
+          .map((l) => caseKeyOf(l, tasks))
+          .filter((k) => isAssigned(k) && !(firsts.get(k) && firsts.get(k)!.date <= day)),
+      );
       const prev = addDaysToDateStr(day, -1);
       const broughtForward = day <= c.startDate ? 0 : Math.max(0, assignedUpTo(prev) - doneUpTo(prev));
       const additions = assignedUpTo(day) - (day <= c.startDate ? 0 : assignedUpTo(prev));
@@ -125,6 +136,8 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
         ),
         completion: qatCount > 0 ? Math.min(100, Math.round((doneUpTo(day) / qatCount) * 100)) : null,
         extras: doneOn.filter(([k]) => !isAssigned(k)).length,
+        doneToDate: doneUpTo(day),
+        waiting: waitingKeys.size,
       };
     });
 }
@@ -167,3 +180,65 @@ export function isRepeatPass(
       caseKeyOf(l, tasks) === key,
   );
 }
+
+export type QatStatus = 'no-cases' | 'complete' | 'on-track' | 'behind';
+
+export interface QatOverview {
+  assigned: number;
+  done: number;
+  waiting: number;
+  carriedForward: number;
+  /** % of assigned cases done (approved) so far, or null with nothing assigned. */
+  completion: number | null;
+  /** % of the campaign's days gone by on this day: where completion "should" be. */
+  expected: number;
+  status: QatStatus;
+  /** Testers more than 10 points behind the expected %. */
+  behind: {testerId: string; name: string; completion: number}[];
+}
+
+const dayIndex = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
+/**
+ * The QAT at a glance for one day: how much is done, what's waiting for
+ * review, and whether the team is on pace for the campaign's dates.
+ */
+export function qatOverview(rows: QatRow[], c: {startDate: string; endDate?: string}, day: string): QatOverview {
+  const assigned = rows.reduce((n, r) => n + r.qatCount, 0);
+  const done = rows.reduce((n, r) => n + r.doneToDate, 0);
+  const totalDays = c.endDate && c.endDate >= c.startDate ? dayIndex(c.startDate, c.endDate) + 1 : 0;
+  const expected = totalDays
+    ? Math.min(100, Math.max(0, Math.round(((dayIndex(c.startDate, day) + 1) / totalDays) * 100)))
+    : 100;
+  const completion = assigned ? Math.min(100, Math.round((done / assigned) * 100)) : null;
+  const status: QatStatus =
+    completion === null ? 'no-cases' : completion >= 100 ? 'complete' : completion >= expected - 10 ? 'on-track' : 'behind';
+  return {
+    assigned,
+    done,
+    waiting: rows.reduce((n, r) => n + r.waiting, 0),
+    carriedForward: rows.reduce((n, r) => n + r.carriedForward, 0),
+    completion,
+    expected,
+    status,
+    behind: rows
+      .filter((r) => r.completion !== null && r.completion < 100 && r.completion < expected - 10)
+      .map((r) => ({testerId: r.testerId, name: r.name, completion: r.completion as number})),
+  };
+}
+
+/** Plain-language explanation of every QAT column (shown to admins and testers). */
+export const QAT_COLUMN_HELP: [string, string][] = [
+  ['QAT Count', 'All test cases assigned to the tester up to that day.'],
+  ['QAT Brought Forward', 'Assigned cases still not done at the end of the day before.'],
+  ['Additions', 'New cases assigned that day (imported or added per tester).'],
+  ['Available', 'Brought Forward + Additions: what there is to do that day.'],
+  ['QAT Done', 'Assigned cases approved that day. Each case counts once, on the day it is first approved.'],
+  ['Carried Forward', 'Available − QAT Done: moves to the next day as Brought Forward.'],
+  ['Pass Count', 'Approved passes that day (repeat passes of the same case don’t count).'],
+  ['Fail Count', 'Approved bugs found that day.'],
+  ['Remark', 'The admin’s note for that tester and day (optional).'],
+  ['Pts Earned', 'Points from that day’s approved logs.'],
+  ['Percentage Completion', 'Assigned cases done so far ÷ QAT Count. Waiting-for-review cases count once approved.'],
+];
