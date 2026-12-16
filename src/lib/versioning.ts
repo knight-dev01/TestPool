@@ -1,6 +1,6 @@
 import {cleanPastedUrl} from './url.ts';
 /** QA Testing (campaigns) version. */
-export const PLATFORM_VERSION = 'v1.31.0';
+export const PLATFORM_VERSION = 'v1.32.0';
 /** Team Work (daily task boards) has its own version line. */
 export const TEAM_WORK_VERSION = 'v1.2.2';
 

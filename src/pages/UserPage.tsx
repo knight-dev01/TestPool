@@ -21,6 +21,11 @@ import {AppShell} from '../components/AppShell.tsx';
 import {GettingStarted} from '../components/GettingStarted.tsx';
 import {ResultPill, SeverityPill} from '../components/Indicators.tsx';
 import {
+  TestCaseFilterBar,
+  type ResultFilter,
+  type SeverityFilter,
+} from '../components/TestCaseFilterBar.tsx';
+import {
   deleteAccountApi,
   fetchCampaigns,
   fetchSuperAdminOverview,
@@ -54,6 +59,11 @@ export function UserPage({onNavigate}: UserPageProps) {
   const moneyHidden = useMoneyHidden();
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [recentVisible, setRecentVisible] = useState(25);
+  // Filters for my submitted test cases across campaigns.
+  const [histSearch, setHistSearch] = useState('');
+  const [histResult, setHistResult] = useState<ResultFilter>('all');
+  const [histSeverity, setHistSeverity] = useState<SeverityFilter>('all');
+  const [histCampaign, setHistCampaign] = useState('all');
   const [loading, setLoading] = useState(true);
   const [joinCode, setJoinCode] = useState('');
   const [joinError, setJoinError] = useState('');
@@ -197,6 +207,23 @@ export function UserPage({onNavigate}: UserPageProps) {
     rows.sort((a, b) => b.log.createdAt.localeCompare(a.log.createdAt));
     return rows;
   }, [enrichedEntries, user]);
+
+  const filteredRecentLogs = useMemo(() => {
+    const q = histSearch.trim().toLowerCase();
+    return myRecentLogs.filter(
+      ({campaign, log}) =>
+        (histCampaign === 'all' || campaign.id === histCampaign) &&
+        (histResult === 'all' || log.testResult === histResult) &&
+        (histSeverity === 'all' || log.severity === histSeverity) &&
+        (!q ||
+          log.testCaseId.toLowerCase().includes(q) ||
+          (log.testTitle || '').toLowerCase().includes(q) ||
+          (log.moduleName || '').toLowerCase().includes(q) ||
+          campaign.name.toLowerCase().includes(q) ||
+          log.description.toLowerCase().includes(q) ||
+          log.severity.toLowerCase().includes(q)),
+    );
+  }, [myRecentLogs, histSearch, histResult, histSeverity, histCampaign]);
 
   const totals = useMemo(() => {
     let xp = 0;
@@ -579,15 +606,57 @@ export function UserPage({onNavigate}: UserPageProps) {
             My Submitted Test Cases
           </h2>
           <span className="font-mono-num text-xs text-slate-500">
-            {myRecentLogs.length} total
+            {filteredRecentLogs.length === myRecentLogs.length
+              ? `${myRecentLogs.length} total`
+              : `${filteredRecentLogs.length} of ${myRecentLogs.length}`}
           </span>
         </div>
+
+        {myRecentLogs.length > 0 && (
+          <div className="mb-3">
+            <TestCaseFilterBar
+              search={histSearch}
+              onSearch={(v) => {
+                setHistSearch(v);
+                setRecentVisible(25);
+              }}
+              result={histResult}
+              onResult={(v) => {
+                setHistResult(v);
+                setRecentVisible(25);
+              }}
+              severity={histSeverity}
+              onSeverity={(v) => {
+                setHistSeverity(v);
+                setRecentVisible(25);
+              }}
+              campaigns={enrichedEntries.map((e) => ({id: e.campaign.id, name: e.campaign.name}))}
+              campaignId={histCampaign}
+              onCampaign={(v) => {
+                setHistCampaign(v);
+                setRecentVisible(25);
+              }}
+              onClear={() => {
+                setHistSearch('');
+                setHistResult('all');
+                setHistSeverity('all');
+                setHistCampaign('all');
+                setRecentVisible(25);
+              }}
+              placeholder="Search your test cases by Test Case#, title, module, campaign…"
+            />
+          </div>
+        )}
 
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
           {myRecentLogs.length === 0 ? (
             <div className="p-8 text-center text-sm text-slate-500">
               No test cases submitted yet. Join a campaign and log your first
               test case.
+            </div>
+          ) : filteredRecentLogs.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-500">
+              No test cases match these filters.
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -604,7 +673,7 @@ export function UserPage({onNavigate}: UserPageProps) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {myRecentLogs.slice(0, recentVisible).map(({campaign, log}) => (
+                  {filteredRecentLogs.slice(0, recentVisible).map(({campaign, log}) => (
                     <tr
                       key={log.id}
                       onClick={() => onNavigate(`/campaign/${campaign.id}`)}
@@ -660,13 +729,13 @@ export function UserPage({onNavigate}: UserPageProps) {
               </table>
             </div>
           )}
-          {myRecentLogs.length > recentVisible && (
+          {filteredRecentLogs.length > recentVisible && (
             <button
               type="button"
               onClick={() => setRecentVisible((n) => n + 25)}
               className="mt-3 min-h-[38px] px-4 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer"
             >
-              Show more ({myRecentLogs.length - recentVisible} more)
+              Show more ({filteredRecentLogs.length - recentVisible} more)
             </button>
           )}
         </div>

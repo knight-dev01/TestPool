@@ -10,6 +10,15 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.32.0',
+    title: 'Filter your test cases',
+    highlights: [
+      'Admin submissions can now be filtered by result (Pass/Fail), severity, priority, tester and module — on top of search and the review chips. A Clear button resets them all.',
+      'Testers get the same kind of filter for their own submissions on the campaign Overview and on My Page: search, result, severity (plus review state on Overview, and campaign on My Page).',
+      'Assigned test cases (“Assigned to you”) can be narrowed to All, Still to log, or Done.',
+    ],
+  },
+  {
     version: 'v1.31.0',
     title: 'Log review, QAT sheet, document import, archive',
     highlights: [

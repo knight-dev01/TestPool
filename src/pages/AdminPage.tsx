@@ -29,6 +29,12 @@ import {CampaignActivityBar} from '../components/CampaignActivityBar.tsx';
 import {DeleteCampaignModal} from '../components/DeleteCampaignModal.tsx';
 import {GoogleSheetSyncBar} from '../components/GoogleSheetSyncBar.tsx';
 import {
+  TestCaseFilterBar,
+  type PriorityFilter,
+  type ResultFilter,
+  type SeverityFilter,
+} from '../components/TestCaseFilterBar.tsx';
+import {
   cloneCampaignApi,
   deleteCampaignApi,
   deleteLogApi,
@@ -69,6 +75,12 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
   const [loading, setLoading] = useState(!campaign);
   const [activeSection, setActiveSection] = useState<'logs' | 'qat' | 'payouts'>('logs');
   const [search, setSearch] = useState('');
+  // Structured test-case filters (on top of search + the review chips).
+  const [resultFilter, setResultFilter] = useState<ResultFilter>('all');
+  const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('all');
+  const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>('all');
+  const [testerFilter, setTesterFilter] = useState('all');
+  const [moduleFilter, setModuleFilter] = useState('all');
   // Review queue filter; opens on "Waiting" when anything is waiting.
   const [reviewFilter, setReviewFilter] = useState<'auto' | 'all' | 'pending' | 'approved' | 'rejected' | 'changes'>('auto');
   const [deleteTarget, setDeleteTarget] = useState<TestLog | null>(null);
@@ -154,6 +166,15 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
   const effectiveReviewFilter =
     reviewFilter === 'auto' ? (reviewCounts.pending > 0 ? 'pending' : 'all') : reviewFilter;
 
+  const moduleOptions = useMemo(() => {
+    const mods = new Set<string>();
+    for (const l of campaign?.logs ?? []) {
+      const m = (l.moduleName || '').trim();
+      if (m) mods.add(m);
+    }
+    return [...mods].sort((a, b) => a.localeCompare(b));
+  }, [campaign]);
+
   const filteredLogs = useMemo(() => {
     if (!campaign) return [];
     const q = search.trim().toLowerCase();
@@ -165,17 +186,37 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     const sorted = [...byReview].sort((a, b) =>
       effectiveReviewFilter === 'pending' ? a.createdAt.localeCompare(b.createdAt) : b.createdAt.localeCompare(a.createdAt),
     );
-    if (!q) return sorted;
-    return sorted.filter(
+    const structured = sorted.filter(
+      (l) =>
+        (resultFilter === 'all' || l.testResult === resultFilter) &&
+        (severityFilter === 'all' || l.severity === severityFilter) &&
+        (priorityFilter === 'all' || l.priority === priorityFilter) &&
+        (testerFilter === 'all' || l.testerId === testerFilter) &&
+        (moduleFilter === 'all' || (l.moduleName || '') === moduleFilter),
+    );
+    if (!q) return structured;
+    return structured.filter(
       (l) =>
         l.testerName.toLowerCase().includes(q) ||
         l.testCaseId.toLowerCase().includes(q) ||
         (l.testTitle || '').toLowerCase().includes(q) ||
         (l.moduleName || '').toLowerCase().includes(q) ||
+        (l.projectName || '').toLowerCase().includes(q) ||
         l.description.toLowerCase().includes(q) ||
-        l.severity.toLowerCase().includes(q),
+        l.severity.toLowerCase().includes(q) ||
+        l.testResult.toLowerCase().includes(q) ||
+        l.priority.toLowerCase().includes(q),
     );
-  }, [campaign, search, effectiveReviewFilter]);
+  }, [
+    campaign,
+    search,
+    effectiveReviewFilter,
+    resultFilter,
+    severityFilter,
+    priorityFilter,
+    testerFilter,
+    moduleFilter,
+  ]);
 
   const LOGS_PAGE_SIZE = 25;
   const logsPageCount = Math.max(1, Math.ceil(filteredLogs.length / LOGS_PAGE_SIZE));
@@ -887,15 +928,49 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
             Only approved logs count for points and payouts. Logs from before reviews were added count as approved.
           </p>
           <div className="mb-4">
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
+            <TestCaseFilterBar
+              search={search}
+              onSearch={(v) => {
+                setSearch(v);
+                setLogsPage(1);
+              }}
+              result={resultFilter}
+              onResult={(v) => {
+                setResultFilter(v);
+                setLogsPage(1);
+              }}
+              severity={severityFilter}
+              onSeverity={(v) => {
+                setSeverityFilter(v);
+                setLogsPage(1);
+              }}
+              priority={priorityFilter}
+              onPriority={(v) => {
+                setPriorityFilter(v);
+                setLogsPage(1);
+              }}
+              testers={campaign.testers.map((t) => ({id: t.id, name: t.name}))}
+              testerId={testerFilter}
+              onTester={(v) => {
+                setTesterFilter(v);
+                setLogsPage(1);
+              }}
+              modules={moduleOptions}
+              module={moduleFilter}
+              onModule={(v) => {
+                setModuleFilter(v);
+                setLogsPage(1);
+              }}
+              onClear={() => {
+                setSearch('');
+                setResultFilter('all');
+                setSeverityFilter('all');
+                setPriorityFilter('all');
+                setTesterFilter('all');
+                setModuleFilter('all');
                 setLogsPage(1);
               }}
               placeholder="Filter by tester, Test Case#, title, module, or severity..."
-              className="w-full sm:max-w-md min-h-[42px] px-4 py-2 bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 rounded-xl text-sm focus:outline-none focus:border-slate-900"
             />
           </div>
 

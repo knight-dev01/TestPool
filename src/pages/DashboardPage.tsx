@@ -36,6 +36,12 @@ import {CampaignActivityBar} from '../components/CampaignActivityBar.tsx';
 import {BadgeIcon, LevelIcon} from '../components/GameIcons.tsx';
 import {GoalRing} from '../components/GoalRings.tsx';
 import {GoogleSheetSyncBar} from '../components/GoogleSheetSyncBar.tsx';
+import {
+  TestCaseFilterBar,
+  type ResultFilter,
+  type ReviewFilter,
+  type SeverityFilter,
+} from '../components/TestCaseFilterBar.tsx';
 import {QuickLinkModal} from '../components/QuickLinkModal.tsx';
 import {StaffAccountModal} from '../components/StaffAccountModal.tsx';
 import {
@@ -88,6 +94,11 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [responsesVisible, setResponsesVisible] = useState(5);
   const [submissionsVisible, setSubmissionsVisible] = useState(10);
+  // Filters for my own submitted test cases.
+  const [subSearch, setSubSearch] = useState('');
+  const [subResult, setSubResult] = useState<ResultFilter>('all');
+  const [subSeverity, setSubSeverity] = useState<SeverityFilter>('all');
+  const [subReview, setSubReview] = useState<ReviewFilter>('all');
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replyBusyId, setReplyBusyId] = useState<string | null>(null);
   const [staffError, setStaffError] = useState('');
@@ -156,6 +167,27 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
     if (!summary || !user) return undefined;
     return summary.standings.find((s) => s.tester.userId === user.uid);
   }, [summary, user]);
+
+  // My submitted test cases, newest first, with the filter bar applied.
+  const myFilteredLogs = useMemo(() => {
+    if (!campaign || !myStanding) return [];
+    const q = subSearch.trim().toLowerCase();
+    return campaign.logs
+      .filter((l) => l.testerId === myStanding.tester.id)
+      .filter((l) => subResult === 'all' || l.testResult === subResult)
+      .filter((l) => subSeverity === 'all' || l.severity === subSeverity)
+      .filter((l) => subReview === 'all' || (l.reviewStatus || 'approved') === subReview)
+      .filter(
+        (l) =>
+          !q ||
+          l.testCaseId.toLowerCase().includes(q) ||
+          (l.testTitle || '').toLowerCase().includes(q) ||
+          (l.moduleName || '').toLowerCase().includes(q) ||
+          l.description.toLowerCase().includes(q) ||
+          l.severity.toLowerCase().includes(q),
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [campaign, myStanding, subSearch, subResult, subSeverity, subReview]);
 
   async function handleReply(logId: string) {
     if (!campaign) return;
@@ -812,13 +844,46 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                     Your submissions
                   </h2>
                   <span className="text-[11px] text-slate-500">
-                    Your submitted test cases in this campaign
+                    {myFilteredLogs.length} test case{myFilteredLogs.length === 1 ? '' : 's'} shown
                   </span>
                 </div>
+                <TestCaseFilterBar
+                  search={subSearch}
+                  onSearch={(v) => {
+                    setSubSearch(v);
+                    setSubmissionsVisible(10);
+                  }}
+                  result={subResult}
+                  onResult={(v) => {
+                    setSubResult(v);
+                    setSubmissionsVisible(10);
+                  }}
+                  severity={subSeverity}
+                  onSeverity={(v) => {
+                    setSubSeverity(v);
+                    setSubmissionsVisible(10);
+                  }}
+                  review={subReview}
+                  onReview={(v) => {
+                    setSubReview(v);
+                    setSubmissionsVisible(10);
+                  }}
+                  onClear={() => {
+                    setSubSearch('');
+                    setSubResult('all');
+                    setSubSeverity('all');
+                    setSubReview('all');
+                    setSubmissionsVisible(10);
+                  }}
+                  placeholder="Search your test cases by Test Case#, title, module…"
+                />
                 <ul className="divide-y divide-slate-100">
-                  {[...campaign.logs]
-                    .filter((l) => l.testerId === myStanding.tester.id)
-                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                  {myFilteredLogs.length === 0 && (
+                    <li className="py-4 text-center text-sm text-slate-500">
+                      No submissions match these filters.
+                    </li>
+                  )}
+                  {myFilteredLogs
                     .slice(0, submissionsVisible)
                     .map((l) => (
                       <li key={l.id} className="py-2.5 flex items-start justify-between gap-3">
@@ -846,8 +911,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                       </li>
                     ))}
                 </ul>
-                {campaign.logs.filter((l) => l.testerId === myStanding.tester.id).length >
-                  submissionsVisible && (
+                {myFilteredLogs.length > submissionsVisible && (
                   <button
                     type="button"
                     onClick={() => setSubmissionsVisible((n) => n + 10)}

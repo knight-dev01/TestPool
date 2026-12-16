@@ -55,9 +55,14 @@ export function MyAssignmentCard({
   onLogTask?: (task: AssignedTask) => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [taskFilter, setTaskFilter] = useState<'all' | 'todo' | 'done'>('all');
   const a = testerId ? campaign.assignments?.[testerId] : undefined;
   if (!a || (!a.note.trim() && a.tasks.length === 0)) return null;
   const done = a.tasks.filter((t) => t.logId).length;
+  const visibleTasks =
+    taskFilter === 'all'
+      ? a.tasks
+      : a.tasks.filter((t) => (taskFilter === 'done' ? Boolean(t.logId) : !t.logId));
   return (
     <div className="bg-white border-2 border-sky-200 rounded-2xl p-4 sm:p-5 space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -90,9 +95,39 @@ export function MyAssignmentCard({
           </button>
         </div>
       )}
+      {a.tasks.length > 1 && (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter assigned test cases">
+          {(
+            [
+              ['all', `All (${a.tasks.length})`],
+              ['todo', `Still to log (${a.tasks.length - done})`],
+              ['done', `Done (${done})`],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTaskFilter(key)}
+              aria-pressed={taskFilter === key}
+              className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                taskFilter === key
+                  ? 'bg-sky-700 border-sky-700 text-white'
+                  : 'bg-white border-slate-300 text-slate-700 hover:border-slate-500'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       {a.tasks.length > 0 && (
         <ul className="space-y-2">
-          {a.tasks.map((t) => (
+          {visibleTasks.length === 0 && (
+            <li className="py-3 text-center text-xs text-slate-500">
+              {taskFilter === 'todo' ? 'Everything assigned is already logged.' : 'Nothing logged yet.'}
+            </li>
+          )}
+          {visibleTasks.map((t) => (
             <li
               key={t.id}
               className={`flex items-start justify-between gap-3 p-3 rounded-xl border ${
