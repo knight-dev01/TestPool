@@ -12,8 +12,56 @@ import {isWorkpoolReturnPath, legacyWorkpoolPath, wp} from './lib/workpoolLinks.
  * a link on their phone doesn't download the admin screens, settings or the
  * guide first.
  */
+const CHUNK_RELOAD_KEY = 'tp-chunk-reload-at';
+
+/**
+ * A page chunk that no longer exists (the link was opened before a redeploy
+ * changed the hashed filenames) makes the module load fail. Clear the cached
+ * app files and reload once so the browser picks up the current build;
+ * throttled to once a minute so a genuinely broken build can't loop.
+ */
+function recoverFromStaleChunk() {
+  try {
+    const now = Date.now();
+    const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0);
+    if (now - last < 60_000) return;
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(now));
+  } catch {
+    return;
+  }
+  void (async () => {
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
+      }
+    } catch {
+      // still reload: a fresh fetch may be enough
+    }
+    window.location.reload();
+  })();
+}
+
 const page = <K extends string>(load: () => Promise<Record<K, React.ComponentType<any>>>, name: K) =>
-  lazy(() => load().then((m) => ({default: m[name]})));
+  lazy(() =>
+    load()
+      .then((m) => {
+        try {
+          sessionStorage.removeItem(CHUNK_RELOAD_KEY);
+        } catch {
+          // ignore
+        }
+        return {default: m[name]};
+      })
+      .catch((err) => {
+        recoverFromStaleChunk();
+        throw err;
+      }),
+  );
 const AuthGatePage = page(() => import('./components/AuthGatePage.tsx'), 'AuthGatePage');
 const SitePage = page(() => import('./pages/SitePage.tsx'), 'SitePage');
 const AdminPage = page(() => import('./pages/AdminPage.tsx'), 'AdminPage');

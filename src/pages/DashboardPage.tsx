@@ -5,6 +5,7 @@ import {payoutMethodLabel} from '../lib/terms.ts';
 import {SideBySideBar} from '../components/SideBySideBar.tsx';
 import {Avatar} from '../components/Avatar.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
+import {useToast} from '../components/Toasts.tsx';
 import {
   AlertTriangle,
   ArrowRight,
@@ -30,7 +31,7 @@ import {
   rememberTaskForLog,
 } from '../components/Assignments.tsx';
 import {AppPreviewCard} from '../components/AppPreviewCard.tsx';
-import {refreshAppPreviewApi, replyToAdminApi, startCampaignApi} from '../lib/api.ts';
+import {confirmCaseApi, refreshAppPreviewApi, replyToAdminApi, startCampaignApi} from '../lib/api.ts';
 import {DuplicatePill, ResultPill, SeverityPill} from '../components/Indicators.tsx';
 import {CampaignActivityBar} from '../components/CampaignActivityBar.tsx';
 import {BadgeIcon, LevelIcon} from '../components/GameIcons.tsx';
@@ -81,6 +82,7 @@ interface DashboardPageProps {
 
 export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
   const {user} = useAuth();
+  const {success: toast} = useToast();
   const [campaign, setCampaign] = useState<Campaign | null>(() =>
     getCachedCampaign(campaignId),
   );
@@ -820,6 +822,15 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
               campaign={campaign}
               testerId={campaign.testers.find((t) => t.userId === user?.uid)?.id}
               onCampaignUpdated={setCampaign}
+              onConfirmTask={async (task) => {
+                try {
+                  setCampaign(await confirmCaseApi(campaign.id, task.id));
+                  toast('Case confirmed — thank you');
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Could not confirm the case');
+                  throw err;
+                }
+              }}
               onLogTask={(task) => {
                 rememberTaskForLog(campaign.id, task);
                 onNavigate(`/campaign/${campaign.id}/log`);

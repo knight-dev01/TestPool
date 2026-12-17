@@ -275,6 +275,8 @@ export interface AssignedTask {
   /** Set when the tester logs it. */
   logId?: string;
   testCaseId?: string;
+  /** When the tester confirmed receipt of this assigned case (or logged it). */
+  confirmedAt?: string;
   /** Day it was assigned (QAT "Additions"). Older tasks: the campaign start. */
   assignedOn?: string;
   /** 'import' when it came from an imported document. */

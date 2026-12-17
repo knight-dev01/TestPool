@@ -21,6 +21,8 @@ import {
   Trash2,
   Unlock,
   X,
+  Square,
+  SquareCheck,
 } from 'lucide-react';
 import {useEffect, useMemo, useState} from 'react';
 import {AdminOnlyGuard} from '../components/AdminOnlyGuard.tsx';
@@ -40,6 +42,7 @@ import {
   cloneCampaignApi,
   deleteCampaignApi,
   deleteLogApi,
+  deleteLogsApi,
   fetchCampaign,
   runAdminActionApi,
   saveCampaignApi,
@@ -98,6 +101,10 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     readChoice('review', ['auto', 'all', 'pending', 'approved', 'rejected', 'changes'] as const, 'auto'),
   );
   const [deleteTarget, setDeleteTarget] = useState<TestLog | null>(null);
+  // Bulk delete: ids of selected logs in the current table view.
+  const [selectedLogIds, setSelectedLogIds] = useState<Set<string>>(new Set());
+  const [showBulkDelete, setShowBulkDelete] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [notice, setNotice] = useState('');
   const [logsPage, setLogsPage] = useState(() => {
     const n = Number(readParam('page'));
@@ -255,6 +262,22 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     (logsPageCurrent - 1) * LOGS_PAGE_SIZE,
     logsPageCurrent * LOGS_PAGE_SIZE,
   );
+  // Selected logs still present in the campaign (ids can go stale after a
+  // single delete or a filter change).
+  const selectedLogs = campaign ? campaign.logs.filter((l) => selectedLogIds.has(l.id)) : [];
+  const selectedEvidenceCount = selectedLogs.reduce(
+    (n, l) => n + (l.evidenceFiles?.length ?? (l.evidenceFileId ? 1 : 0)),
+    0,
+  );
+  const pageAllSelected = pagedLogs.length > 0 && pagedLogs.every((l) => selectedLogIds.has(l.id));
+  useEffect(() => {
+    if (!campaign) return;
+    setSelectedLogIds((prev) => {
+      const alive = new Set(campaign.logs.map((l) => l.id));
+      const next = new Set([...prev].filter((id) => alive.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [campaign]);
 
   async function handleAction(
     action:
@@ -354,6 +377,49 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     } finally {
       setBusyId(null);
     }
+  }
+
+  async function handleBulkDelete() {
+    if (!campaign || selectedLogIds.size === 0 || bulkDeleting) return;
+    const ids = [...selectedLogIds];
+    setBulkDeleting(true);
+    setError('');
+    try {
+      const res = await deleteLogsApi(campaign.id, ids);
+      setCampaign(res.campaign);
+      setSelectedLogIds(new Set());
+      setShowBulkDelete(false);
+      if (previewLog && ids.includes(previewLog.id)) setPreviewLog(null);
+      toast(
+        res.evidenceNotTrashed
+          ? `${ids.length} ${ids.length === 1 ? 'log' : 'logs'} deleted (${res.evidenceNotTrashed} evidence file${res.evidenceNotTrashed === 1 ? '' : 's'} could not be moved to Drive trash)`
+          : `${ids.length} ${ids.length === 1 ? 'log' : 'logs'} deleted — evidence is in your Drive trash for 30 days`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete the logs');
+    } finally {
+      setBulkDeleting(false);
+    }
+  }
+
+  function toggleSelected(id: string) {
+    setSelectedLogIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  /** Select or clear the logs on the page currently shown. */
+  function toggleSelectPage() {
+    setSelectedLogIds((prev) => {
+      const next = new Set(prev);
+      const pageIds = pagedLogs.map((l) => l.id);
+      if (pageIds.every((id) => next.has(id))) pageIds.forEach((id) => next.delete(id));
+      else pageIds.forEach((id) => next.add(id));
+      return next;
+    });
   }
 
   async function handleApproveAll() {
@@ -1117,10 +1183,50 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                 No test logs match this view yet.
               </div>
             ) : (
+              <>
+                {selectedLogIds.size > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900" role="status">
+                    <span>
+                      {selectedLogs.length} selected
+                      {selectedEvidenceCount > 0 &&
+                        ` · ${selectedEvidenceCount} evidence ${selectedEvidenceCount === 1 ? 'file' : 'files'} will go to Drive trash`}
+                    </span>
+                    <span className="ml-auto inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={bulkDeleting}
+                        onClick={() => setShowBulkDelete(true)}
+                        className="min-h-[34px] px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Delete selected
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bulkDeleting}
+                        onClick={() => setSelectedLogIds(new Set())}
+                        className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+                      >
+                        Clear
+                      </button>
+                    </span>
+                  </div>
+                )}
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-600">
+                      <th className="py-3 px-2 w-[44px]">
+                        <button
+                          type="button"
+                          onClick={toggleSelectPage}
+                          aria-pressed={pageAllSelected}
+                          aria-label={pageAllSelected ? 'Clear selection on this page' : 'Select all on this page'}
+                          title={pageAllSelected ? 'Clear this page' : 'Select all on this page'}
+                          className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center text-slate-600 hover:text-slate-900 cursor-pointer"
+                        >
+                          {pageAllSelected ? <SquareCheck className="h-5 w-5" /> : <Square className="h-5 w-5" />}
+                        </button>
+                      </th>
                       <th className="py-3 px-4">Test day · sent</th>
                       <th className="py-3 px-4">Tester</th>
                       <th className="py-3 px-4">Test Case# &amp; Summary</th>
@@ -1135,7 +1241,23 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                       const isEditingXp = editingXpLogId === log.id;
                       const hasManualXp = typeof log.manualXp === 'number';
                       return (
-                        <tr key={log.id} className="hover:bg-slate-50">
+                        <tr key={log.id} className={selectedLogIds.has(log.id) ? 'bg-amber-50 hover:bg-amber-100/70' : 'hover:bg-slate-50'}>
+                          <td className="py-3 px-2">
+                            <button
+                              type="button"
+                              onClick={() => toggleSelected(log.id)}
+                              aria-pressed={selectedLogIds.has(log.id)}
+                              aria-label={selectedLogIds.has(log.id) ? `Deselect ${log.testCaseId}` : `Select ${log.testCaseId} for deletion`}
+                              title={selectedLogIds.has(log.id) ? 'Deselect' : 'Select for deletion'}
+                              className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center text-slate-500 hover:text-slate-900 cursor-pointer"
+                            >
+                              {selectedLogIds.has(log.id) ? (
+                                <SquareCheck className="h-5 w-5 text-amber-700" />
+                              ) : (
+                                <Square className="h-5 w-5" />
+                              )}
+                            </button>
+                          </td>
                           <td className="py-3 px-4 font-mono-num text-xs text-slate-500 whitespace-nowrap">
                             <div className="font-semibold text-slate-700" title="The day the test was for">
                               {new Date(`${log.date}T12:00:00`).toLocaleDateString([], {weekday: 'short', day: 'numeric', month: 'short'})}
@@ -1354,6 +1476,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                   </tbody>
                 </table>
               </div>
+              </>
             )}
             {filteredLogs.length > LOGS_PAGE_SIZE && (
               <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 text-xs font-semibold text-slate-600">
@@ -1759,6 +1882,52 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                 type="button"
                 onClick={() => setDeleteTarget(null)}
                 className="min-h-[44px] px-4 rounded-xl border border-slate-300 text-sm font-semibold text-slate-800 cursor-pointer"
+              >
+                Keep
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showBulkDelete && selectedLogs.length > 0 && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Delete selected logs">
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-md w-full shadow-xl spring-modal">
+            <h3 className="font-display text-lg font-bold text-slate-900">
+              Delete {selectedLogs.length} selected {selectedLogs.length === 1 ? 'log' : 'logs'}?
+            </h3>
+            <p className="mt-1 text-sm text-slate-600">
+              This removes the logs and their points. It can&apos;t be undone. Assigned cases linked to them become “still to log” again.
+            </p>
+            <ul className="mt-3 max-h-44 space-y-1 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+              {selectedLogs.map((l) => (
+                <li key={l.id} className="flex items-baseline justify-between gap-2">
+                  <span className="truncate font-semibold">
+                    {l.testCaseId} · {l.testerName}
+                  </span>
+                  <span className="shrink-0 text-slate-500">
+                    {l.evidenceFiles?.length ?? (l.evidenceFileId ? 1 : 0)} evidence
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-xs font-semibold text-amber-900">
+              {selectedEvidenceCount} evidence {selectedEvidenceCount === 1 ? 'file' : 'files'} will move to your Drive trash (restorable for 30 days).
+            </p>
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                disabled={bulkDeleting}
+                onClick={() => void handleBulkDelete()}
+                className="flex-1 min-h-[44px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold cursor-pointer disabled:opacity-50"
+              >
+                {bulkDeleting ? 'Deleting…' : 'Delete selected logs'}
+              </button>
+              <button
+                type="button"
+                disabled={bulkDeleting}
+                onClick={() => setShowBulkDelete(false)}
+                className="min-h-[44px] px-4 rounded-xl border border-slate-300 text-sm font-semibold text-slate-800 cursor-pointer disabled:opacity-50"
               >
                 Keep
               </button>

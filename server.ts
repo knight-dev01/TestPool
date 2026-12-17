@@ -628,6 +628,54 @@ async function cleanUpCampaignGoogleFiles(record: ServerCampaignRecord): Promise
   return out;
 }
 
+/**
+ * Best-effort: move files to the company Drive trash (restorable there for
+ * 30 days) when the record that referenced them is deleted. Returns how many
+ * could not be trashed; never throws.
+ */
+async function trashDriveFiles(record: ServerCampaignRecord, fileIds: string[]): Promise<number> {
+  const ids = [...new Set(fileIds.filter(Boolean))];
+  if (!ids.length) return 0;
+  let kept = 0;
+  try {
+    const drive = await companyDriveFor(campaignCompanyId(record));
+    if (!drive) return ids.length;
+    for (const id of ids) {
+      try {
+        await drive.client.trashFile(id);
+      } catch {
+        kept++;
+      }
+    }
+  } catch {
+    return ids.length;
+  }
+  return kept;
+}
+
+/** Clear assignment links (done marks and link requests) pointing at deleted logs. */
+function unlinkDeletedLogs(record: ServerCampaignRecord, logIds: string[]) {
+  const gone = new Set(logIds);
+  for (const a of Object.values(record.assignments || {})) {
+    for (const t of a?.tasks ?? []) {
+      if (t.logId && gone.has(t.logId)) {
+        delete t.logId;
+        delete t.testCaseId;
+      }
+      if (t.claim && gone.has(t.claim.logId)) delete t.claim;
+    }
+  }
+}
+
+/** Every company-Drive file id referenced anywhere in a campaign. */
+function allDriveFileIds(record: ServerCampaignRecord): string[] {
+  return [
+    ...record.logs.flatMap((l) => [...(l.evidenceFiles || []).map((f) => f.fileId), ...(l.evidenceFileId ? [l.evidenceFileId] : [])]),
+    ...Object.values(record.assignments || {}).flatMap((a) => (a?.tasks ?? []).flatMap((t) => (t.files || []).map((f) => f.id))),
+    ...(record.testerInfo?.files || []).map((f) => f.id),
+  ];
+}
+
 /** Rename "TC-007 · Tom · Login fails.png" and move it into its day folder. */
 async function fileEvidence(
   client: DriveClient,
@@ -2483,9 +2531,16 @@ export function createApiApp(): Express {
           res.status(404).json({error: 'Tester not found'});
           return;
         }
+        const testerFileIds = [
+          ...record.logs
+            .filter((l) => l.testerId === testerId)
+            .flatMap((l) => [...(l.evidenceFiles || []).map((f) => f.fileId), ...(l.evidenceFileId ? [l.evidenceFileId] : [])]),
+          ...(record.assignments?.[testerId]?.tasks ?? []).flatMap((t) => (t.files || []).map((f) => f.id)),
+        ];
         const logsRemoved = removeTesterFromRecord(record, testerId);
         await saveCampaignRecord(record);
-        res.json({campaign: sanitizeCampaign(record, authUser), logsRemoved});
+        const evidenceNotTrashed = await trashDriveFiles(record, testerFileIds);
+        res.json({campaign: sanitizeCampaign(record, authUser), logsRemoved, ...(evidenceNotTrashed ? {evidenceNotTrashed} : {})});
       } catch (err) {
         console.error('DELETE /api/campaign/:id/testers error:', err);
         res.status(500).json({error: 'Failed to remove tester'});
@@ -2519,8 +2574,15 @@ export function createApiApp(): Express {
           if (campaignCompanyId(record) !== companyId) continue;
           const tester = record.testers.find((t) => t.userId === target.uid);
           if (!tester) continue;
+          const testerFileIds = [
+            ...record.logs
+              .filter((l) => l.testerId === tester.id)
+              .flatMap((l) => [...(l.evidenceFiles || []).map((f) => f.fileId), ...(l.evidenceFileId ? [l.evidenceFileId] : [])]),
+            ...(record.assignments?.[tester.id]?.tasks ?? []).flatMap((t) => (t.files || []).map((f) => f.id)),
+          ];
           logsRemoved += removeTesterFromRecord(record, tester.id);
           await saveCampaignRecord(record);
+          await trashDriveFiles(record, testerFileIds);
           campaigns += 1;
         }
         // Workpool: take them off the company's boards too (closed months keep their totals).
@@ -3598,6 +3660,7 @@ export function createApiApp(): Express {
           comment?: string;
           decision?: string;
           tasks?: unknown[];
+          logIds?: string[];
           source?: unknown;
           taskId?: string;
           archiveAfterDays?: number;
@@ -4051,6 +4114,7 @@ export function createApiApp(): Express {
           // (restorable there for 30 days).
           const target = record.logs.find((l) => l.id === body.logId);
           record.logs = record.logs.filter((l) => l.id !== body.logId);
+          unlinkDeletedLogs(record, [body.logId]);
           const fileIds = [
             ...new Set([...(target?.evidenceFiles ?? []).map((f) => f.fileId), target?.evidenceFileId].filter(Boolean) as string[]),
           ];
@@ -4071,6 +4135,26 @@ export function createApiApp(): Express {
             }
             evidenceNotTrashed = kept.length;
           }
+        } else if (body.action === 'delete_logs') {
+          // Bulk delete: remove the selected logs, unlink them from assigned
+          // cases, and move all their evidence to the Drive trash.
+          const ids = [...new Set((Array.isArray(body.logIds) ? body.logIds : []).map(String).filter(Boolean))].slice(0, 200);
+          if (!ids.length) {
+            res.status(400).json({error: 'Pick at least one log to delete'});
+            return;
+          }
+          const targets = record.logs.filter((l) => ids.includes(l.id));
+          if (!targets.length) {
+            res.status(400).json({error: 'None of those logs exist'});
+            return;
+          }
+          const fileIds = targets.flatMap((l) => [
+            ...(l.evidenceFiles || []).map((f) => f.fileId),
+            ...(l.evidenceFileId ? [l.evidenceFileId] : []),
+          ]);
+          record.logs = record.logs.filter((l) => !ids.includes(l.id));
+          unlinkDeletedLogs(record, targets.map((l) => l.id));
+          evidenceNotTrashed = await trashDriveFiles(record, fileIds);
         } else {
           res.status(400).json({error: 'Unsupported admin action'});
           return;
@@ -4587,6 +4671,7 @@ export function createApiApp(): Express {
         if (task && !task.logId) {
           task.logId = newLog.id;
           task.testCaseId = newLog.testCaseId;
+          if (!task.confirmedAt) task.confirmedAt = nowLogIso;
           newLog.assignmentTaskId = task.id;
         }
 
@@ -5284,6 +5369,46 @@ export function createApiApp(): Express {
     },
   );
 
+  // Tester: confirm an assigned case (receipt). Logging the case confirms it too.
+  app.post(
+    '/api/campaign/:id/case-confirm',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const authUser = req.authUser!;
+        const record = await getCampaignRecord(String(req.params.id || ''));
+        if (!record) {
+          res.status(404).json({error: 'Campaign not found'});
+          return;
+        }
+        if (refuseIfArchived(record, res)) return;
+        const tester = record.testers.find((t) => t.userId === authUser.uid);
+        if (!tester) {
+          res.status(403).json({error: 'Only testers in this campaign can do that'});
+          return;
+        }
+        const body = (req.body || {}) as {taskId?: string};
+        const task = (record.assignments?.[tester.id]?.tasks ?? []).find((t) => t.id === String(body.taskId || ''));
+        if (!task) {
+          res.status(404).json({error: 'That case isn’t assigned to you'});
+          return;
+        }
+        if (task.logId) {
+          res.status(409).json({error: 'This case is already logged'});
+          return;
+        }
+        if (!task.confirmedAt) {
+          task.confirmedAt = new Date().toISOString();
+          await saveCampaignRecord(record);
+        }
+        res.json({campaign: sanitizeCampaign(record, authUser)});
+      } catch (err) {
+        console.error('POST /api/campaign/:id/case-confirm error:', err);
+        res.status(500).json({error: 'Could not confirm the case'});
+      }
+    },
+  );
+
   // Admin: get a one-time URL to upload one file for a tester's assigned tasks.
   // The ticket works with the evidence proxy fallback too, so both upload paths
   // behave the same as evidence uploads.
@@ -5395,6 +5520,7 @@ export function createApiApp(): Express {
       }
       const body = (req.body || {}) as {note?: unknown; tasks?: unknown};
       const previous = record.assignments?.[testerId];
+      const previousFileIds = new Set((previous?.tasks ?? []).flatMap((t) => (t.files || []).map((f) => f.id)));
       const fileWarnings: string[] = [];
       const sanitizeFiles = (rawFiles: unknown) => {
         if (rawFiles !== undefined && !Array.isArray(rawFiles)) {
@@ -5459,6 +5585,7 @@ export function createApiApp(): Express {
             ...(done?.source ? {source: done.source} : {}),
             ...(done?.caseId ? {caseId: done.caseId} : {}),
             ...(done?.sourceCaseId ? {sourceCaseId: done.sourceCaseId} : {}),
+            ...(done?.confirmedAt ? {confirmedAt: done.confirmedAt} : {}),
             ...(done?.module ? {module: done.module} : {}),
             ...(done?.steps ? {steps: done.steps} : {}),
             ...(done?.expected ? {expected: done.expected} : {}),
@@ -5479,6 +5606,10 @@ export function createApiApp(): Express {
       }
       record.assignments = next;
       await saveCampaignRecord(record);
+      // Files removed from tasks go to the Drive trash (unless still used elsewhere).
+      const stillUsed = new Set(allDriveFileIds(record));
+      const removedFileIds = [...previousFileIds].filter((id) => !stillUsed.has(id));
+      if (removedFileIds.length) await trashDriveFiles(record, removedFileIds);
       // Share attached files so their tester can actually open them:
       // read-only to the tester's email AND anyone-with-the-link (the link is
       // only ever shown inside that tester's own assignment). Retried on
@@ -5767,6 +5898,17 @@ export function createApiApp(): Express {
     companyIdOfUser,
     companyMembers: companyMemberAccounts,
     syncSheet: syncWorkpoolSheet,
+    trashFiles: async (companyId, fileIds) => {
+      const drive = await companyDriveFor(companyId);
+      if (!drive) return;
+      for (const id of [...new Set(fileIds.filter(Boolean))]) {
+        try {
+          await drive.client.trashFile(id);
+        } catch {
+          // best effort per file
+        }
+      }
+    },
   });
 
   // Workpool: older links move to their current address, keeping the query.
@@ -5850,7 +5992,13 @@ async function startServer(): Promise<void> {
     const distDir = path.resolve(process.cwd(), 'dist');
     // extensions: /privacy serves privacy.html (Vercel does this via cleanUrls)
     app.use(express.static(distDir, {extensions: ['html']}));
-    app.get('*', (_req: Request, res: Response) => {
+    app.get('*', (req: Request, res: Response) => {
+      // A missing script/style/file must 404, not return index.html: serving
+      // HTML where JavaScript is expected breaks module loads outright.
+      if (req.path.startsWith('/assets/') || /\.[A-Za-z0-9]{1,10}$/.test(req.path)) {
+        res.status(404).type('text/plain').send('Not found');
+        return;
+      }
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

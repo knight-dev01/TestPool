@@ -11,9 +11,16 @@ applyAppearance();
 watchSystemAppearance();
 
 // Service worker: offline mode (app files and last-seen data) and notifications.
+// updateViaCache 'none' makes the browser always revalidate sw.js itself, and
+// the explicit update() check picks up a new build without waiting a day.
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker
+      .register('/sw.js', {updateViaCache: 'none'})
+      .then((reg) => {
+        void reg.update().catch(() => {});
+      })
+      .catch(() => {});
   });
 }
 

@@ -29,6 +29,10 @@
       "destination": "/api"
     },
     {
+      "source": "/assets/(.*)",
+      "destination": "/assets/__tp_missing_asset__"
+    },
+    {
       "source": "/(.*)",
       "destination": "/"
     }

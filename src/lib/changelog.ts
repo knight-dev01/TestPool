@@ -10,6 +10,15 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.42.0',
+    title: 'Confirm Assigned Cases, Delete in Bulk, Drive Trash Everywhere',
+    highlights: [
+      'Testers now confirm each assigned/imported case (“Confirm I’ve got it”) — it comes straight from your existing assignments, no re-import needed — and every assigned case shows whether its submission exists: Approved, Waiting for review, Sent back, or Not approved. Logging a case counts as confirming it too.',
+      'Admins can tick many logs at once (or a whole page) and delete them together, with a confirmation list showing how much evidence would go with them. Deleting — a log, several logs, a tester, a staff account, or a removed assignment file — now moves the Drive files to the trash (restorable there for 30 days) instead of leaving them behind.',
+      'Fixed the “MIME type text/html” page-load failures after updates: pages left open from before keep working, missing files answer properly, and the app clears its stale cached files and reloads itself once instead of showing a broken page.',
+    ],
+  },
+  {
     version: 'v1.41.0',
     title: 'A Shorter QAT Sheet',
     highlights: [
@@ -749,6 +758,14 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
 
 /** Workpool (daily task boards) release history, newest first. */
 export const WORKPOOL_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.8.3',
+    title: 'Deleted Logs Clean Up Drive, Pages Load Reliably',
+    highlights: [
+      'Deleting a Workpool log now moves its proof files to the company Drive trash (restorable for 30 days) instead of leaving them behind.',
+      'Fixed Workpool pages failing to load after an update (“MIME type text/html” errors): cached files refresh on every deploy and a stale page repairs itself with one automatic reload.',
+    ],
+  },
   {
     version: 'v1.8.2',
     title: 'Workpool Opens Without the Wait',

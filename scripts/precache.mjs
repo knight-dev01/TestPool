@@ -28,4 +28,17 @@ for (const f of keep.sort()) hash.update(f);
 hash.update(readFileSync(join(dist, 'index.html')));
 const version = hash.digest('hex').slice(0, 12);
 writeFileSync(join(dist, 'precache.json'), JSON.stringify({version, files: ['/', ...keep]}));
+
+// Stamp the version into the built service worker so sw.js itself changes on
+// every deploy; browsers then replace the old worker instead of running the
+// previous build's caching rules against the new files.
+const swPath = join(dist, 'sw.js');
+try {
+  const sw = readFileSync(swPath, 'utf-8');
+  if (sw.includes('__TP_BUILD_VERSION__')) {
+    writeFileSync(swPath, sw.replaceAll('__TP_BUILD_VERSION__', version));
+  }
+} catch {
+  // no service worker in this build; nothing to stamp
+}
 console.log(`precache.json: ${keep.length + 1} files, version ${version}`);

@@ -6,6 +6,14 @@
 
 const APP_CACHE = 'tp-app';
 const API_CACHE = 'tp-api-v1';
+/* Stamped with the build version by scripts/precache.mjs so this file changes
+   on every deploy and browsers pick up the new worker straight away. */
+const BUILD_VERSION = '__TP_BUILD_VERSION__';
+
+/** HTML answers (the SPA fallback) must never be saved or served as app files. */
+function isHtmlResponse(response) {
+  return (response.headers.get('content-type') || '').includes('text/html');
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -17,7 +25,15 @@ self.addEventListener('install', (event) => {
           const cache = await caches.open(`${APP_CACHE}-${version}`);
           // One by one, so one missing file can't stop the rest being saved.
           await Promise.all(
-            files.map((f) => cache.add(new Request(f, {cache: 'reload'})).catch(() => undefined)),
+            files.map(async (f) => {
+              try {
+                const res = await fetch(new Request(f, {cache: 'reload'}));
+                // Never save the SPA fallback page (text/html) as a script file.
+                if (res.ok && (f === '/' || !isHtmlResponse(res))) await cache.put(f, res);
+              } catch {
+                // skipped: saved at runtime instead
+              }
+            }),
           );
         }
       } catch {
@@ -51,8 +67,11 @@ self.addEventListener('activate', (event) => {
 
 async function fromAnyAppCache(request) {
   const names = (await caches.keys()).filter((n) => n.startsWith(`${APP_CACHE}-`)).reverse();
+  const path = new URL(request.url).pathname;
   for (const n of names) {
     const hit = await (await caches.open(n)).match(request, {ignoreSearch: request.mode === 'navigate'});
+    // Ignore an earlier poisoned entry: HTML saved where a script belongs.
+    if (hit && request.mode !== 'navigate' && path.startsWith('/assets/') && isHtmlResponse(hit)) continue;
     if (hit) return hit;
   }
   return undefined;
@@ -119,7 +138,9 @@ self.addEventListener('fetch', (event) => {
         const hit = await fromAnyAppCache(req);
         if (hit) return hit;
         const res = await fetch(req);
-        if (res.ok) void putInAppCache(req, res.clone());
+        // The SPA fallback answers missing chunks with index.html (200):
+        // passing it through fails honestly, but never cache it as the chunk.
+        if (res.ok && !isHtmlResponse(res)) void putInAppCache(req, res.clone());
         return res;
       })(),
     );

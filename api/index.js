@@ -3044,6 +3044,13 @@ function registerWorkRoutes(app, deps) {
       if (!admin && current.status === "approved") throw new WorkError(400, "Approved logs can\u2019t be deleted");
       return null;
     }, statsDelta);
+    const fileIds = (existing.evidence ?? []).map((e) => e.fileId).filter((x) => Boolean(x));
+    if (fileIds.length && deps.trashFiles) {
+      try {
+        await deps.trashFiles(board.companyId, fileIds);
+      } catch {
+      }
+    }
     res.json({ ok: true });
   }));
   app.post("/api/work/boards/:id/items/:itemId/review", deps.requireAuth, handle(async (req, res, db) => {
@@ -3790,6 +3797,44 @@ async function cleanUpCampaignGoogleFiles(record) {
   }
   clearFolderCache();
   return out;
+}
+async function trashDriveFiles(record, fileIds) {
+  const ids = [...new Set(fileIds.filter(Boolean))];
+  if (!ids.length) return 0;
+  let kept = 0;
+  try {
+    const drive = await companyDriveFor(campaignCompanyId(record));
+    if (!drive) return ids.length;
+    for (const id of ids) {
+      try {
+        await drive.client.trashFile(id);
+      } catch {
+        kept++;
+      }
+    }
+  } catch {
+    return ids.length;
+  }
+  return kept;
+}
+function unlinkDeletedLogs(record, logIds) {
+  const gone = new Set(logIds);
+  for (const a of Object.values(record.assignments || {})) {
+    for (const t of a?.tasks ?? []) {
+      if (t.logId && gone.has(t.logId)) {
+        delete t.logId;
+        delete t.testCaseId;
+      }
+      if (t.claim && gone.has(t.claim.logId)) delete t.claim;
+    }
+  }
+}
+function allDriveFileIds(record) {
+  return [
+    ...record.logs.flatMap((l) => [...(l.evidenceFiles || []).map((f) => f.fileId), ...l.evidenceFileId ? [l.evidenceFileId] : []]),
+    ...Object.values(record.assignments || {}).flatMap((a) => (a?.tasks ?? []).flatMap((t) => (t.files || []).map((f) => f.id))),
+    ...(record.testerInfo?.files || []).map((f) => f.id)
+  ];
 }
 async function fileEvidence(client, record, log) {
   const fileIds = [
@@ -5185,9 +5230,14 @@ function createApiApp() {
           res.status(404).json({ error: "Tester not found" });
           return;
         }
+        const testerFileIds = [
+          ...record.logs.filter((l) => l.testerId === testerId).flatMap((l) => [...(l.evidenceFiles || []).map((f) => f.fileId), ...l.evidenceFileId ? [l.evidenceFileId] : []]),
+          ...(record.assignments?.[testerId]?.tasks ?? []).flatMap((t) => (t.files || []).map((f) => f.id))
+        ];
         const logsRemoved = removeTesterFromRecord(record, testerId);
         await saveCampaignRecord(record);
-        res.json({ campaign: sanitizeCampaign(record, authUser), logsRemoved });
+        const evidenceNotTrashed = await trashDriveFiles(record, testerFileIds);
+        res.json({ campaign: sanitizeCampaign(record, authUser), logsRemoved, ...evidenceNotTrashed ? { evidenceNotTrashed } : {} });
       } catch (err) {
         console.error("DELETE /api/campaign/:id/testers error:", err);
         res.status(500).json({ error: "Failed to remove tester" });
@@ -5217,8 +5267,13 @@ function createApiApp() {
           if (campaignCompanyId(record) !== companyId) continue;
           const tester = record.testers.find((t) => t.userId === target.uid);
           if (!tester) continue;
+          const testerFileIds = [
+            ...record.logs.filter((l) => l.testerId === tester.id).flatMap((l) => [...(l.evidenceFiles || []).map((f) => f.fileId), ...l.evidenceFileId ? [l.evidenceFileId] : []]),
+            ...(record.assignments?.[tester.id]?.tasks ?? []).flatMap((t) => (t.files || []).map((f) => f.id))
+          ];
           logsRemoved += removeTesterFromRecord(record, tester.id);
           await saveCampaignRecord(record);
+          await trashDriveFiles(record, testerFileIds);
           campaigns += 1;
         }
         let boards = 0;
@@ -6372,6 +6427,7 @@ function createApiApp() {
         } else if (body.action === "delete_log" && body.logId) {
           const target = record.logs.find((l) => l.id === body.logId);
           record.logs = record.logs.filter((l) => l.id !== body.logId);
+          unlinkDeletedLogs(record, [body.logId]);
           const fileIds = [
             ...new Set([...(target?.evidenceFiles ?? []).map((f) => f.fileId), target?.evidenceFileId].filter(Boolean))
           ];
@@ -6392,6 +6448,24 @@ function createApiApp() {
             }
             evidenceNotTrashed = kept.length;
           }
+        } else if (body.action === "delete_logs") {
+          const ids = [...new Set((Array.isArray(body.logIds) ? body.logIds : []).map(String).filter(Boolean))].slice(0, 200);
+          if (!ids.length) {
+            res.status(400).json({ error: "Pick at least one log to delete" });
+            return;
+          }
+          const targets = record.logs.filter((l) => ids.includes(l.id));
+          if (!targets.length) {
+            res.status(400).json({ error: "None of those logs exist" });
+            return;
+          }
+          const fileIds = targets.flatMap((l) => [
+            ...(l.evidenceFiles || []).map((f) => f.fileId),
+            ...l.evidenceFileId ? [l.evidenceFileId] : []
+          ]);
+          record.logs = record.logs.filter((l) => !ids.includes(l.id));
+          unlinkDeletedLogs(record, targets.map((l) => l.id));
+          evidenceNotTrashed = await trashDriveFiles(record, fileIds);
         } else {
           res.status(400).json({ error: "Unsupported admin action" });
           return;
@@ -6789,6 +6863,7 @@ function createApiApp() {
         if (task && !task.logId) {
           task.logId = newLog.id;
           task.testCaseId = newLog.testCaseId;
+          if (!task.confirmedAt) task.confirmedAt = nowLogIso;
           newLog.assignmentTaskId = task.id;
         }
         record.logs.unshift(newLog);
@@ -7389,6 +7464,44 @@ function createApiApp() {
     }
   );
   app.post(
+    "/api/campaign/:id/case-confirm",
+    requireAuth,
+    async (req, res) => {
+      try {
+        const authUser = req.authUser;
+        const record = await getCampaignRecord(String(req.params.id || ""));
+        if (!record) {
+          res.status(404).json({ error: "Campaign not found" });
+          return;
+        }
+        if (refuseIfArchived(record, res)) return;
+        const tester = record.testers.find((t) => t.userId === authUser.uid);
+        if (!tester) {
+          res.status(403).json({ error: "Only testers in this campaign can do that" });
+          return;
+        }
+        const body = req.body || {};
+        const task = (record.assignments?.[tester.id]?.tasks ?? []).find((t) => t.id === String(body.taskId || ""));
+        if (!task) {
+          res.status(404).json({ error: "That case isn\u2019t assigned to you" });
+          return;
+        }
+        if (task.logId) {
+          res.status(409).json({ error: "This case is already logged" });
+          return;
+        }
+        if (!task.confirmedAt) {
+          task.confirmedAt = (/* @__PURE__ */ new Date()).toISOString();
+          await saveCampaignRecord(record);
+        }
+        res.json({ campaign: sanitizeCampaign(record, authUser) });
+      } catch (err) {
+        console.error("POST /api/campaign/:id/case-confirm error:", err);
+        res.status(500).json({ error: "Could not confirm the case" });
+      }
+    }
+  );
+  app.post(
     "/api/assignment/upload-session",
     requireAuth,
     async (req, res) => {
@@ -7482,6 +7595,7 @@ function createApiApp() {
       }
       const body = req.body || {};
       const previous = record.assignments?.[testerId];
+      const previousFileIds = new Set((previous?.tasks ?? []).flatMap((t) => (t.files || []).map((f) => f.id)));
       const fileWarnings = [];
       const sanitizeFiles = (rawFiles) => {
         if (rawFiles !== void 0 && !Array.isArray(rawFiles)) {
@@ -7527,6 +7641,7 @@ function createApiApp() {
           ...done?.source ? { source: done.source } : {},
           ...done?.caseId ? { caseId: done.caseId } : {},
           ...done?.sourceCaseId ? { sourceCaseId: done.sourceCaseId } : {},
+          ...done?.confirmedAt ? { confirmedAt: done.confirmedAt } : {},
           ...done?.module ? { module: done.module } : {},
           ...done?.steps ? { steps: done.steps } : {},
           ...done?.expected ? { expected: done.expected } : {},
@@ -7546,6 +7661,9 @@ function createApiApp() {
       }
       record.assignments = next;
       await saveCampaignRecord(record);
+      const stillUsed = new Set(allDriveFileIds(record));
+      const removedFileIds = [...previousFileIds].filter((id) => !stillUsed.has(id));
+      if (removedFileIds.length) await trashDriveFiles(record, removedFileIds);
       const warnings = [...fileWarnings];
       const assignedTester = record.testers.find((t) => t.id === testerId);
       const allFiles = tasks.flatMap((t) => t.files || []);
@@ -7799,7 +7917,17 @@ function createApiApp() {
     saveUser: saveUserRecord,
     companyIdOfUser,
     companyMembers: companyMemberAccounts,
-    syncSheet: syncWorkpoolSheet
+    syncSheet: syncWorkpoolSheet,
+    trashFiles: async (companyId, fileIds) => {
+      const drive = await companyDriveFor(companyId);
+      if (!drive) return;
+      for (const id of [...new Set(fileIds.filter(Boolean))]) {
+        try {
+          await drive.client.trashFile(id);
+        } catch {
+        }
+      }
+    }
   });
   const moveTo = (to) => (req, res) => {
     const q2 = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : "";
@@ -7858,7 +7986,11 @@ async function startServer() {
   } else {
     const distDir = path3.resolve(process.cwd(), "dist");
     app.use(express.static(distDir, { extensions: ["html"] }));
-    app.get("*", (_req, res) => {
+    app.get("*", (req, res) => {
+      if (req.path.startsWith("/assets/") || /\.[A-Za-z0-9]{1,10}$/.test(req.path)) {
+        res.status(404).type("text/plain").send("Not found");
+        return;
+      }
       res.sendFile(path3.join(distDir, "index.html"));
     });
   }

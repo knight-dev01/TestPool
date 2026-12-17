@@ -82,6 +82,11 @@ export interface WorkRouteDeps {
    * sheet's link, or null when the company Google Drive isn't connected.
    */
   syncSheet?: (board: WorkSprint, tabs: {title: string; rows: (string | number)[][]}[]) => Promise<{url: string} | null>;
+  /**
+   * Move a deleted log's proof files to the company Drive trash (best effort).
+   * Absent when no company Drive helper is wired up.
+   */
+  trashFiles?: (companyId: string, fileIds: string[]) => Promise<void>;
 }
 
 /* ------------------------------------------------------------------ input */
@@ -915,6 +920,15 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
       if (!admin && current.status === 'approved') throw new WorkError(400, 'Approved logs can’t be deleted');
       return null;
     }, statsDelta);
+    // The deleted log's proof files go to the company Drive trash too.
+    const fileIds = (existing.evidence ?? []).map((e) => e.fileId).filter((x): x is string => Boolean(x));
+    if (fileIds.length && deps.trashFiles) {
+      try {
+        await deps.trashFiles(board.companyId, fileIds);
+      } catch {
+        // best effort: the log is already deleted
+      }
+    }
     res.json({ok: true});
   }));
 

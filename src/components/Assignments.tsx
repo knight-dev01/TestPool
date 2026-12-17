@@ -1,7 +1,7 @@
 import {Avatar} from './Avatar.tsx';
 import {Check, ChevronDown, ChevronUp, ClipboardList, Copy, ExternalLink, Paperclip, Plus, Trash2, X} from 'lucide-react';
 import {useState} from 'react';
-import {removeTesterApi, saveAssignmentApi, uploadAssignmentFileApi, claimCaseApi} from '../lib/api.ts';
+import {removeTesterApi, saveAssignmentApi, uploadAssignmentFileApi, claimCaseApi, confirmCaseApi} from '../lib/api.ts';
 import type {AssignedTask, Assignment, AssignmentFile, Campaign} from '../types/testpool.ts';
 
 /** Public Drive link for a file stored in the company Drive. */
@@ -67,25 +67,60 @@ function newTaskId(): string {
   return `task-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/** How a linked submission stands with the admin (missing status = approved, pre-review logs). */
+function submissionStatus(log: Campaign['logs'][number] | undefined): {label: string; cls: string} | null {
+  if (!log) return null;
+  switch (log.reviewStatus) {
+    case 'pending':
+      return {label: 'Waiting for review', cls: 'bg-amber-100 text-amber-800'};
+    case 'changes':
+      return {label: 'Sent back — fix needed', cls: 'bg-rose-100 text-rose-800'};
+    case 'rejected':
+      return {label: 'Not approved', cls: 'bg-slate-200 text-slate-700'};
+    default:
+      return {label: 'Approved', cls: 'bg-emerald-100 text-emerald-800'};
+  }
+}
+
 /** Tester: their private note and assigned test cases. */
 export function MyAssignmentCard({
   campaign,
   testerId,
   onLogTask,
+  onConfirmTask,
   onCampaignUpdated,
 }: {
   campaign: Campaign;
   testerId?: string;
   onLogTask?: (task: AssignedTask) => void;
+  /** Tester confirms receipt of a case; throw to show the error inline. Defaults to the API + onCampaignUpdated. */
+  onConfirmTask?: (task: AssignedTask) => Promise<void> | void;
   /** For "link my earlier log" requests. */
   onCampaignUpdated?: (c: Campaign) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [taskFilter, setTaskFilter] = useState<'all' | 'todo' | 'done'>('all');
   const [page, setPage] = useState(0);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [confirmError, setConfirmError] = useState('');
+
+  async function handleConfirm(task: AssignedTask) {
+    if (confirmingId) return;
+    setConfirmingId(task.id);
+    setConfirmError('');
+    try {
+      if (onConfirmTask) await onConfirmTask(task);
+      else onCampaignUpdated?.(await confirmCaseApi(campaign.id, task.id));
+    } catch (err) {
+      setConfirmError(err instanceof Error ? err.message : 'Could not confirm the case');
+    } finally {
+      setConfirmingId(null);
+    }
+  }
   const a = testerId ? campaign.assignments?.[testerId] : undefined;
   if (!a || (!a.note.trim() && a.tasks.length === 0)) return null;
   const done = a.tasks.filter((t) => t.logId).length;
+  const confirmed = a.tasks.filter((t) => t.confirmedAt).length;
   // Still-to-log cases first, then a page at a time so long imports stay short.
   const filteredTasks =
     taskFilter === 'all'
@@ -104,6 +139,7 @@ export function MyAssignmentCard({
         {a.tasks.length > 0 && (
           <span className="text-xs font-semibold text-slate-600">
             {done}/{a.tasks.length} done
+            {confirmed > 0 && ` · ${confirmed} confirmed`}
           </span>
         )}
       </div>
@@ -153,6 +189,11 @@ export function MyAssignmentCard({
             </button>
           ))}
         </div>
+      )}
+      {confirmError && (
+        <p className="text-xs font-semibold text-rose-700" role="alert">
+          {confirmError}
+        </p>
       )}
       {a.tasks.length > 0 && (
         <ul className="space-y-2">
@@ -209,20 +250,49 @@ export function MyAssignmentCard({
                 )}
               </div>
               {t.logId ? (
-                <span className="shrink-0 px-2 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 inline-flex items-center gap-1">
-                  <Check className="w-3 h-3" />
-                  {t.testCaseId || 'Logged'}
+                <span className="flex shrink-0 flex-col items-end gap-1">
+                  <span className="px-2 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 inline-flex items-center gap-1">
+                    <Check className="w-3 h-3" />
+                    {t.testCaseId || 'Logged'}
+                  </span>
+                  {submissionStatus(campaign.logs.find((l) => l.id === t.logId)) && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${submissionStatus(campaign.logs.find((l) => l.id === t.logId))!.cls}`}
+                    >
+                      {submissionStatus(campaign.logs.find((l) => l.id === t.logId))!.label}
+                    </span>
+                  )}
                 </span>
               ) : (
-                onLogTask && (
-                  <button
-                    type="button"
-                    onClick={() => onLogTask(t)}
-                    className="shrink-0 min-h-[36px] px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl cursor-pointer spring-btn"
-                  >
-                    Log this
-                  </button>
-                )
+                <span className="flex shrink-0 flex-col items-end gap-1.5">
+                  {t.confirmedAt ? (
+                    <span className="px-2 py-1 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800 inline-flex items-center gap-1">
+                      <Check className="w-3 h-3" />
+                      Confirmed
+                    </span>
+                  ) : (
+                    (onConfirmTask || onCampaignUpdated) && (
+                      <button
+                        type="button"
+                        disabled={confirmingId === t.id}
+                        onClick={() => void handleConfirm(t)}
+                        title="Confirm you have received this case"
+                        className="shrink-0 min-h-[32px] px-2.5 py-1 border border-sky-300 bg-white hover:bg-sky-50 text-sky-800 text-[11px] font-bold rounded-xl cursor-pointer disabled:opacity-50"
+                      >
+                        {confirmingId === t.id ? 'Confirming…' : 'Confirm I’ve got it'}
+                      </button>
+                    )
+                  )}
+                  {onLogTask && (
+                    <button
+                      type="button"
+                      onClick={() => onLogTask(t)}
+                      className="shrink-0 min-h-[36px] px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl cursor-pointer spring-btn"
+                    >
+                      Log this
+                    </button>
+                  )}
+                </span>
               )}
             </li>
           ))}

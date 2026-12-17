@@ -136,6 +136,20 @@ export async function deleteLogApi(
   return (await res.json()) as {campaign: Campaign; evidenceNotTrashed?: number};
 }
 
+/** Delete several logs at once; their evidence goes to the company Drive trash. */
+export async function deleteLogsApi(
+  campaignId: string,
+  logIds: string[],
+): Promise<{campaign: Campaign; evidenceNotTrashed?: number}> {
+  const res = await fetch(`/api/campaign/${encodeURIComponent(campaignId)}/admin-action`, {
+    method: 'POST',
+    headers: await authHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify({action: 'delete_logs', logIds}),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Could not delete the logs'));
+  return (await res.json()) as {campaign: Campaign; evidenceNotTrashed?: number};
+}
+
 export async function runAdminActionApi(
   campaignId: string,
   payload: {
@@ -149,6 +163,7 @@ export async function runAdminActionApi(
       | 'set_manual_xp'
       | 'review_log'
       | 'approve_all_pending'
+      | 'delete_logs'
       | 'import_tasks'
       | 'set_qat_note'
       | 'toggle_qat_passfail'
@@ -157,6 +172,7 @@ export async function runAdminActionApi(
       | 'review_claim'
       | 'set_retention';
     logId?: string;
+    logIds?: string[];
     severity?: TestSeverity;
     manualXp?: number | null;
     comment?: string;
@@ -716,6 +732,17 @@ export async function uploadWorkFileApi(
   if (!proxied.ok) throw new Error(await parseError(proxied, 'Upload failed'));
   onProgress?.(100);
   return {fileId: ((await proxied.json()) as {id: string}).id};
+}
+
+/** Tester: confirm receipt of an assigned case. */
+export async function confirmCaseApi(campaignId: string, taskId: string): Promise<Campaign> {
+  const res = await fetch(`/api/campaign/${encodeURIComponent(campaignId)}/case-confirm`, {
+    method: 'POST',
+    headers: await authHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify({taskId}),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Could not confirm the case'));
+  return ((await res.json()) as {campaign: Campaign}).campaign;
 }
 
 /** Tester: link an earlier log to an assigned case (waits for the admin). */
