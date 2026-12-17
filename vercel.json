@@ -30,7 +30,7 @@
     },
     {
       "source": "/assets/(.*)",
-      "destination": "/assets/__tp_missing_asset__"
+      "destination": "/api"
     },
     {
       "source": "/(.*)",
