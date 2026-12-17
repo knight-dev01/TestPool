@@ -276,7 +276,7 @@ export function ImportCasesModal({
               {
                 key: 'ai',
                 title: 'Let an AI read any document',
-                best: 'Cases written as text: paragraphs, lists, notes.',
+                best: 'Cases written as text: paragraphs, lists, notes. Best results with Google Gemini — choose Gemini.',
                 trade: 'An AI can miss or invent cases. Check against the document to catch it. PDFs can’t be checked here.',
                 tracked: '“Checked against the document” when you upload it, otherwise “From AI, not checked”.',
               },
@@ -337,7 +337,10 @@ export function ImportCasesModal({
           <div className="space-y-3">
             <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-700">
               <li>Copy the AI instruction (it contains the exact format).</li>
-              <li>Give it to any AI (ChatGPT, Claude, Gemini) with your document attached.</li>
+              <li>
+                Give it to <strong>Google Gemini</strong> with your document attached — we recommend choosing Gemini for
+                this; it follows the format most reliably. ChatGPT or Claude also work if you already use them.
+              </li>
               <li>Paste the JSON it returns below (or upload it as a .json file), then check it against the document.</li>
             </ol>
             <div className="flex flex-wrap gap-2">

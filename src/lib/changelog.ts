@@ -10,6 +10,13 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.36.6',
+    title: 'For AI Imports, Choose Google Gemini',
+    highlights: [
+      'The AI import steps now specifically recommend Google Gemini for generating the JSON (it follows the format most reliably); ChatGPT or Claude still work.',
+    ],
+  },
+  {
     version: 'v1.36.5',
     title: 'Same ID, Different Test — Now Imports Fine',
     highlights: [
