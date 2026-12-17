@@ -718,6 +718,13 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
 /** Workpool (daily task boards) release history, newest first. */
 export const WORKPOOL_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.8.1',
+    title: 'Workpool Link Opens Your Boards',
+    highlights: [
+      'The Workpool link in the top navigation now opens your boards immediately when you’re signed in (like the product switcher in the account menu), instead of landing on the Workpool home page first. Signed-out visitors still get the landing page into sign-in.',
+    ],
+  },
+  {
     version: 'v1.8.0',
     title: 'Toasts, Colour Themes, Pending Points Up Front',
     highlights: [

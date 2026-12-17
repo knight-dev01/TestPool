@@ -499,8 +499,8 @@ export function AppShell({
               )}
               <button
                 type="button"
-                onClick={() => onNavigate(wp.home)}
-                title="Workpool — its own site for daily task boards"
+                onClick={() => onNavigate(wp.boards)}
+                title="Workpool — open your boards"
                 className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-slate-900 hover:border-slate-300 transition-colors cursor-pointer"
               >
                 Workpool
