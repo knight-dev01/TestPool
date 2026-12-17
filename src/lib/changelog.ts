@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.42.1',
+    title: 'QAT Percentages Checked & Corrected',
+    highlights: [
+      'Audited the QAT maths end-to-end (screen, tester view, CSV and Google Sheet share one calculation): approvals only count once approved, each assigned case counts once on its first-approval day, % Completion is done-so-far ÷ assigned-so-far capped at 100, and totals match the overview.',
+      'Fixed one edge case: a case a tester logged before it was assigned/imported no longer shows as Done before it exists in QAT Count and then as a fresh case still to do — it now counts on its assignment day, the earliest day it can.',
+    ],
+  },
+  {
     version: 'v1.42.0',
     title: 'Confirm Assigned Cases, Delete in Bulk, Drive Trash Everywhere',
     highlights: [

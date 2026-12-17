@@ -742,6 +742,13 @@ function firstDoneByCase(logs, tasks) {
   }
   return byCase;
 }
+function effectiveDoneDate(key, f, tasks, c) {
+  if (!key.startsWith("task:")) return f.date;
+  const task = tasks.find((t) => t.id === key.slice(5));
+  if (!task) return f.date;
+  const day = assignedDay(c, task.assignedOn);
+  return f.date < day ? day : f.date;
+}
 function qatRowsForDay(c, day) {
   return c.testers.filter((t) => t.role !== "admin").map((t) => {
     const tasks = c.assignments?.[t.id]?.tasks ?? [];
@@ -751,11 +758,20 @@ function qatRowsForDay(c, day) {
     const approved = c.logs.filter((l) => l.testerId === t.id && isLogCounted(l));
     const firsts = firstDoneByCase(approved, tasks);
     const isAssigned = (k) => k.startsWith("task:");
-    const doneUpTo = (d) => [...firsts.entries()].filter(([k, f]) => f.date <= d && isAssigned(k)).length;
-    const doneOn = [...firsts.entries()].filter(([, f]) => f.date === day);
+    const effFirsts = new Map(
+      [...firsts.entries()].map(([k, f]) => [k, { ...f, date: effectiveDoneDate(k, f, tasks, c) }])
+    );
+    const doneUpTo = (d) => [...effFirsts.entries()].filter(([k, f]) => f.date <= d && isAssigned(k)).length;
+    const doneOn = [...effFirsts.entries()].filter(([, f]) => f.date === day);
     const doneAssignedOn = doneOn.filter(([k]) => isAssigned(k)).length;
     const waitingKeys = new Set(
-      c.logs.filter((l) => l.testerId === t.id && l.reviewStatus === "pending" && l.date <= day).map((l) => caseKeyOf(l, tasks)).filter((k) => isAssigned(k) && !(firsts.get(k) && firsts.get(k).date <= day))
+      c.logs.filter((l) => l.testerId === t.id && l.reviewStatus === "pending" && l.date <= day).map((l) => caseKeyOf(l, tasks)).filter((k) => {
+        if (!isAssigned(k)) return false;
+        const task = tasks.find((x) => x.id === k.slice(5));
+        if (task && assignedDay(c, task.assignedOn) > day) return false;
+        const f = effFirsts.get(k);
+        return !(f && f.date <= day);
+      })
     );
     const prev = addDaysToDateStr(day, -1);
     const broughtForward = day <= c.startDate ? 0 : Math.max(0, assignedUpTo(prev) - doneUpTo(prev));

@@ -55,7 +55,7 @@ function assignedDay(c: QatCampaign, assignedOn?: string): string {
 
 const norm = (v: string) => v.trim().toLowerCase().replace(/\s+/g, ' ');
 
-type CaseTask = Pick<AssignedTask, 'id' | 'title' | 'caseId'>;
+type CaseTask = Pick<AssignedTask, 'id' | 'title' | 'caseId' | 'assignedOn'>;
 
 /**
  * Which test case a log is for. Log IDs (TC-001…) are numbered per log, so a
@@ -85,6 +85,21 @@ function firstDoneByCase(logs: TestLog[], tasks: CaseTask[]): Map<string, {date:
   return byCase;
 }
 
+/**
+ * The day a case's first approval counts in the QAT flow. A log can predate
+ * its task's assignedOn day (tester logged it, the case was imported later);
+ * such work belongs to the assignment day at the earliest — otherwise the
+ * case would show as Done before it exists in QAT Count and then again as a
+ * fresh Addition still to do.
+ */
+function effectiveDoneDate(key: string, f: {date: string}, tasks: CaseTask[], c: QatCampaign): string {
+  if (!key.startsWith('task:')) return f.date;
+  const task = tasks.find((t) => t.id === key.slice(5));
+  if (!task) return f.date;
+  const day = assignedDay(c, task.assignedOn);
+  return f.date < day ? day : f.date;
+}
+
 export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
   return c.testers
     .filter((t) => t.role !== 'admin')
@@ -101,17 +116,28 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
       // Only assigned cases move Brought/Carried Forward and % Completion;
       // the tester's own extra cases still show in Done.
       const isAssigned = (k: string) => k.startsWith('task:');
+      // First approvals, with pre-assignment logs floored at their assignedOn day.
+      const effFirsts = new Map(
+        [...firsts.entries()].map(([k, f]) => [k, {...f, date: effectiveDoneDate(k, f, tasks, c)}]),
+      );
       const doneUpTo = (d: string) =>
-        [...firsts.entries()].filter(([k, f]) => f.date <= d && isAssigned(k)).length;
-      const doneOn = [...firsts.entries()].filter(([, f]) => f.date === day);
+        [...effFirsts.entries()].filter(([k, f]) => f.date <= d && isAssigned(k)).length;
+      const doneOn = [...effFirsts.entries()].filter(([, f]) => f.date === day);
       const doneAssignedOn = doneOn.filter(([k]) => isAssigned(k)).length;
 
       // Assigned cases with a log waiting for review (not yet approved), up to this day.
+      // A pending log only "waits" once its case is in QAT Count (assignedOn reached).
       const waitingKeys = new Set(
         c.logs
           .filter((l) => l.testerId === t.id && l.reviewStatus === 'pending' && l.date <= day)
           .map((l) => caseKeyOf(l, tasks))
-          .filter((k) => isAssigned(k) && !(firsts.get(k) && firsts.get(k)!.date <= day)),
+          .filter((k) => {
+            if (!isAssigned(k)) return false;
+            const task = tasks.find((x) => x.id === k.slice(5));
+            if (task && assignedDay(c, task.assignedOn) > day) return false;
+            const f = effFirsts.get(k);
+            return !(f && f.date <= day);
+          }),
       );
       const prev = addDaysToDateStr(day, -1);
       const broughtForward = day <= c.startDate ? 0 : Math.max(0, assignedUpTo(prev) - doneUpTo(prev));
