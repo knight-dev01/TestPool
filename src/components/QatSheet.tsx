@@ -142,49 +142,46 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
         <table className="w-full text-xs sm:text-sm">
           <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
-            <tr className="border-b border-slate-200 text-center text-slate-400">
-              <th className="px-3 py-1.5" aria-hidden="true" />
-              <th colSpan={4} className="px-3 py-1.5 font-bold">Assigned</th>
-              <th colSpan={showPF ? 7 : 5} className="px-3 py-1.5 font-bold">Today</th>
-              <th colSpan={3} className="px-3 py-1.5 font-bold">Outcome</th>
-            </tr>
             <tr>
-              <th className="py-2.5 px-3 text-left">QAT Name</th>
-              <th className={th}>QAT Count</th>
-              <th className={th}>Brought Forward</th>
-              <th className={th}>Additions</th>
-              <th className={th}>Available</th>
-              <th className={th} title="Everything logged that day, approved or still waiting">Logged</th>
-              <th className={th} title="Assigned cases logged but not yet approved">Waiting Review</th>
-              <th className={th} title="Assigned cases approved that day">QAT Done</th>
-              <th className={th} title="The tester's own cases approved that day (not assigned)">Own Cases</th>
-              <th className={th}>Carried Forward</th>
-              {showPF && <th className={th}>Pass Count</th>}
-              {showPF && <th className={th}>Fail Count</th>}
+              <th className="py-2.5 px-3 text-left">Tester</th>
+              <th className={th} title="Brought forward + new cases today; hover a value for the breakdown">Available</th>
+              <th className={th} title="Assigned cases approved today (own cases shown underneath)">Done</th>
+              <th className={th} title="Assigned cases logged, waiting for your review">Waiting</th>
+              <th className={th} title="Available − Done: moves to tomorrow">Carried Forward</th>
+              {showPF && <th className={th}>Pass / Fail</th>}
               <th className="py-2.5 px-3 text-left">Remark</th>
               <th className={th}>Pts Earned</th>
-              <th className={th}>Percentage Completion</th>
+              <th className={th}>% Complete</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {rows.map((r) => (
               <tr key={r.testerId}>
                 <td className="py-2.5 px-3 font-semibold text-slate-900 whitespace-nowrap">{r.name}</td>
-                <td className={td}>{r.qatCount}</td>
-                <td className={td}>{r.broughtForward}</td>
-                <td className={td}>{r.additions}</td>
-                <td className={`${td} font-bold`}>{r.available}</td>
-                <td className={td}>{r.logged}</td>
+                <td className={td} title={`Brought forward ${r.broughtForward} + ${r.additions} new · ${r.qatCount} assigned in total`}>
+                  <span className="font-bold">{r.available}</span>
+                  <span className="block text-[10px] font-normal text-slate-500">
+                    {r.broughtForward} carried + {r.additions} new
+                  </span>
+                </td>
+                <td className={`${td} text-emerald-700`}>
+                  <span className="font-bold">{r.done}</span>
+                  {r.extras > 0 && <span className="block text-[10px] font-normal text-slate-500">+{r.extras} own</span>}
+                </td>
                 <td className={`${td} ${r.waiting ? 'text-amber-700 font-semibold' : ''}`}>{r.waiting || '—'}</td>
-                <td className={`${td} text-emerald-700 font-bold`}>{r.done}</td>
-                <td className={`${td} text-slate-500`}>{r.extras || '—'}</td>
                 <td className={`${td} ${r.carriedForward ? 'text-amber-700' : ''}`}>{r.carriedForward}</td>
-                {showPF && <td className={td}>{r.pass}</td>}
-                {showPF && <td className={`${td} text-rose-700`}>{r.fail}</td>}
-                <td className="py-2.5 px-3 min-w-[160px]">
+                {showPF && (
+                  <td className={td} title={`${r.pass} passes · ${r.fail} fails (approved today)`}>
+                    <span className="text-emerald-700">{r.pass}</span>
+                    <span className="text-slate-400"> / </span>
+                    <span className="text-rose-700">{r.fail}</span>
+                  </td>
+                )}
+                <td className={td}>{r.points}</td>
+                <td className="py-2.5 px-3 min-w-[130px]">
                   {editing === r.testerId ? (
                     <div className="flex flex-wrap items-center gap-1">
-                      <input value={remark} onChange={(e) => setRemark(e.target.value)} maxLength={300} placeholder="Remark" className="min-h-[32px] w-36 rounded-lg border border-slate-300 px-2 text-xs" />
+                      <input value={remark} onChange={(e) => setRemark(e.target.value)} maxLength={300} placeholder="Remark" className="min-h-[32px] w-28 rounded-lg border border-slate-300 px-2 text-xs" />
                       <button
                         type="button"
                         disabled={busy}
@@ -203,9 +200,10 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
                         setEditing(r.testerId);
                         setRemark(r.remark);
                       }}
-                      className="inline-flex items-center gap-1 text-left text-xs text-slate-600 hover:text-slate-900 cursor-pointer"
+                      className="inline-flex max-w-[150px] items-center gap-1 text-left text-xs text-slate-600 hover:text-slate-900 cursor-pointer"
+                      title={r.remark || 'Add remark'}
                     >
-                      {r.remark || <span className="text-slate-400">Add remark</span>}
+                      <span className="truncate">{r.remark || <span className="text-slate-400">Add remark</span>}</span>
                       <Pencil className="h-3 w-3 shrink-0" />
                     </button>
                   )}
@@ -238,17 +236,22 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
           <tfoot className="bg-slate-50 font-bold">
             <tr>
               <td className="py-2.5 px-3">Total</td>
-              <td className={td}>{total.qat}</td>
-              <td className={td}>{total.bf}</td>
-              <td className={td}>{total.add}</td>
-              <td className={td}>{total.av}</td>
-              <td className={td}>{rows.reduce((n, r) => n + r.logged, 0)}</td>
+              <td className={td} title={`Brought forward ${total.bf} + ${total.add} new · ${total.qat} assigned in total`}>{total.av}</td>
+              <td className={td}>
+                {total.done}
+                {rows.some((r) => r.extras > 0) && (
+                  <span className="block text-[10px] font-normal text-slate-500">+{rows.reduce((n, r) => n + r.extras, 0)} own</span>
+                )}
+              </td>
               <td className={td}>{rows.reduce((n, r) => n + r.waiting, 0)}</td>
-              <td className={td}>{total.done}</td>
-              <td className={td}>{rows.reduce((n, r) => n + r.extras, 0)}</td>
               <td className={td}>{total.cf}</td>
-              {showPF && <td className={td}>{total.pass}</td>}
-              {showPF && <td className={td}>{total.fail}</td>}
+              {showPF && (
+                <td className={td}>
+                  <span className="text-emerald-700">{total.pass}</span>
+                  <span className="text-slate-400"> / </span>
+                  <span className="text-rose-700">{total.fail}</span>
+                </td>
+              )}
               <td />
               <td className={td}>{total.pts}</td>
               <td className={td}>{total.qat ? `${Math.round((rows.reduce((n, r) => n + r.doneToDate, 0) / total.qat) * 100)}%` : '—'}</td>

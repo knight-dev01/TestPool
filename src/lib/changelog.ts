@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.41.0',
+    title: 'A Shorter QAT Sheet',
+    highlights: [
+      'The on-screen QAT sheet now has 9 columns instead of 15: Tester · Available · Done · Waiting · Carried Forward · Pass / Fail · Remark · Pts Earned · % Complete. Brought-forward and new counts sit under Available (“12 carried + 3 new”, full breakdown on hover), own cases sit under Done, and Pass/Fail share one cell.',
+      'Nothing is lost: the CSV download and Google Sheet QAT tab keep every column (QAT Count, Logged, Own Cases included), and the tester’s own sheet tiles match the shorter set.',
+    ],
+  },
+  {
     version: 'v1.40.0',
     title: 'One QAT Sheet Language Everywhere',
     highlights: [

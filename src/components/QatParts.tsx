@@ -129,6 +129,7 @@ export function QatHelp() {
       <p className="mt-3 text-xs text-slate-500">
         Status compares % Completion with how much of the campaign has gone by: within 10 points is on track, more is behind.
         Everything is worked out from imported or assigned cases and approved logs; nobody types the numbers in.
+        The screen shows the essentials; the CSV and Google Sheet export every column (QAT Count, Logged, Own Cases included).
       </p>
     </details>
   );
@@ -137,22 +138,15 @@ export function QatHelp() {
 /** One QAT row as label/value pairs (phone-friendly). */
 function RowList({row}: {row: QatRow}) {
   const items: [string, string | number, string?][] = [
-    ['QAT Count', row.qatCount],
-    ['Brought Forward', row.broughtForward],
-    ['Additions', row.additions],
     ['Available', row.available],
-    ['Logged', row.logged],
-    ['Waiting Review', row.waiting, row.waiting ? 'text-amber-700' : undefined],
-    ['QAT Done', row.done, 'text-emerald-700'],
-    ['Own Cases', row.extras],
+    ['Done', row.done, 'text-emerald-700'],
+    ['Waiting', row.waiting, row.waiting ? 'text-amber-700' : undefined],
     ['Carried Forward', row.carriedForward, row.carriedForward ? 'text-amber-700' : undefined],
-    ['Pass Count', row.pass],
-    ['Fail Count', row.fail, row.fail ? 'text-rose-700' : undefined],
+    ['Pass / Fail', `${row.pass} / ${row.fail}`],
     ['Pts Earned', row.points],
-    ['% Completion', row.completion === null ? '—' : `${row.completion}%`],
   ];
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
       {items.map(([k, v, cls]) => (
         <div key={k} className="rounded-xl bg-white px-3 py-2">
           <p className={`font-mono-num text-base font-bold ${cls ?? 'text-slate-900'}`}>{v}</p>
