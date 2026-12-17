@@ -759,6 +759,7 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
     }
 
     let itemId: string;
+    let potentialPoints = 0;
     let base: Pick<WorkItem, 'workTypeId' | 'workTypeLabel' | 'title' | 'quantity'> & {taskId?: string; occurrence?: string};
     const taskId = str(body.taskId, 80);
     if (taskId) {
@@ -772,12 +773,18 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
       let quantity = 1;
       if (task.target) {
         // Quantity task: a new log each time, up to what's left of the target.
-        const logged = (await occurrenceLogs(db, board.id, task.id, user.uid, occurrence)).reduce((n, i) => n + i.quantity, 0);
+        const occ = await occurrenceLogs(db, board.id, task.id, user.uid, occurrence);
+        const logged = occ.reduce((n, i) => n + i.quantity, 0);
         const left = task.target - logged;
         if (left <= 0) throw new WorkError(409, `You’ve already logged all ${task.target} for this task`);
         quantity = int(body.quantity, 1, left, 1);
+        const approvedBefore = occ
+          .filter((i) => i.status === 'approved')
+          .reduce((n, i) => n + i.quantity, 0);
+        potentialPoints = suggestedTaskPoints(task, quantity, approvedBefore);
         itemId = generateId('wi');
       } else {
+        potentialPoints = suggestedTaskPoints(task, 1, 0);
         itemId = taskItemId(task.id, user.uid, occurrence);
       }
       base = {
@@ -794,11 +801,13 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
       if (!type) throw new WorkError(400, 'Pick what kind of work it was');
       if (type.requiresEvidence && evidence.length === 0) throw new WorkError(400, 'Add a file or link as proof');
       itemId = generateId('wi');
+      const otherQty = int(body.quantity, 1, WORK_LIMITS.maxQuantity, 1);
+      potentialPoints = type.points * otherQty;
       base = {
         workTypeId: type.id,
         workTypeLabel: type.label,
         title: str(body.title, WORK_LIMITS.maxTitle) || type.label,
-        quantity: int(body.quantity, 1, WORK_LIMITS.maxQuantity, 1),
+        quantity: otherQty,
       };
     }
 
@@ -824,6 +833,7 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
         ...(evidence.length ? {evidence} : {}),
         status: 'pending',
         points: 0,
+        potentialPoints,
         createdAt: current?.createdAt ?? now,
         updatedAt: now,
       };
@@ -855,6 +865,22 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
       ? Boolean(editTask.requiresEvidence)
       : Boolean(board.workTypes.find((t) => t.id === str(body.workTypeId ?? existing.workTypeId, 60))?.requiresEvidence);
     if (needsProof && editEvidence.length === 0) throw new WorkError(400, 'Add a file or link as proof');
+    // Pending-points snapshot follows the edited quantity/type.
+    let editPotential: number | undefined;
+    if (editTask) {
+      let approvedBefore = 0;
+      if (editTask.target && existing.occurrence) {
+        approvedBefore = (await occurrenceLogs(db, board.id, editTask.id, user.uid, existing.occurrence))
+          .filter((i) => i.id !== existing.id && i.status === 'approved')
+          .reduce((n, i) => n + i.quantity, 0);
+      }
+      editPotential = suggestedTaskPoints(editTask, taskQuantity, approvedBefore);
+    } else if (!existing.taskId) {
+      const t = board.workTypes.find((x) => x.id === str(body.workTypeId ?? existing.workTypeId, 60));
+      if (t) {
+        editPotential = t.points * int(body.quantity ?? existing.quantity, 1, WORK_LIMITS.maxQuantity, existing.quantity);
+      }
+    }
     const item = await db.mutateItem(board.id, itemId, user.uid, (current) => {
       if (!current) throw new WorkError(404, 'Log not found');
       if (current.status !== 'pending' && current.status !== 'changes') {
@@ -869,6 +895,7 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
         title: str(body.title ?? current.title, WORK_LIMITS.maxTitle) || current.title,
         note: str(body.note ?? current.note, WORK_LIMITS.maxNote) || undefined,
         quantity: current.taskId ? taskQuantity : int(body.quantity ?? current.quantity, 1, WORK_LIMITS.maxQuantity, 1),
+        ...(editPotential !== undefined ? {potentialPoints: editPotential} : {}),
         date,
         evidence: evidence.length ? evidence : undefined,
         // Fixing a "changes asked" log sends it back for review.

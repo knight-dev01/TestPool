@@ -402,6 +402,16 @@ export function calculateCampaignSummary(
       created && !Number.isNaN(created.getTime()) ? getLocalDateString(created) : '';
     if (l.date === todayStr || createdDay === todayStr) submittedToday.add(l.testerId);
   }
+  // Points still waiting for review, per tester (shown beside approved XP;
+  // never counted in it). Uses the same points maths as approved logs.
+  const pendingByTester = new Map<string, {xp: number; count: number}>();
+  for (const l of rawCampaign.logs) {
+    if (l.reviewStatus !== 'pending') continue;
+    const cur = pendingByTester.get(l.testerId) ?? {xp: 0, count: 0};
+    cur.xp += calculateLogXp(l.testResult, l.severity, l.isDuplicate, campaign.pointsConfig, l.manualXp);
+    cur.count += 1;
+    pendingByTester.set(l.testerId, cur);
+  }
   const totalDays = getActiveDays(campaign);
   const effectiveLocked =
     campaign.isLocked || isCampaignExpiredByClock(campaign, now);
@@ -571,6 +581,8 @@ export function calculateCampaignSummary(
       baseXp,
       streakBonusApplied,
       totalXp,
+      pendingXp: pendingByTester.get(tester.id)?.xp ?? 0,
+      pendingCount: pendingByTester.get(tester.id)?.count ?? 0,
       participationMoney,
       lockedParticipation,
       todayParticipation,
@@ -687,6 +699,8 @@ export function calculateCampaignSummary(
       baseXp: item.baseXp,
       streakBonusApplied: item.streakBonusApplied,
       totalXp: item.totalXp,
+      pendingXp: item.pendingXp,
+      pendingCount: item.pendingCount,
       participationMoney: item.participationMoney,
       lockedParticipation: item.lockedParticipation,
       todayParticipation: item.todayParticipation,

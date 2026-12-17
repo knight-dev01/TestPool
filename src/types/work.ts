@@ -189,6 +189,12 @@ export interface WorkItem {
   status: WorkItemStatus;
   /** Points awarded; set on approval (snapshot of type points × quantity, or the admin's figure). */
   points: number;
+  /**
+   * Points this log will earn if approved, worked out at submit time
+   * (task points or type points × quantity). 0/absent on older logs.
+   * Drives the pending-points totals; `points` above stays 0 until approval.
+   */
+  potentialPoints?: number;
   reviewerId?: string;
   reviewerName?: string;
   reviewNote?: string;
@@ -202,6 +208,8 @@ export interface MemberStats {
   approvedPoints: number;
   approvedCount: number;
   pendingCount: number;
+  /** Points on logs still waiting for review (`potentialPoints` summed). */
+  pendingPoints: number;
   rejectedCount: number;
   /** Submissions per day (rejected ones excluded). Drives streaks and active days. */
   days: Record<string, number>;
@@ -234,6 +242,8 @@ export interface WorkStanding {
   /** Points over the whole board; levels use this so they never drop. */
   allTimePoints: number;
   pendingCount: number;
+  /** Points waiting for review right now (not yet in `points`). */
+  pendingPoints: number;
   approvedCount: number;
   activeDays: number;
   streak: number;
@@ -254,6 +264,8 @@ export interface WorkSprintSummary {
   totalPoints: number;
   totalApproved: number;
   totalPending: number;
+  /** Points waiting for review across the board right now. */
+  totalPendingPoints: number;
   activeToday: number;
   standings: WorkStanding[];
   /** Team totals when the sprint uses teams. */

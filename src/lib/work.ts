@@ -63,6 +63,7 @@ export function emptyStats(memberId: string): MemberStats {
     approvedPoints: 0,
     approvedCount: 0,
     pendingCount: 0,
+    pendingPoints: 0,
     rejectedCount: 0,
     days: {},
     dayPoints: {},
@@ -107,6 +108,7 @@ export function applyItemToStats(
     bump(next.dayApproved, item.date, sign);
   } else if (item.status === 'pending' || item.status === 'changes') {
     next.pendingCount = Math.max(0, next.pendingCount + sign);
+    next.pendingPoints = Math.max(0, next.pendingPoints + sign * (item.potentialPoints || 0));
   } else if (item.status === 'rejected') {
     next.rejectedCount = Math.max(0, next.rejectedCount + sign);
   }
@@ -238,6 +240,7 @@ export function summarizeSprint(
         points,
         allTimePoints: st.approvedPoints,
         pendingCount: st.pendingCount,
+        pendingPoints: st.pendingPoints,
         approvedCount,
         activeDays,
         streak,
@@ -283,6 +286,7 @@ export function summarizeSprint(
     totalPoints: rows.reduce((n, r) => n + r.points, 0),
     totalApproved: rows.reduce((n, r) => n + r.approvedCount, 0),
     totalPending: rows.reduce((n, r) => n + r.pendingCount, 0),
+    totalPendingPoints: rows.reduce((n, r) => n + r.pendingPoints, 0),
     activeToday: rows.filter((r) => r.loggedToday).length,
     standings: rows,
     teams: [...teamMap.entries()]

@@ -419,6 +419,14 @@ function calculateCampaignSummary(rawCampaign, now = /* @__PURE__ */ new Date())
     const createdDay = created && !Number.isNaN(created.getTime()) ? getLocalDateString(created) : "";
     if (l.date === todayStr || createdDay === todayStr) submittedToday.add(l.testerId);
   }
+  const pendingByTester = /* @__PURE__ */ new Map();
+  for (const l of rawCampaign.logs) {
+    if (l.reviewStatus !== "pending") continue;
+    const cur = pendingByTester.get(l.testerId) ?? { xp: 0, count: 0 };
+    cur.xp += calculateLogXp(l.testResult, l.severity, l.isDuplicate, campaign.pointsConfig, l.manualXp);
+    cur.count += 1;
+    pendingByTester.set(l.testerId, cur);
+  }
   const totalDays = getActiveDays(campaign);
   const effectiveLocked = campaign.isLocked || isCampaignExpiredByClock(campaign, now);
   const logsByTester = /* @__PURE__ */ new Map();
@@ -543,6 +551,8 @@ function calculateCampaignSummary(rawCampaign, now = /* @__PURE__ */ new Date())
       baseXp,
       streakBonusApplied,
       totalXp,
+      pendingXp: pendingByTester.get(tester.id)?.xp ?? 0,
+      pendingCount: pendingByTester.get(tester.id)?.count ?? 0,
       participationMoney,
       lockedParticipation,
       todayParticipation,
@@ -630,6 +640,8 @@ function calculateCampaignSummary(rawCampaign, now = /* @__PURE__ */ new Date())
       baseXp: item.baseXp,
       streakBonusApplied: item.streakBonusApplied,
       totalXp: item.totalXp,
+      pendingXp: item.pendingXp,
+      pendingCount: item.pendingCount,
       participationMoney: item.participationMoney,
       lockedParticipation: item.lockedParticipation,
       todayParticipation: item.todayParticipation,
@@ -853,6 +865,7 @@ function emptyStats(memberId) {
     approvedPoints: 0,
     approvedCount: 0,
     pendingCount: 0,
+    pendingPoints: 0,
     rejectedCount: 0,
     days: {},
     dayPoints: {},
@@ -885,6 +898,7 @@ function applyItemToStats(stats, item, sign, today = getLocalDateString()) {
     bump(next.dayApproved, item.date, sign);
   } else if (item.status === "pending" || item.status === "changes") {
     next.pendingCount = Math.max(0, next.pendingCount + sign);
+    next.pendingPoints = Math.max(0, next.pendingPoints + sign * (item.potentialPoints || 0));
   } else if (item.status === "rejected") {
     next.rejectedCount = Math.max(0, next.rejectedCount + sign);
   }
@@ -977,6 +991,7 @@ function summarizeSprint(sprint, allStats, today = getLocalDateString(), windowO
       points,
       allTimePoints: st.approvedPoints,
       pendingCount: st.pendingCount,
+      pendingPoints: st.pendingPoints,
       approvedCount,
       activeDays,
       streak,
@@ -1013,6 +1028,7 @@ function summarizeSprint(sprint, allStats, today = getLocalDateString(), windowO
     totalPoints: rows.reduce((n, r) => n + r.points, 0),
     totalApproved: rows.reduce((n, r) => n + r.approvedCount, 0),
     totalPending: rows.reduce((n, r) => n + r.pendingCount, 0),
+    totalPendingPoints: rows.reduce((n, r) => n + r.pendingPoints, 0),
     activeToday: rows.filter((r) => r.loggedToday).length,
     standings: rows,
     teams: [...teamMap.entries()].map(([team, t]) => ({ team, ...t })).sort((a, b) => b.points - a.points)
@@ -2873,6 +2889,7 @@ function registerWorkRoutes(app, deps) {
       }
     }
     let itemId;
+    let potentialPoints = 0;
     let base;
     const taskId = str(body.taskId, 80);
     if (taskId) {
@@ -2885,12 +2902,16 @@ function registerWorkRoutes(app, deps) {
       if (task.requiresEvidence && evidence.length === 0) throw new WorkError(400, "Add a file or link as proof");
       let quantity = 1;
       if (task.target) {
-        const logged = (await occurrenceLogs(db, board.id, task.id, user.uid, occurrence)).reduce((n, i) => n + i.quantity, 0);
+        const occ = await occurrenceLogs(db, board.id, task.id, user.uid, occurrence);
+        const logged = occ.reduce((n, i) => n + i.quantity, 0);
         const left = task.target - logged;
         if (left <= 0) throw new WorkError(409, `You\u2019ve already logged all ${task.target} for this task`);
         quantity = int(body.quantity, 1, left, 1);
+        const approvedBefore = occ.filter((i) => i.status === "approved").reduce((n, i) => n + i.quantity, 0);
+        potentialPoints = suggestedTaskPoints(task, quantity, approvedBefore);
         itemId = generateId("wi");
       } else {
+        potentialPoints = suggestedTaskPoints(task, 1, 0);
         itemId = taskItemId(task.id, user.uid, occurrence);
       }
       base = {
@@ -2907,11 +2928,13 @@ function registerWorkRoutes(app, deps) {
       if (!type) throw new WorkError(400, "Pick what kind of work it was");
       if (type.requiresEvidence && evidence.length === 0) throw new WorkError(400, "Add a file or link as proof");
       itemId = generateId("wi");
+      const otherQty = int(body.quantity, 1, WORK_LIMITS.maxQuantity, 1);
+      potentialPoints = type.points * otherQty;
       base = {
         workTypeId: type.id,
         workTypeLabel: type.label,
         title: str(body.title, WORK_LIMITS.maxTitle) || type.label,
-        quantity: int(body.quantity, 1, WORK_LIMITS.maxQuantity, 1)
+        quantity: otherQty
       };
     }
     const maxPerDay = board.rules.maxPerDay || WORK_LIMITS.defaultMaxPerDay;
@@ -2934,6 +2957,7 @@ function registerWorkRoutes(app, deps) {
         ...evidence.length ? { evidence } : {},
         status: "pending",
         points: 0,
+        potentialPoints,
         createdAt: current?.createdAt ?? now,
         updatedAt: now
       };
@@ -2959,6 +2983,19 @@ function registerWorkRoutes(app, deps) {
     const editEvidence = body.evidence !== void 0 ? readEvidence(body.evidence) : existing.evidence ?? [];
     const needsProof = editTask ? Boolean(editTask.requiresEvidence) : Boolean(board.workTypes.find((t) => t.id === str(body.workTypeId ?? existing.workTypeId, 60))?.requiresEvidence);
     if (needsProof && editEvidence.length === 0) throw new WorkError(400, "Add a file or link as proof");
+    let editPotential;
+    if (editTask) {
+      let approvedBefore = 0;
+      if (editTask.target && existing.occurrence) {
+        approvedBefore = (await occurrenceLogs(db, board.id, editTask.id, user.uid, existing.occurrence)).filter((i) => i.id !== existing.id && i.status === "approved").reduce((n, i) => n + i.quantity, 0);
+      }
+      editPotential = suggestedTaskPoints(editTask, taskQuantity, approvedBefore);
+    } else if (!existing.taskId) {
+      const t = board.workTypes.find((x) => x.id === str(body.workTypeId ?? existing.workTypeId, 60));
+      if (t) {
+        editPotential = t.points * int(body.quantity ?? existing.quantity, 1, WORK_LIMITS.maxQuantity, existing.quantity);
+      }
+    }
     const item = await db.mutateItem(board.id, itemId, user.uid, (current) => {
       if (!current) throw new WorkError(404, "Log not found");
       if (current.status !== "pending" && current.status !== "changes") {
@@ -2973,6 +3010,7 @@ function registerWorkRoutes(app, deps) {
         title: str(body.title ?? current.title, WORK_LIMITS.maxTitle) || current.title,
         note: str(body.note ?? current.note, WORK_LIMITS.maxNote) || void 0,
         quantity: current.taskId ? taskQuantity : int(body.quantity ?? current.quantity, 1, WORK_LIMITS.maxQuantity, 1),
+        ...editPotential !== void 0 ? { potentialPoints: editPotential } : {},
         date,
         evidence: evidence.length ? evidence : void 0,
         // Fixing a "changes asked" log sends it back for review.

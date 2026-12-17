@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.37.0',
+    title: 'Pending Points, Beside Approved Points',
+    highlights: [
+      'Scores now show both sides: approved points (counted) and pending points still waiting for review. Testers see “+N pts waiting for review” under My Score; admins see “+N pending” beside each tester’s points in Payouts.',
+      'Pending points use the same maths as approved logs and never count toward totals, streaks or payouts until approved.',
+    ],
+  },
+  {
     version: 'v1.36.6',
     title: 'For AI Imports, Choose Google Gemini',
     highlights: [
@@ -691,6 +699,14 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
 
 /** Workpool (daily task boards) release history, newest first. */
 export const WORKPOOL_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.7.0',
+    title: 'Pending Points, Beside Approved Points',
+    highlights: [
+      'Your points hero now shows the points waiting for review next to the count (“3 waiting for review (+45 pts)”), board cards show your “+N pending”, and admins see pending points beside each member on the leaderboard.',
+      'Pending points are worked out when work is logged (task or type points × quantity, including quantity-task bonuses) and move to approved points on approval — an admin’s adjusted figure still wins.',
+    ],
+  },
   {
     version: 'v1.6.1',
     title: 'A Livelier Pool',

@@ -298,6 +298,11 @@ function BoardCard({row, isAdmin, onNavigate}: {row: BoardListRow; isAdmin: bool
           {mine && (
             <span className="rounded-lg bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800">
               You: <span className="font-mono-num">{mine.points}</span> pts · #{mine.rank}
+              {mine.pendingPoints ? (
+                <>
+                  {' '}· <span className="font-mono-num">+{mine.pendingPoints}</span> pending
+                </>
+              ) : null}
             </span>
           )}
           {mine && mine.streak > 1 && (

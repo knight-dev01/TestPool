@@ -411,7 +411,9 @@ function MyHero({me, total, period}: {me: WorkStanding; total: number; period: s
           <p className="font-mono-num text-4xl font-bold leading-tight">{me.points}</p>
           <p className="text-sm text-emerald-100">
             Rank #{me.rank} of {total}
-            {me.pendingCount > 0 ? ` · ${me.pendingCount} waiting for review` : ''}
+            {me.pendingCount > 0
+              ? ` · ${me.pendingCount} waiting for review${me.pendingPoints ? ` (+${me.pendingPoints} pts)` : ''}`
+              : ''}
           </p>
         </div>
         {me.streak > 1 && (
@@ -915,7 +917,9 @@ function LeaderboardTab({detail, uid, admin}: {detail: BoardDetail; uid: string;
                     {s.streak > 1 ? ` · 🔥 ${s.streak}` : ''}
                     {s.member.team ? ` · ${s.member.team}` : ''}
                     {!s.qualifies ? ' · not qualified yet' : ''}
-                    {admin && s.pendingCount ? ` · ${s.pendingCount} pending` : ''}
+                    {(admin || s.member.id === uid) && s.pendingCount
+                      ? ` · ${s.pendingCount} pending${s.pendingPoints ? ` (+${s.pendingPoints} pts)` : ''}`
+                      : ''}
                   </p>
                   {s.badges.length > 0 && (
                     <div className="mt-1 flex flex-wrap gap-1">

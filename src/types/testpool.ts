@@ -567,6 +567,9 @@ export interface TesterStanding {
   needsLogToday: boolean;
   streakBroken: boolean;
   totalXp: number;
+  /** Points on logs still waiting for review (not counted in totalXp yet). */
+  pendingXp: number;
+  pendingCount: number;
   manualSharePercent?: number;
   isManualPayout?: boolean;
   qualifiesForPerformance: boolean;

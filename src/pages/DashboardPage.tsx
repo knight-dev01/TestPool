@@ -942,6 +942,11 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                   Pts
                 </span>
               </div>
+              {(myStanding?.pendingXp ?? 0) > 0 && (
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  +{myStanding!.pendingXp} pts waiting for review
+                </div>
+              )}
             </div>
 
             <div className="bg-white border border-slate-200 rounded-2xl p-4 spring-card">

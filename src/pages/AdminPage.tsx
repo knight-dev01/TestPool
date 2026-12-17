@@ -1503,6 +1503,11 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                         {st.daysLogged}d · {st.casesCount}
                       </td>
                       <td className="py-3 px-4 text-right font-mono-num">
+                        {st.pendingXp > 0 && (
+                          <div className="text-[10px] font-semibold text-amber-700">
+                            +{st.pendingXp} pending
+                          </div>
+                        )}
                         {sharingMode === 'auto' ? (
                           <span className="font-bold text-slate-900">
                             {st.totalXp}
