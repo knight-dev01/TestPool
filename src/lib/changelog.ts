@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.40.0',
+    title: 'One QAT Sheet Language Everywhere',
+    highlights: [
+      'The same columns, names and order now appear on the admin sheet, the CSV, the tester’s own sheet and the Google Sheet QAT tab: QAT Count · Brought Forward · Additions · Available · Logged · Waiting Review · QAT Done · Own Cases · Carried Forward · Pass Count · Fail Count · Remark · Pts Earned · Percentage Completion.',
+      'Waiting Review and Own Cases are proper columns on screen now (were small suffixes), each tester row carries a Complete / On track / Behind chip against the day’s expected pace, and the “How the QAT is measured” help finally explains Waiting and Own Cases too. No numbers changed — only how clearly they’re shown.',
+    ],
+  },
+  {
     version: 'v1.39.1',
     title: 'Campaign Storage Compressed — Big Imports Fit Again',
     highlights: [

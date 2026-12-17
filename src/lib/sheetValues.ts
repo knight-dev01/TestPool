@@ -2,7 +2,7 @@ import type {Campaign, CampaignSummary} from '../types/testpool.ts';
 import {addDaysToDateStr, formatCurrencyExact, getLocalDateString, isLogCounted} from './calculate.ts';
 import {caseKeyOf, qatRowsForDay} from './qat.ts';
 
-/** Header of the QAT tab (and the QAT CSV in the campaign bundle). */
+/** Header of the QAT tab (and the QAT CSV in the campaign bundle). One canonical order everywhere. */
 export const QAT_SHEET_HEADER = [
   'Date',
   'QAT Name',
@@ -10,16 +10,16 @@ export const QAT_SHEET_HEADER = [
   'QAT Brought Forward',
   'Additions',
   'Available',
+  'Logged',
+  'Waiting Review',
   'QAT Done',
+  'Own Cases',
   'Carried Forward',
   'Pass Count',
   'Fail Count',
   'Remark',
   'Pts Earned',
-  'Percentage Completions',
-  'Own Cases',
-  'Waiting Review',
-  'Logged',
+  'Percentage Completion',
 ];
 
 /** Every campaign day so far (or to the end), one row per tester per day. */
@@ -35,16 +35,16 @@ export function buildQatRows(campaign: Campaign, today: string = getLocalDateStr
         r.broughtForward,
         r.additions,
         r.available,
+        r.logged,
+        r.waiting,
         r.done,
+        r.extras,
         r.carriedForward,
         r.pass,
         r.fail,
         r.remark,
         r.points,
         r.completion === null ? '' : `${r.completion}%`,
-        r.extras,
-        r.waiting,
-        r.logged,
       ]);
     }
   }

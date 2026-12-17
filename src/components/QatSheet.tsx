@@ -69,7 +69,7 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
 
   function exportCsv() {
     const head = ['QAT Name', 'QAT Count', 'Brought Forward', 'Additions', 'Available', 'Logged', 'Waiting', 'QAT Done', 'Own Cases', 'Carried Forward',
-      ...(showPF ? ['Pass Count', 'Fail Count / Bugs'] : []), 'Remark', 'Pts Earned', 'Percentage Completion'];
+      ...(showPF ? ['Pass Count', 'Fail Count'] : []), 'Remark', 'Pts Earned', 'Percentage Completion'];
     const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
     const lines = [head, ...rows.map((r) => [r.name, r.qatCount, r.broughtForward, r.additions, r.available, r.logged, r.waiting, r.done, r.extras, r.carriedForward,
       ...(showPF ? [r.pass, r.fail] : []), r.remark, r.points, r.completion === null ? '' : `${r.completion}%`])];
@@ -81,7 +81,7 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
     URL.revokeObjectURL(a.href);
   }
 
-  const th = 'py-2.5 px-3 text-right whitespace-nowrap';
+  const th = 'py-2.5 px-3 text-right align-bottom';
   const td = 'py-2.5 px-3 text-right font-mono-num';
 
   return (
@@ -145,23 +145,25 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
             <tr className="border-b border-slate-200 text-center text-slate-400">
               <th className="px-3 py-1.5" aria-hidden="true" />
               <th colSpan={4} className="px-3 py-1.5 font-bold">Assigned</th>
-              <th colSpan={showPF ? 5 : 3} className="px-3 py-1.5 font-bold">Today</th>
+              <th colSpan={showPF ? 7 : 5} className="px-3 py-1.5 font-bold">Today</th>
               <th colSpan={3} className="px-3 py-1.5 font-bold">Outcome</th>
             </tr>
             <tr>
               <th className="py-2.5 px-3 text-left">QAT Name</th>
               <th className={th}>QAT Count</th>
-              <th className={th}>Brought Fwd</th>
+              <th className={th}>Brought Forward</th>
               <th className={th}>Additions</th>
               <th className={th}>Available</th>
               <th className={th} title="Everything logged that day, approved or still waiting">Logged</th>
+              <th className={th} title="Assigned cases logged but not yet approved">Waiting Review</th>
               <th className={th} title="Assigned cases approved that day">QAT Done</th>
-              <th className={th}>Carried Fwd</th>
-              {showPF && <th className={th}>Pass</th>}
-              {showPF && <th className={th}>Fail / Bugs</th>}
+              <th className={th} title="The tester's own cases approved that day (not assigned)">Own Cases</th>
+              <th className={th}>Carried Forward</th>
+              {showPF && <th className={th}>Pass Count</th>}
+              {showPF && <th className={th}>Fail Count</th>}
               <th className="py-2.5 px-3 text-left">Remark</th>
-              <th className={th}>Pts</th>
-              <th className={th}>% Completion</th>
+              <th className={th}>Pts Earned</th>
+              <th className={th}>Percentage Completion</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -172,14 +174,10 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
                 <td className={td}>{r.broughtForward}</td>
                 <td className={td}>{r.additions}</td>
                 <td className={`${td} font-bold`}>{r.available}</td>
-                <td className={td}>
-                  {r.logged}
-                  {r.waiting ? <span className="ml-1 text-[10px] font-normal text-amber-700">{r.waiting} waiting</span> : null}
-                </td>
-                <td className={`${td} text-emerald-700 font-bold`}>
-                  {r.done}
-                  {r.extras ? <span className="ml-1 text-[10px] font-normal text-slate-500">+{r.extras} own</span> : null}
-                </td>
+                <td className={td}>{r.logged}</td>
+                <td className={`${td} ${r.waiting ? 'text-amber-700 font-semibold' : ''}`}>{r.waiting || '—'}</td>
+                <td className={`${td} text-emerald-700 font-bold`}>{r.done}</td>
+                <td className={`${td} text-slate-500`}>{r.extras || '—'}</td>
                 <td className={`${td} ${r.carriedForward ? 'text-amber-700' : ''}`}>{r.carriedForward}</td>
                 {showPF && <td className={td}>{r.pass}</td>}
                 {showPF && <td className={`${td} text-rose-700`}>{r.fail}</td>}
@@ -217,11 +215,20 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
                   {r.completion === null ? (
                     '—'
                   ) : (
-                    <span className="flex items-center justify-end gap-1.5">
-                      <span className="h-1.5 w-14 overflow-hidden rounded-full bg-slate-200" aria-hidden="true">
-                        <span className={`block h-full rounded-full ${r.completion >= 100 ? 'bg-emerald-600' : r.carriedForward ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{width: `${r.completion}%`}} />
+                    <span className="flex flex-col items-end gap-1">
+                      <span className="flex items-center gap-1.5">
+                        <span className="h-1.5 w-14 overflow-hidden rounded-full bg-slate-200" aria-hidden="true">
+                          <span className={`block h-full rounded-full ${r.completion >= 100 ? 'bg-emerald-600' : r.carriedForward ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{width: `${r.completion}%`}} />
+                        </span>
+                        {r.completion}%
                       </span>
-                      {r.completion}%
+                      {r.completion >= 100 ? (
+                        <span className="rounded-full bg-emerald-100 px-1.5 py-px text-[9px] font-bold text-emerald-800">Complete</span>
+                      ) : r.completion < overview.expected - 10 ? (
+                        <span className="rounded-full bg-amber-100 px-1.5 py-px text-[9px] font-bold text-amber-900">Behind</span>
+                      ) : (
+                        <span className="rounded-full bg-sky-100 px-1.5 py-px text-[9px] font-bold text-sky-800">On track</span>
+                      )}
                     </span>
                   )}
                 </td>
@@ -236,7 +243,9 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
               <td className={td}>{total.add}</td>
               <td className={td}>{total.av}</td>
               <td className={td}>{rows.reduce((n, r) => n + r.logged, 0)}</td>
+              <td className={td}>{rows.reduce((n, r) => n + r.waiting, 0)}</td>
               <td className={td}>{total.done}</td>
+              <td className={td}>{rows.reduce((n, r) => n + r.extras, 0)}</td>
               <td className={td}>{total.cf}</td>
               {showPF && <td className={td}>{total.pass}</td>}
               {showPF && <td className={td}>{total.fail}</td>}

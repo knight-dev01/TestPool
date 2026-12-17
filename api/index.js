@@ -1874,16 +1874,16 @@ var QAT_SHEET_HEADER = [
   "QAT Brought Forward",
   "Additions",
   "Available",
+  "Logged",
+  "Waiting Review",
   "QAT Done",
+  "Own Cases",
   "Carried Forward",
   "Pass Count",
   "Fail Count",
   "Remark",
   "Pts Earned",
-  "Percentage Completions",
-  "Own Cases",
-  "Waiting Review",
-  "Logged"
+  "Percentage Completion"
 ];
 function buildQatRows(campaign, today = getLocalDateString()) {
   const last = campaign.endDate && campaign.endDate < today ? campaign.endDate : today;
@@ -1897,16 +1897,16 @@ function buildQatRows(campaign, today = getLocalDateString()) {
         r.broughtForward,
         r.additions,
         r.available,
+        r.logged,
+        r.waiting,
         r.done,
+        r.extras,
         r.carriedForward,
         r.pass,
         r.fail,
         r.remark,
         r.points,
-        r.completion === null ? "" : `${r.completion}%`,
-        r.extras,
-        r.waiting,
-        r.logged
+        r.completion === null ? "" : `${r.completion}%`
       ]);
     }
   }
