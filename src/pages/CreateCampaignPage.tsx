@@ -1,4 +1,5 @@
 import {Spinner} from '../components/CuteLoader.tsx';
+import {useToast} from '../components/Toasts.tsx';
 import {ArrowLeft, BookOpen, CheckCircle2, ShieldAlert} from 'lucide-react';
 import {useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
@@ -34,6 +35,7 @@ interface CreateCampaignPageProps {
 
 export function CreateCampaignPage({onNavigate}: CreateCampaignPageProps) {
   const {user} = useAuth();
+  const {success: toast} = useToast();
   const today = getLocalDateString();
   const [name, setName] = useState('');
   const [companyName, setCompanyName] = useState(
@@ -149,6 +151,7 @@ export function CreateCampaignPage({onNavigate}: CreateCampaignPageProps) {
           : {}),
       });
 
+      toast('Campaign created');
       onNavigate(`/campaign/${res.campaign.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create campaign');

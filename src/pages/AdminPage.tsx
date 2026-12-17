@@ -5,6 +5,7 @@ import {PAYOUT_METHODS} from '../lib/terms.ts';
 import {CampaignTimerCard} from '../components/LiveOps.tsx';
 import {Avatar} from '../components/Avatar.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
+import {useToast} from '../components/Toasts.tsx';
 import {
   Check,
   CopyPlus,
@@ -69,6 +70,7 @@ interface AdminPageProps {
 
 export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
   const {user} = useAuth();
+  const {success: toast} = useToast();
   const [campaign, setCampaign] = useState<Campaign | null>(() =>
     getCachedCampaign(campaignId),
   );
@@ -252,6 +254,21 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
         comment,
       });
       setCampaign(updated);
+      toast(
+        action === 'toggle_duplicate'
+          ? 'Duplicate flag updated'
+          : action === 'toggle_accept'
+            ? 'Acceptance updated'
+            : action === 'update_severity'
+              ? 'Severity updated'
+              : action === 'toggle_lock'
+                ? 'Log lock updated'
+                : action === 'set_admin_comment'
+                  ? 'Response saved'
+                  : action === 'set_manual_xp'
+                    ? 'Points updated'
+                    : 'Done',
+      );
       if (previewLog && logId && previewLog.id === logId) {
         const fresh = updated.logs.find((l) => l.id === logId);
         if (fresh) setPreviewLog(fresh);
@@ -296,6 +313,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     try {
       const updated = await runAdminActionApi(campaign.id, {action: 'review_log', logId: log.id, decision, comment: note.trim()});
       setCampaign(updated);
+      toast(decision === 'approve' ? 'Log approved' : decision === 'reject' ? 'Log not approved' : 'Sent back to the tester');
       if (previewLog?.id === log.id) {
         // Move to the next waiting log, or close.
         const next = updated.logs
@@ -316,6 +334,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     setError('');
     try {
       setCampaign(await runAdminActionApi(campaign.id, {action: 'approve_all_pending'}));
+      toast('All waiting logs approved');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not approve');
     } finally {
@@ -786,11 +805,16 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
           summary={summary}
           onCampaignUpdated={(updated) => setCampaign(updated)}
         />
-        <CampaignActivityBar
-          campaign={campaign}
-          isAdmin
-          onCampaignUpdated={(updated) => setCampaign(updated)}
-        />
+        <details className="rounded-2xl border border-slate-200 bg-white p-4">
+          <summary className="cursor-pointer text-sm font-semibold text-slate-800">Campaign activity</summary>
+          <div className="mt-3">
+            <CampaignActivityBar
+              campaign={campaign}
+              isAdmin
+              onCampaignUpdated={(updated) => setCampaign(updated)}
+            />
+          </div>
+        </details>
       </div>
 
       {/* Clone Campaign Drawer */}
@@ -882,7 +906,12 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
           </button>
         </section>
       )}
-      <ArchiveSettings campaign={campaign} onChange={setCampaign} />
+      <details className="mb-5 rounded-2xl border border-slate-200 bg-white p-4">
+        <summary className="cursor-pointer text-sm font-semibold text-slate-800">Archive &amp; retention</summary>
+        <div className="mt-3">
+          <ArchiveSettings campaign={campaign} onChange={setCampaign} />
+        </div>
+      </details>
 
       {/* Segmented Workspace Tabs: Logs Review vs Calculations & Sharing */}
       <div className="inline-flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl mb-5">
@@ -1025,10 +1054,11 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
           </div>
 
           {campaign.testers.length > 0 && (
-            <div className="mb-4 flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-semibold text-slate-600 mr-1">
-                Export one tester’s submissions:
-              </span>
+            <details className="mb-4 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+              <summary className="cursor-pointer text-xs font-semibold text-slate-700">
+                Export one tester’s submissions ({campaign.testers.length})
+              </summary>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {campaign.testers.map((t) => {
                 const count = campaign.logs.filter((l) => l.testerId === t.id).length;
                 return (
@@ -1049,7 +1079,8 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                   </button>
                 );
               })}
-            </div>
+              </div>
+            </details>
           )}
 
           <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">

@@ -24,6 +24,7 @@ import {useCallback, useEffect, useMemo, useState} from 'react';
 import {AppShell} from '../../components/AppShell.tsx';
 import {Avatar} from '../../components/Avatar.tsx';
 import {Spinner} from '../../components/CuteLoader.tsx';
+import {useToast} from '../../components/Toasts.tsx';
 import {WorkpoolLoader} from '../../components/work/WorkpoolBrand.tsx';
 import {CelebrateArt, ReviewArt} from '../../components/Illustrations.tsx';
 import {WhatsAppContactCard} from '../../components/WhatsAppContactCard.tsx';
@@ -407,13 +408,21 @@ function MyHero({me, total, period}: {me: WorkStanding; total: number; period: s
     <section className="rounded-3xl bg-gradient-to-br from-emerald-700 to-emerald-900 p-5 text-white shadow-sm">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-emerald-200">Your points {period}</p>
-          <p className="font-mono-num text-4xl font-bold leading-tight">{me.points}</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-emerald-200">Your approved points {period}</p>
+          <div className="flex flex-wrap items-center gap-2.5 mt-1">
+            <p className="font-mono-num text-4xl font-bold leading-tight">{me.points}</p>
+            {me.pendingPoints > 0 && (
+              <span
+                className="inline-flex items-center rounded-full bg-amber-300 px-3 py-1 text-sm font-extrabold text-amber-950 shadow-sm"
+                title="Points on work waiting for review — they join your score once approved"
+              >
+                +{me.pendingPoints} pending
+              </span>
+            )}
+          </div>
           <p className="text-sm text-emerald-100">
             Rank #{me.rank} of {total}
-            {me.pendingCount > 0
-              ? ` · ${me.pendingCount} waiting for review${me.pendingPoints ? ` (+${me.pendingPoints} pts)` : ''}`
-              : ''}
+            {me.pendingCount > 0 ? ` · ${me.pendingCount} waiting for review` : ''}
           </p>
         </div>
         {me.streak > 1 && (
@@ -567,6 +576,7 @@ function LogSheet({
   onClose: () => void;
   onDone: () => Promise<void>;
 }) {
+  const {success: toast} = useToast();
   const fixing = task?.myItem?.status === 'changes' ? task.myItem.id : undefined;
   const editId = edit?.id || fixing;
   const [typeId, setTypeId] = useState(edit?.workTypeId || board.workTypes[0]?.id || '');
@@ -664,6 +674,7 @@ function LogSheet({
       }
       if (editId) await workApi.editLog(board.id, editId, input);
       else await workApi.log(board.id, input);
+      toast(editId ? 'Log updated' : 'Work logged');
       await onDone();
     } catch (err) {
       if (isNetworkError(err)) {
@@ -1121,6 +1132,7 @@ function ReviewCard({
   suggested: number;
   onDone: () => Promise<void>;
 }) {
+  const {success: toast} = useToast();
   const member = board.members.find((m) => m.id === item.memberId);
   const [points, setPoints] = useState(String(suggested));
   const [note, setNote] = useState('');
@@ -1144,6 +1156,7 @@ function ReviewCard({
         note.trim() || undefined,
         decision === 'approve' && Number.isFinite(p) && p !== suggested ? p : undefined,
       );
+      toast(decision === 'approve' ? 'Work approved' : decision === 'reject' ? 'Work rejected' : 'Sent back for changes');
       await onDone();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save');
@@ -1475,6 +1488,7 @@ function TaskSheet({
   onClose: () => void;
   onDone: () => Promise<void>;
 }) {
+  const {success: toast} = useToast();
   const [title, setTitle] = useState(task?.title || '');
   const [lines, setLines] = useState('');
   const [departments, setDepartments] = useState<Set<string>>(new Set(task?.departments || []));
@@ -1524,11 +1538,13 @@ function TaskSheet({
     try {
       if (task) {
         await workApi.updateTask(board.id, task.id, {...base, title: titles[0]});
+        toast('Task saved');
       } else {
         for (let i = 0; i < titles.length; i++) {
           if (titles.length > 1) setProgress(`Adding ${i + 1} of ${titles.length}…`);
           await workApi.createTask(board.id, {...base, title: titles[i]});
         }
+        toast(titles.length > 1 ? `${titles.length} tasks added` : 'Task added');
       }
       await onDone();
     } catch (err) {

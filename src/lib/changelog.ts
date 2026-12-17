@@ -10,6 +10,16 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.38.0',
+    title: 'Toasts, Colour Themes, Tidier Sections',
+    highlights: [
+      'Success toasts: actions like approving a log, saving settings, importing cases or creating a campaign now confirm with a small springing toast (same animation and card style as the rest of the app), near the bottom, fading after a few seconds.',
+      'Colour themes: the theme picker (palette button in the header) gains Ocean Blue, Violet and Rose alongside Classic Emerald — primary buttons, hero gradients and the pool loaders follow your pick. Amber/rose still always mean pending/error.',
+      'Tidier admin and tester pages, nothing removed: campaign activity, archive & retention, per-tester PDF exports and the QAT sheet options now sit in dropdowns; testers’ shared info folds away under “Shared info from your admin”.',
+      'Metrics checked throughout: pending points now show big in the tester hero and on My Page; the QAT CSV gained the Logged and Waiting columns the screen has, and the sheet’s total % is now worked out exactly.',
+    ],
+  },
+  {
     version: 'v1.37.0',
     title: 'Pending Points, Beside Approved Points',
     highlights: [
@@ -699,6 +709,15 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
 
 /** Workpool (daily task boards) release history, newest first. */
 export const WORKPOOL_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.8.0',
+    title: 'Toasts, Colour Themes, Pending Points Up Front',
+    highlights: [
+      'Success toasts confirm logging work, reviews and task changes with the same springing card style used across the app.',
+      'Pending points now sit big beside your score in the hero (“+45 pending”), not just in small print.',
+      'Colour themes: Ocean Blue, Violet and Rose join Classic Emerald in the header theme picker — buttons, hero gradients and the Workpool loader follow your pick.',
+    ],
+  },
   {
     version: 'v1.7.0',
     title: 'Pending Points, Beside Approved Points',

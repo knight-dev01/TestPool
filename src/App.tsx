@@ -1,4 +1,5 @@
 import {CuteLoader} from './components/CuteLoader.tsx';
+import {ToastProvider} from './components/Toasts.tsx';
 import {WorkpoolLoader} from './components/work/WorkpoolBrand.tsx';
 import {Suspense, lazy, useCallback, useEffect, useState} from 'react';
 import {useAuth} from './lib/auth.ts';
@@ -58,9 +59,11 @@ function FullPageLoader() {
 
 export default function App() {
   return (
-    <Suspense fallback={<FullPageLoader />}>
-      <AppRoutes />
-    </Suspense>
+    <ToastProvider>
+      <Suspense fallback={<FullPageLoader />}>
+        <AppRoutes />
+      </Suspense>
+    </ToastProvider>
   );
 }
 

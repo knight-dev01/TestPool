@@ -178,6 +178,54 @@ html {
   z-index: 2;
 }
 
+/* Accent colour themes: the emerald brand surfaces (primary buttons declare
+   slate-900, heroes and Workpool use emerald) take the chosen accent. Semantic
+   colours (amber pending/warning, rose errors, sky info) are untouched. */
+.theme-ocean { --acc50:#f0f9ff; --acc100:#e0f2fe; --acc200:#bae6fd; --acc500:#0ea5e9; --acc600:#0284c7; --acc700:#0369a1; --acc800:#075985; --acc900:#0c4a6e; }
+.theme-violet { --acc50:#f5f3ff; --acc100:#ede9fe; --acc200:#ddd6fe; --acc500:#8b5cf6; --acc600:#7c3aed; --acc700:#6d28d9; --acc800:#5b21b6; --acc900:#4c1d95; }
+.theme-rose { --acc50:#fff1f2; --acc100:#ffe4e6; --acc200:#fecdd3; --acc500:#f43f5e; --acc600:#e11d48; --acc700:#be123c; --acc800:#9f1239; --acc900:#881337; }
+.theme-ocean .bg-slate-900, .theme-violet .bg-slate-900, .theme-rose .bg-slate-900 { background-color: var(--acc700); }
+.theme-ocean .hover\:bg-slate-800:hover, .theme-violet .hover\:bg-slate-800:hover, .theme-rose .hover\:bg-slate-800:hover { background-color: var(--acc600); }
+.theme-ocean .border-slate-900, .theme-violet .border-slate-900, .theme-rose .border-slate-900 { border-color: var(--acc700); }
+.theme-ocean .bg-emerald-500, .theme-violet .bg-emerald-500, .theme-rose .bg-emerald-500 { background-color: var(--acc500); }
+.theme-ocean .bg-emerald-600, .theme-violet .bg-emerald-600, .theme-rose .bg-emerald-600 { background-color: var(--acc600); }
+.theme-ocean .bg-emerald-700, .theme-violet .bg-emerald-700, .theme-rose .bg-emerald-700 { background-color: var(--acc700); }
+.theme-ocean .bg-emerald-800, .theme-violet .bg-emerald-800, .theme-rose .bg-emerald-800 { background-color: var(--acc800); }
+.theme-ocean .bg-emerald-900, .theme-violet .bg-emerald-900, .theme-rose .bg-emerald-900 { background-color: var(--acc900); }
+.theme-ocean .hover\:bg-emerald-700:hover, .theme-violet .hover\:bg-emerald-700:hover, .theme-rose .hover\:bg-emerald-700:hover { background-color: var(--acc700); }
+.theme-ocean .hover\:bg-emerald-800:hover, .theme-violet .hover\:bg-emerald-800:hover, .theme-rose .hover\:bg-emerald-800:hover { background-color: var(--acc800); }
+.theme-ocean .hover\:bg-emerald-50:hover, .theme-violet .hover\:bg-emerald-50:hover, .theme-rose .hover\:bg-emerald-50:hover { background-color: var(--acc50); }
+.theme-ocean .bg-emerald-50, .theme-violet .bg-emerald-50, .theme-rose .bg-emerald-50 { background-color: var(--acc50); }
+.theme-ocean .bg-emerald-100, .theme-violet .bg-emerald-100, .theme-rose .bg-emerald-100 { background-color: var(--acc100); }
+.theme-ocean .text-emerald-100, .theme-violet .text-emerald-100, .theme-rose .text-emerald-100 { color: var(--acc100); }
+.theme-ocean .text-emerald-200, .theme-violet .text-emerald-200, .theme-rose .text-emerald-200 { color: var(--acc200); }
+.theme-ocean .text-emerald-600, .theme-violet .text-emerald-600, .theme-rose .text-emerald-600 { color: var(--acc600); }
+.theme-ocean .text-emerald-700, .theme-violet .text-emerald-700, .theme-rose .text-emerald-700 { color: var(--acc700); }
+.theme-ocean .text-emerald-800, .theme-violet .text-emerald-800, .theme-rose .text-emerald-800 { color: var(--acc800); }
+.theme-ocean .text-emerald-900, .theme-violet .text-emerald-900, .theme-rose .text-emerald-900 { color: var(--acc900); }
+.theme-ocean .border-emerald-100, .theme-violet .border-emerald-100, .theme-rose .border-emerald-100 { border-color: var(--acc100); }
+.theme-ocean .border-emerald-200, .theme-violet .border-emerald-200, .theme-rose .border-emerald-200 { border-color: var(--acc200); }
+.theme-ocean .border-emerald-600, .theme-violet .border-emerald-600, .theme-rose .border-emerald-600 { border-color: var(--acc600); }
+.theme-ocean .border-emerald-700, .theme-violet .border-emerald-700, .theme-rose .border-emerald-700 { border-color: var(--acc700); }
+.theme-ocean .accent-emerald-600, .theme-violet .accent-emerald-600, .theme-rose .accent-emerald-600 { accent-color: var(--acc600); }
+.theme-ocean .focus\:border-emerald-600:focus, .theme-violet .focus\:border-emerald-600:focus, .theme-rose .focus\:border-emerald-600:focus { border-color: var(--acc600); }
+.theme-ocean .from-emerald-500, .theme-violet .from-emerald-500, .theme-rose .from-emerald-500 { --tw-gradient-from: var(--acc500) var(--tw-gradient-via-position, 0%); }
+.theme-ocean .from-emerald-600, .theme-violet .from-emerald-600, .theme-rose .from-emerald-600 { --tw-gradient-from: var(--acc600) var(--tw-gradient-via-position, 0%); }
+.theme-ocean .from-emerald-700, .theme-violet .from-emerald-700, .theme-rose .from-emerald-700 { --tw-gradient-from: var(--acc700) var(--tw-gradient-via-position, 0%); }
+.theme-ocean .via-emerald-600, .theme-violet .via-emerald-600, .theme-rose .via-emerald-600 { --tw-gradient-via: var(--acc600) var(--tw-gradient-to-position, 50%); }
+.theme-ocean .via-emerald-700, .theme-violet .via-emerald-700, .theme-rose .via-emerald-700 { --tw-gradient-via: var(--acc700) var(--tw-gradient-to-position, 50%); }
+.theme-ocean .via-emerald-800, .theme-violet .via-emerald-800, .theme-rose .via-emerald-800 { --tw-gradient-via: var(--acc800) var(--tw-gradient-to-position, 50%); }
+.theme-ocean .to-teal-700, .theme-violet .to-teal-700, .theme-rose .to-teal-700 { --tw-gradient-to: var(--acc700) var(--tw-gradient-position, 100%); }
+.theme-ocean .to-emerald-800, .theme-violet .to-emerald-800, .theme-rose .to-emerald-800 { --tw-gradient-to: var(--acc800) var(--tw-gradient-position, 100%); }
+.theme-ocean .to-emerald-900, .theme-violet .to-emerald-900, .theme-rose .to-emerald-900 { --tw-gradient-to: var(--acc900) var(--tw-gradient-position, 100%); }
+.theme-ocean .tp-pool, .theme-violet .tp-pool, .theme-rose .tp-pool { background: linear-gradient(180deg, var(--acc50) 0%, var(--acc100) 100%); border-color: var(--acc200); }
+.theme-ocean .tp-b1, .theme-violet .tp-b1, .theme-rose .tp-b1 { background: var(--acc500); }
+.theme-ocean .tp-wave, .theme-violet .tp-wave, .theme-rose .tp-wave { background-image: radial-gradient(circle at 12px -6px, transparent 13px, var(--acc200) 14px); }
+.theme-ocean .wp-back, .theme-violet .wp-back, .theme-rose .wp-back { fill: var(--acc200); }
+.theme-ocean .wp-rim, .theme-violet .wp-rim, .theme-rose .wp-rim { stroke: var(--acc200); }
+.theme-ocean .wp-air, .theme-violet .wp-air, .theme-rose .wp-air { fill: var(--acc50); }
+.theme-ocean .wp-drop, .theme-violet .wp-drop, .theme-rose .wp-drop { fill: var(--acc100); }
+
 /* ---------- Cute loader ---------- */
 .tp-pool {
   position: relative;

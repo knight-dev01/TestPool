@@ -10,8 +10,10 @@ import {qatOverview, qatRowsForDay} from '../lib/qat.ts';
 import {ImportHistoryCard, LinkRequestsCard, QatHelp, QatOverviewCard} from './QatParts.tsx';
 import type {Campaign} from '../types/testpool.ts';
 import {ImportCasesModal} from './ImportCasesModal.tsx';
+import {useToast} from './Toasts.tsx';
 
 export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c: Campaign) => void}) {
+  const {success: toast} = useToast();
   const today = getLocalDateString();
   const lastDay = campaign.endDate && campaign.endDate < today ? campaign.endDate : today;
   const [day, setDay] = useState(lastDay < campaign.startDate ? campaign.startDate : lastDay);
@@ -55,10 +57,10 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
   }
 
   function exportCsv() {
-    const head = ['QAT Name', 'QAT Count', 'Brought Forward', 'Additions', 'Available', 'QAT Done', 'Own Cases', 'Carried Forward',
+    const head = ['QAT Name', 'QAT Count', 'Brought Forward', 'Additions', 'Available', 'Logged', 'Waiting', 'QAT Done', 'Own Cases', 'Carried Forward',
       ...(showPF ? ['Pass Count', 'Fail Count / Bugs'] : []), 'Remark', 'Pts Earned', 'Percentage Completion'];
     const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const lines = [head, ...rows.map((r) => [r.name, r.qatCount, r.broughtForward, r.additions, r.available, r.done, r.extras, r.carriedForward,
+    const lines = [head, ...rows.map((r) => [r.name, r.qatCount, r.broughtForward, r.additions, r.available, r.logged, r.waiting, r.done, r.extras, r.carriedForward,
       ...(showPF ? [r.pass, r.fail] : []), r.remark, r.points, r.completion === null ? '' : `${r.completion}%`])];
     const blob = new Blob([lines.map((l) => l.map(esc).join(',')).join('\n')], {type: 'text/csv'});
     const a = document.createElement('a');
@@ -97,18 +99,23 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
         <button type="button" onClick={exportCsv} className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
           <Download className="h-4 w-4" /> CSV
         </button>
-        <label className="ml-auto inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
-          <input type="checkbox" className="accent-emerald-600" checked={showPF} disabled={busy} onChange={() => void act({action: 'toggle_qat_passfail'})} />
-          Pass &amp; Fail columns
-        </label>
-        <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600" title="Their own cases are numbered OWN-001… and never count toward QAT Done or %.">
-          <input type="checkbox" className="accent-emerald-600" checked={campaign.allowOwnCases !== false} disabled={busy} onChange={() => void act({action: 'toggle_own_cases'})} />
-          Testers can log their own cases
-        </label>
-        <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600" title="Logs of imported cases count as soon as they're sent. Own cases still wait for review; you can still reject a log later.">
-          <input type="checkbox" className="accent-emerald-600" checked={Boolean(campaign.autoApproveImported)} disabled={busy} onChange={() => void act({action: 'toggle_auto_approve_imported'})} />
-          Auto-approve imported cases
-        </label>
+        <details className="ml-auto rounded-xl border border-slate-300 bg-white px-3 py-2">
+          <summary className="cursor-pointer text-xs font-semibold text-slate-700">Sheet options</summary>
+          <div className="mt-2 flex flex-col gap-2">
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
+              <input type="checkbox" className="accent-emerald-600" checked={showPF} disabled={busy} onChange={() => void act({action: 'toggle_qat_passfail'})} />
+              Pass &amp; Fail columns
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600" title="Their own cases are numbered OWN-001… and never count toward QAT Done or %.">
+              <input type="checkbox" className="accent-emerald-600" checked={campaign.allowOwnCases !== false} disabled={busy} onChange={() => void act({action: 'toggle_own_cases'})} />
+              Testers can log their own cases
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600" title="Logs of imported cases count as soon as they're sent. Own cases still wait for review; you can still reject a log later.">
+              <input type="checkbox" className="accent-emerald-600" checked={Boolean(campaign.autoApproveImported)} disabled={busy} onChange={() => void act({action: 'toggle_auto_approve_imported'})} />
+              Auto-approve imported cases
+            </label>
+          </div>
+        </details>
       </div>
 
       <LinkRequestsCard campaign={campaign} onChange={onChange} />
@@ -207,7 +214,7 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
               {showPF && <td className={td}>{total.fail}</td>}
               <td />
               <td className={td}>{total.pts}</td>
-              <td className={td}>{total.qat ? `${Math.round((rows.reduce((n, r) => n + ((r.completion ?? 0) * r.qatCount) / 100, 0) / total.qat) * 100)}%` : '—'}</td>
+              <td className={td}>{total.qat ? `${Math.round((rows.reduce((n, r) => n + r.doneToDate, 0) / total.qat) * 100)}%` : '—'}</td>
             </tr>
           </tfoot>
         </table>
@@ -243,6 +250,7 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
               }${last?.skipped ? `; ${last.skipped} skipped (already in this campaign)` : ''
               }. ${last?.verified ? 'Checked against the document.' : 'Recorded as not verified.'}`,
             );
+            toast('Cases imported');
             window.setTimeout(() => setNotice(''), 6000);
           }}
         />

@@ -20,6 +20,7 @@ import {useEffect, useMemo, useState} from 'react';
 import {AppShell} from '../components/AppShell.tsx';
 import {GettingStarted} from '../components/GettingStarted.tsx';
 import {ResultPill, SeverityPill} from '../components/Indicators.tsx';
+import {useToast} from '../components/Toasts.tsx';
 import {
   TestCaseFilterBar,
   type ResultFilter,
@@ -56,6 +57,7 @@ interface UserPageProps {
 
 export function UserPage({onNavigate}: UserPageProps) {
   const {user} = useAuth();
+  const {success: toast} = useToast();
   const moneyHidden = useMoneyHidden();
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [recentVisible, setRecentVisible] = useState(25);
@@ -144,6 +146,7 @@ export function UserPage({onNavigate}: UserPageProps) {
         ...(user?.accountRole === 'admin' ? {whatsapp: newWhatsapp.trim()} : {}),
       });
       setProfileMsg('Profile updated successfully.');
+      toast('Profile saved');
       window.setTimeout(() => {
         setProfileMsg('');
         setShowSettingsModal(false);
@@ -230,12 +233,14 @@ export function UserPage({onNavigate}: UserPageProps) {
 
   const totals = useMemo(() => {
     let xp = 0;
+    let pendingXp = 0;
     let cases = 0;
     const payoutByCurrency = new Map<string, number>();
     let anyUndecided = false;
     for (const entry of enrichedEntries) {
       if (entry.standing) {
         xp += entry.standing.totalXp;
+        pendingXp += entry.standing.pendingXp;
         cases += entry.standing.casesCount;
         if (isMoneyUndecided(entry.campaign) && !entry.campaign.isLocked) {
           anyUndecided = true;
@@ -256,7 +261,7 @@ export function UserPage({onNavigate}: UserPageProps) {
         : Array.from(payoutByCurrency.entries())
             .map(([curr, amt]) => formatCurrency(amt, curr as CurrencySymbol))
             .join(' + ');
-    return {xp, cases, payoutSummary};
+    return {xp, pendingXp, cases, payoutSummary};
   }, [enrichedEntries, moneyHidden]);
 
   function handleJoinSubmit(e: React.FormEvent) {
@@ -439,6 +444,11 @@ export function UserPage({onNavigate}: UserPageProps) {
               {totals.xp}
               <span className="text-xs font-normal text-slate-500 ml-1">Pts</span>
             </div>
+            {totals.pendingXp > 0 && (
+              <div className="text-[11px] font-semibold text-amber-700">
+                +{totals.pendingXp} pts pending review
+              </div>
+            )}
           </div>
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
             <div className="text-xs text-slate-500 mb-0.5">
@@ -758,8 +768,8 @@ export function UserPage({onNavigate}: UserPageProps) {
 
       {/* Super Admin Panel (visible to SUPER_ADMIN_EMAILS only) */}
       {isSuperAdmin && (
-        <section className="mt-10 pt-8 border-t border-slate-200">
-          <div className="flex items-center justify-between mb-4">
+        <details className="mt-10 pt-8 border-t border-slate-200">
+          <summary className="flex items-center justify-between mb-4 cursor-pointer list-none">
             <div>
               <h2 className="font-display text-xl font-bold text-slate-900 flex items-center gap-2">
                 <ShieldAlert className="w-5 h-5 text-amber-600" />
@@ -769,7 +779,7 @@ export function UserPage({onNavigate}: UserPageProps) {
                 Platform-wide oversight for internal software testings &amp; user management
               </p>
             </div>
-          </div>
+          </summary>
 
           {loadingSuperAdmin ? (
             <div className="p-8 text-center text-sm text-slate-500 bg-white border border-slate-200 rounded-2xl">
@@ -860,7 +870,7 @@ export function UserPage({onNavigate}: UserPageProps) {
               </div>
             </div>
           )}
-        </section>
+        </details>
       )}
 
       {/* Settings Modal (Update Profile & Company Name for internal testings) */}

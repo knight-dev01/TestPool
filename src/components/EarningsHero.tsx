@@ -97,9 +97,19 @@ export function EarningsHero({
             </p>
           )}
           <div className="text-sm font-semibold text-emerald-50 mt-2">
-            {cases} test{cases === 1 ? '' : 's'} · {standing?.totalXp ?? 0} pts
+            {cases} test{cases === 1 ? '' : 's'} · {standing?.totalXp ?? 0} pts approved
             {standing && cases > 0 ? ` · #${standing.rank}` : ''}
           </div>
+          {(standing?.pendingXp ?? 0) > 0 && (
+            <div className="mt-2">
+              <span
+                className="inline-flex items-center gap-1.5 rounded-full bg-amber-300 px-3 py-1 text-sm font-extrabold text-amber-950 shadow-sm"
+                title="Points on logs waiting for your admin's review — they join your score once approved"
+              >
+                +{standing!.pendingXp} pts pending review
+              </span>
+            </div>
+          )}
           {moneyHidden && !locked && (
             <p className="text-xs font-semibold text-emerald-100 mt-2">
               {manual

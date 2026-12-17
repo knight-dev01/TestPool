@@ -914,9 +914,14 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
             <LiveCountdowns campaign={campaign} />
           </div>
           {campaign.testerInfo && (
-            <div className="mb-6">
-              <TesterInfoCard info={campaign.testerInfo} />
-            </div>
+            <details className="mb-6 rounded-2xl border border-slate-200 bg-white p-4">
+              <summary className="cursor-pointer text-sm font-semibold text-slate-800">
+                Shared info from your admin
+              </summary>
+              <div className="mt-3">
+                <TesterInfoCard info={campaign.testerInfo} />
+              </div>
+            </details>
           )}
           {/* Personal 4-Metric KPI Strip */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">

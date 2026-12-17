@@ -1,4 +1,5 @@
 import {CuteLoader, Spinner} from '../components/CuteLoader.tsx';
+import {useToast} from '../components/Toasts.tsx';
 import {getCampaignTotalDays} from '../lib/calculate.ts';
 import {PayoutPlanner, payoutFromCampaign} from '../components/PayoutPlanner.tsx';
 import {checkPayout, type PayoutSettings} from '../lib/payoutPlan.ts';
@@ -52,6 +53,7 @@ const FIELD_LABELS: Array<{key: keyof VisibleFieldsConfig; label: string}> = [
 
 export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
   const {user} = useAuth();
+  const {success: toast} = useToast();
   const [campaign, setCampaign] = useState<Campaign | null>(() =>
     getCachedCampaign(campaignId),
   );
@@ -193,6 +195,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
       setSavedMsg(
         `Settings saved (Campaign v${res.campaign.version ?? 1}) and payouts recalculated.`,
       );
+      toast('Settings saved');
       window.setTimeout(() => setSavedMsg(''), 3500);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save settings');

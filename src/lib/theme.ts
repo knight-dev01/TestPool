@@ -15,7 +15,10 @@ export interface ThemeDef {
 }
 
 export const THEMES: ThemeDef[] = [
-  {id: 'classic', label: 'Classic', emoji: '⚪'},
+  {id: 'classic', label: 'Classic Emerald', emoji: '⚪'},
+  {id: 'ocean', label: 'Ocean Blue', emoji: '🌊'},
+  {id: 'violet', label: 'Violet', emoji: '🔮'},
+  {id: 'rose', label: 'Rose', emoji: '🌹'},
   {
     id: 'christmas',
     label: 'Christmas',
