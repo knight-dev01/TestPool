@@ -6,6 +6,7 @@ import {CampaignTimerCard} from '../components/LiveOps.tsx';
 import {Avatar} from '../components/Avatar.tsx';
 import {CuteLoader} from '../components/CuteLoader.tsx';
 import {useToast} from '../components/Toasts.tsx';
+import {readChoice, readParam, setParams} from '../lib/urlState.ts';
 import {
   Check,
   CopyPlus,
@@ -75,19 +76,46 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     getCachedCampaign(campaignId),
   );
   const [loading, setLoading] = useState(!campaign);
-  const [activeSection, setActiveSection] = useState<'logs' | 'qat' | 'payouts'>('logs');
-  const [search, setSearch] = useState('');
+  // Selections live in the URL so a reload lands exactly here again.
+  const [activeSection, setActiveSection] = useState<'logs' | 'qat' | 'payouts'>(() =>
+    readChoice('section', ['logs', 'qat', 'payouts'] as const, 'logs'),
+  );
+  const [search, setSearch] = useState(() => readParam('q') ?? '');
   // Structured test-case filters (on top of search + the review chips).
-  const [resultFilter, setResultFilter] = useState<ResultFilter>('all');
-  const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('all');
-  const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>('all');
-  const [testerFilter, setTesterFilter] = useState('all');
-  const [moduleFilter, setModuleFilter] = useState('all');
+  const [resultFilter, setResultFilter] = useState<ResultFilter>(() =>
+    readChoice('result', ['all', 'Pass', 'Fail'] as const, 'all'),
+  );
+  const [severityFilter, setSeverityFilter] = useState<SeverityFilter>(() =>
+    readChoice('severity', ['all', 'Critical', 'Major', 'Minor', 'Improvement', 'None'] as const, 'all'),
+  );
+  const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>(() =>
+    readChoice('priority', ['all', 'High', 'Medium', 'Low'] as const, 'all'),
+  );
+  const [testerFilter, setTesterFilter] = useState(() => readParam('tester') ?? 'all');
+  const [moduleFilter, setModuleFilter] = useState(() => readParam('module') ?? 'all');
   // Review queue filter; opens on "Waiting" when anything is waiting.
-  const [reviewFilter, setReviewFilter] = useState<'auto' | 'all' | 'pending' | 'approved' | 'rejected' | 'changes'>('auto');
+  const [reviewFilter, setReviewFilter] = useState<'auto' | 'all' | 'pending' | 'approved' | 'rejected' | 'changes'>(() =>
+    readChoice('review', ['auto', 'all', 'pending', 'approved', 'rejected', 'changes'] as const, 'auto'),
+  );
   const [deleteTarget, setDeleteTarget] = useState<TestLog | null>(null);
   const [notice, setNotice] = useState('');
-  const [logsPage, setLogsPage] = useState(1);
+  const [logsPage, setLogsPage] = useState(() => {
+    const n = Number(readParam('page'));
+    return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
+  });
+  useEffect(() => {
+    setParams({
+      section: activeSection === 'logs' ? null : activeSection,
+      q: search.trim() || null,
+      result: resultFilter === 'all' ? null : resultFilter,
+      severity: severityFilter === 'all' ? null : severityFilter,
+      priority: priorityFilter === 'all' ? null : priorityFilter,
+      tester: testerFilter === 'all' ? null : testerFilter,
+      module: moduleFilter === 'all' ? null : moduleFilter,
+      review: reviewFilter === 'auto' ? null : reviewFilter,
+      page: logsPage > 1 ? String(logsPage) : null,
+    });
+  }, [activeSection, search, resultFilter, severityFilter, priorityFilter, testerFilter, moduleFilter, reviewFilter, logsPage]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [previewLog, setPreviewLog] = useState<TestLog | null>(null);
   const [commentDraft, setCommentDraft] = useState('');

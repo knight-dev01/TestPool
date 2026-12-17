@@ -21,6 +21,7 @@ import {AppShell} from '../components/AppShell.tsx';
 import {GettingStarted} from '../components/GettingStarted.tsx';
 import {ResultPill, SeverityPill} from '../components/Indicators.tsx';
 import {useToast} from '../components/Toasts.tsx';
+import {readChoice, readParam, setParams} from '../lib/urlState.ts';
 import {
   TestCaseFilterBar,
   type ResultFilter,
@@ -62,10 +63,22 @@ export function UserPage({onNavigate}: UserPageProps) {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [recentVisible, setRecentVisible] = useState(25);
   // Filters for my submitted test cases across campaigns.
-  const [histSearch, setHistSearch] = useState('');
-  const [histResult, setHistResult] = useState<ResultFilter>('all');
-  const [histSeverity, setHistSeverity] = useState<SeverityFilter>('all');
-  const [histCampaign, setHistCampaign] = useState('all');
+  const [histSearch, setHistSearch] = useState(() => readParam('histq') ?? '');
+  const [histResult, setHistResult] = useState<ResultFilter>(() =>
+    readChoice('histresult', ['all', 'Pass', 'Fail'] as const, 'all'),
+  );
+  const [histSeverity, setHistSeverity] = useState<SeverityFilter>(() =>
+    readChoice('histseverity', ['all', 'Critical', 'Major', 'Minor', 'Improvement', 'None'] as const, 'all'),
+  );
+  const [histCampaign, setHistCampaign] = useState(() => readParam('histcampaign') ?? 'all');
+  useEffect(() => {
+    setParams({
+      histq: histSearch.trim() || null,
+      histresult: histResult === 'all' ? null : histResult,
+      histseverity: histSeverity === 'all' ? null : histSeverity,
+      histcampaign: histCampaign === 'all' ? null : histCampaign,
+    });
+  }, [histSearch, histResult, histSeverity, histCampaign]);
   const [loading, setLoading] = useState(true);
   const [joinCode, setJoinCode] = useState('');
   const [joinError, setJoinError] = useState('');

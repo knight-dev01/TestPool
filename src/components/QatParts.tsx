@@ -3,11 +3,47 @@
  * status overview, "how it's measured", and a tester's own sheet.
  */
 import {ChevronLeft, ChevronRight, Info} from 'lucide-react';
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
+import {readParam, setParams} from '../lib/urlState.ts';
 import {runAdminActionApi} from '../lib/api.ts';
 import {addDaysToDateStr, getLocalDateString} from '../lib/calculate.ts';
 import {QAT_COLUMN_HELP, type QatOverview, type QatRow, qatRowsForDay} from '../lib/qat.ts';
 import type {Campaign} from '../types/testpool.ts';
+
+/**
+ * The day at a glance as one bar: of today's Available cases, how many are
+ * Done (emerald), Waiting for review (amber) and still to do (slate).
+ */
+export function DayFlowBar({
+  available,
+  done,
+  waiting,
+  carried,
+}: {
+  available: number;
+  done: number;
+  waiting: number;
+  carried: number;
+}) {
+  const wait = Math.min(waiting, Math.max(0, available - done));
+  const rest = Math.max(0, available - done - wait);
+  const pct = (n: number) => (available > 0 ? `${(n / available) * 100}%` : '0%');
+  return (
+    <div>
+      <div className="flex h-3.5 overflow-hidden rounded-full bg-slate-200" role="img" aria-label={`${available} available: ${done} done, ${wait} waiting, ${rest} still to do`}>
+        <div className="h-full bg-emerald-500" style={{width: pct(done)}} />
+        <div className="h-full bg-amber-400" style={{width: pct(wait)}} />
+        <div className="h-full bg-slate-300" style={{width: pct(rest)}} />
+      </div>
+      <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
+        <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-emerald-500" />Done <strong className="font-mono-num">{done}</strong></span>
+        <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-400" />Waiting <strong className="font-mono-num">{wait}</strong></span>
+        <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-slate-300" />Still to do <strong className="font-mono-num">{rest}</strong></span>
+        <span className="text-slate-400">Carried to tomorrow: <strong className="font-mono-num text-slate-600">{carried}</strong></span>
+      </p>
+    </div>
+  );
+}
 
 const STATUS: Record<QatOverview['status'], {label: string; cls: string}> = {
   'no-cases': {label: 'No cases yet', cls: 'bg-slate-100 text-slate-700'},
@@ -50,6 +86,18 @@ export function QatOverviewCard({overview, day}: {overview: QatOverview; day: st
             {stat('Waiting review', overview.waiting, overview.waiting ? 'text-amber-700' : 'text-slate-900')}
             {stat('Carried forward', overview.carriedForward, overview.carriedForward ? 'text-amber-700' : 'text-slate-900')}
             {stat('Completion', `${overview.completion}%`)}
+          </div>
+          <div className="mt-3">
+            <p className="mb-1.5 text-xs text-slate-600">
+              Today: <strong>{overview.broughtForward}</strong> brought forward + <strong>{overview.additions}</strong> new
+              {' '}= <strong>{overview.available}</strong> available.
+            </p>
+            <DayFlowBar
+              available={overview.available}
+              done={overview.doneToday}
+              waiting={overview.waiting}
+              carried={overview.carriedForward}
+            />
           </div>
           {overview.behind.length > 0 && (
             <p className="mt-3 text-xs text-amber-900">
@@ -118,7 +166,13 @@ export function MyQatSheet({campaign, testerId}: {campaign: Campaign; testerId: 
   const today = getLocalDateString();
   const lastDay = campaign.endDate && campaign.endDate < today ? campaign.endDate : today;
   const first = campaign.startDate;
-  const [day, setDay] = useState(lastDay < first ? first : lastDay);
+  const [day, setDay] = useState(() => {
+    const p = readParam('qatDay');
+    return p && /^\d{4}-\d{2}-\d{2}$/.test(p) && p >= first && p <= lastDay ? p : lastDay < first ? first : lastDay;
+  });
+  useEffect(() => {
+    setParams({qatDay: day === lastDay ? null : day});
+  }, [day, lastDay]);
   const row = useMemo(() => qatRowsForDay(campaign, day).find((r) => r.testerId === testerId), [campaign, day, testerId]);
   const latest = useMemo(() => qatRowsForDay(campaign, lastDay).find((r) => r.testerId === testerId), [campaign, lastDay, testerId]);
   if (!latest || latest.qatCount === 0) return null;
@@ -152,6 +206,12 @@ export function MyQatSheet({campaign, testerId}: {campaign: Campaign; testerId: 
           </div>
           <div className="mb-3 h-2 overflow-hidden rounded-full bg-slate-200">
             <div className="h-full rounded-full bg-emerald-500" style={{width: `${row.completion ?? 0}%`}} />
+          </div>
+          <div className="mb-3 rounded-xl bg-white px-3 py-2.5">
+            <p className="mb-1.5 text-[11px] font-semibold text-slate-600">
+              Today: {row.broughtForward} brought forward + {row.additions} new = {row.available} available
+            </p>
+            <DayFlowBar available={row.available} done={row.done} waiting={row.waiting} carried={row.carriedForward} />
           </div>
           <RowList row={row} />
           {row.remark && (

@@ -63,6 +63,7 @@ import {
   getLocalDateString,
 } from '../lib/calculate.ts';
 import {useMoneyHidden} from '../lib/money.ts';
+import {readChoice, readParam, setParams} from '../lib/urlState.ts';
 import {getQuickLinkPath, getQuickLinkUrl} from '../lib/quickLink.ts';
 import {getCachedCampaign} from '../lib/storage.ts';
 import {
@@ -95,10 +96,24 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
   const [responsesVisible, setResponsesVisible] = useState(5);
   const [submissionsVisible, setSubmissionsVisible] = useState(10);
   // Filters for my own submitted test cases.
-  const [subSearch, setSubSearch] = useState('');
-  const [subResult, setSubResult] = useState<ResultFilter>('all');
-  const [subSeverity, setSubSeverity] = useState<SeverityFilter>('all');
-  const [subReview, setSubReview] = useState<ReviewFilter>('all');
+  const [subSearch, setSubSearch] = useState(() => readParam('subq') ?? '');
+  const [subResult, setSubResult] = useState<ResultFilter>(() =>
+    readChoice('subresult', ['all', 'Pass', 'Fail'] as const, 'all'),
+  );
+  const [subSeverity, setSubSeverity] = useState<SeverityFilter>(() =>
+    readChoice('subseverity', ['all', 'Critical', 'Major', 'Minor', 'Improvement', 'None'] as const, 'all'),
+  );
+  const [subReview, setSubReview] = useState<ReviewFilter>(() =>
+    readChoice('subreview', ['all', 'pending', 'approved', 'rejected', 'changes'] as const, 'all'),
+  );
+  useEffect(() => {
+    setParams({
+      subq: subSearch.trim() || null,
+      subresult: subResult === 'all' ? null : subResult,
+      subseverity: subSeverity === 'all' ? null : subSeverity,
+      subreview: subReview === 'all' ? null : subReview,
+    });
+  }, [subSearch, subResult, subSeverity, subReview]);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replyBusyId, setReplyBusyId] = useState<string | null>(null);
   const [staffError, setStaffError] = useState('');

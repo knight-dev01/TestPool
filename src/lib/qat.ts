@@ -191,6 +191,11 @@ export interface QatOverview {
   done: number;
   waiting: number;
   carriedForward: number;
+  /** Today's flow, for the visual summary: brought forward + additions = available. */
+  broughtForward: number;
+  additions: number;
+  available: number;
+  doneToday: number;
   /** % of assigned cases done (approved) so far, or null with nothing assigned. */
   completion: number | null;
   /** % of the campaign's days gone by on this day: where completion "should" be. */
@@ -222,6 +227,10 @@ export function qatOverview(rows: QatRow[], c: {startDate: string; endDate?: str
     done,
     waiting: rows.reduce((n, r) => n + r.waiting, 0),
     carriedForward: rows.reduce((n, r) => n + r.carriedForward, 0),
+    broughtForward: rows.reduce((n, r) => n + r.broughtForward, 0),
+    additions: rows.reduce((n, r) => n + r.additions, 0),
+    available: rows.reduce((n, r) => n + r.available, 0),
+    doneToday: rows.reduce((n, r) => n + r.done, 0),
     completion,
     expected,
     status,

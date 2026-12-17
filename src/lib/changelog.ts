@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.39.0',
+    title: 'Simpler QAT Sheet, Selections Survive Reloads',
+    highlights: [
+      'The QAT sheet now opens with the day at a glance: brought forward + new = available, then one visual bar splitting today into Done (green), Waiting (amber) and Still to do (grey), with counts. The table groups its columns under Assigned / Today / Outcome, and % Completion is a small bar instead of a bare number. Testers see the same day bar on their own sheet.',
+      'Selections stick across reloads: the admin section tab, log search and filters, review queue and page, the QAT day you’re viewing, your submission filters, and your My Page history filters are kept in the link itself — refresh or use Back and you land exactly where you were.',
+    ],
+  },
+  {
     version: 'v1.38.1',
     title: 'Imports Hardened',
     highlights: [

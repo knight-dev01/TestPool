@@ -3,7 +3,7 @@
  * assigned cases and approved logs; remarks are the only manual input.
  */
 import {ChevronLeft, ChevronRight, Download, FileUp, Pencil} from 'lucide-react';
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {runAdminActionApi} from '../lib/api.ts';
 import {addDaysToDateStr, getLocalDateString} from '../lib/calculate.ts';
 import {qatOverview, qatRowsForDay} from '../lib/qat.ts';
@@ -11,12 +11,23 @@ import {ImportHistoryCard, LinkRequestsCard, QatHelp, QatOverviewCard} from './Q
 import type {Campaign} from '../types/testpool.ts';
 import {ImportCasesModal} from './ImportCasesModal.tsx';
 import {useToast} from './Toasts.tsx';
+import {readParam, setParams} from '../lib/urlState.ts';
 
 export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c: Campaign) => void}) {
   const {success: toast} = useToast();
   const today = getLocalDateString();
   const lastDay = campaign.endDate && campaign.endDate < today ? campaign.endDate : today;
-  const [day, setDay] = useState(lastDay < campaign.startDate ? campaign.startDate : lastDay);
+  const [day, setDay] = useState(() => {
+    const p = readParam('qatDay');
+    return p && /^\d{4}-\d{2}-\d{2}$/.test(p) && p >= campaign.startDate && p <= lastDay
+      ? p
+      : lastDay < campaign.startDate
+        ? campaign.startDate
+        : lastDay;
+  });
+  useEffect(() => {
+    setParams({qatDay: day === lastDay ? null : day});
+  }, [day, lastDay]);
   const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [remark, setRemark] = useState('');
@@ -131,6 +142,12 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
         <table className="w-full text-xs sm:text-sm">
           <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
+            <tr className="border-b border-slate-200 text-center text-slate-400">
+              <th className="px-3 py-1.5" aria-hidden="true" />
+              <th colSpan={4} className="px-3 py-1.5 font-bold">Assigned</th>
+              <th colSpan={showPF ? 5 : 3} className="px-3 py-1.5 font-bold">Today</th>
+              <th colSpan={3} className="px-3 py-1.5 font-bold">Outcome</th>
+            </tr>
             <tr>
               <th className="py-2.5 px-3 text-left">QAT Name</th>
               <th className={th}>QAT Count</th>
@@ -196,7 +213,18 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
                   )}
                 </td>
                 <td className={td}>{r.points}</td>
-                <td className={td}>{r.completion === null ? '—' : `${r.completion}%`}</td>
+                <td className={td}>
+                  {r.completion === null ? (
+                    '—'
+                  ) : (
+                    <span className="flex items-center justify-end gap-1.5">
+                      <span className="h-1.5 w-14 overflow-hidden rounded-full bg-slate-200" aria-hidden="true">
+                        <span className={`block h-full rounded-full ${r.completion >= 100 ? 'bg-emerald-600' : r.carriedForward ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{width: `${r.completion}%`}} />
+                      </span>
+                      {r.completion}%
+                    </span>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -223,8 +251,7 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
       <QatHelp />
       {rows.some((r) => r.waiting > 0) && (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          Some testers have logs waiting for your review, so QAT Done, Pass, Fail and Pts show 0 for them until you approve
-          those logs (Test Cases &amp; Points → Waiting).
+          Waiting logs don’t count toward Done, Pass, Fail or Pts until approved — review them under Test Cases &amp; Points → Waiting.
         </p>
       )}
       <p className="text-[11px] text-slate-500">
