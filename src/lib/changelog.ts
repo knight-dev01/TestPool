@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.39.1',
+    title: 'Campaign Storage Compressed — Big Imports Fit Again',
+    highlights: [
+      'Campaigns are now stored compressed in Firestore (gzip + base64; older plain records still read fine). A campaign whose data was ~1 MB as plain JSON — the limit behind “near the storage limit, import not saved” — now takes a small fraction of that, so large imports and long campaigns have real headroom again.',
+      'The import size guard now measures the compressed size, and saves that would still cross the limit fail with a clear message instead of an opaque error.',
+    ],
+  },
+  {
     version: 'v1.39.0',
     title: 'Simpler QAT Sheet, Selections Survive Reloads',
     highlights: [

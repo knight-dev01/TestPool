@@ -20,6 +20,7 @@ var firebase_applet_config_default = {
 // server/storage.ts
 import fs from "node:fs";
 import path from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
 function normalizeInviteCode(code) {
   return code.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
 }
@@ -28,6 +29,13 @@ function byUpdatedDesc(a, b) {
 }
 var USERS = "users";
 var CAMPAIGNS = "campaigns";
+var ENC_PREFIX = "gz1:";
+function encodeRecordData(value) {
+  return ENC_PREFIX + gzipSync(JSON.stringify(value), { level: 9 }).toString("base64");
+}
+function storedSizeOf(value) {
+  return encodeRecordData(value).length;
+}
 function parseServiceAccount(raw) {
   const text = raw.trim().startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf-8");
   const parsed = JSON.parse(text);
@@ -50,7 +58,8 @@ async function createFirestoreStorage(serviceAccountRaw, projectId) {
   const db = getFirestore(app);
   const decode = (doc) => {
     const data = doc.exists ? doc.get("data") : null;
-    return typeof data === "string" ? JSON.parse(data) : null;
+    if (typeof data !== "string") return null;
+    return data.startsWith(ENC_PREFIX) ? JSON.parse(gunzipSync(Buffer.from(data.slice(ENC_PREFIX.length), "base64")).toString("utf-8")) : JSON.parse(data);
   };
   return {
     kind: "firestore",
@@ -67,7 +76,7 @@ async function createFirestoreStorage(serviceAccountRaw, projectId) {
     },
     async saveUser(user) {
       await db.collection(USERS).doc(user.uid).set({
-        data: JSON.stringify(user),
+        data: encodeRecordData(user),
         email: user.email.trim().toLowerCase(),
         updatedAt: user.updatedAt ?? (/* @__PURE__ */ new Date()).toISOString()
       });
@@ -91,8 +100,14 @@ async function createFirestoreStorage(serviceAccountRaw, projectId) {
       return snap.docs.map((d) => decode(d)).filter((c) => c !== null).sort(byUpdatedDesc);
     },
     async saveCampaign(record) {
+      const data = encodeRecordData(record);
+      if (data.length > 1e6) {
+        throw new Error(
+          `Campaign data too large to save (${Math.round(data.length / 1024)} KB of ~1 MB). Archive or finish this campaign.`
+        );
+      }
       await db.collection(CAMPAIGNS).doc(record.id).set({
-        data: JSON.stringify(record),
+        data,
         inviteKey: normalizeInviteCode(record.inviteCode || ""),
         ownerId: record.ownerId ?? null,
         updatedAt: record.updatedAt
@@ -6276,7 +6291,7 @@ function createApiApp() {
             },
             ...record.importHistory ?? []
           ].slice(0, 200);
-          const approxBytes = JSON.stringify(record).length;
+          const approxBytes = storedSizeOf(record);
           if (approxBytes > 95e4) {
             res.status(400).json({
               error: `This campaign's data is near the storage limit (${Math.round(approxBytes / 1024)} KB of ~1 MB), so this import was not saved. Finish or archive this campaign and import into a new one.`

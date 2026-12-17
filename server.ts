@@ -22,7 +22,7 @@ function loadWebPush(): Promise<WebPushLib> {
   }
   return webPushPromise;
 }
-import {getStorage} from './server/storage.ts';
+import {getStorage, storedSizeOf} from './server/storage.ts';
 import {caseKeyOf, isRepeatPass, passesLeftToday} from './src/lib/qat.ts';
 import {registerWorkRoutes} from './server/workRoutes.ts';
 import {getWorkStorage} from './server/workStorage.ts';
@@ -3953,9 +3953,9 @@ export function createApiApp(): Express {
             ...(record.importHistory ?? []),
           ].slice(0, 200);
           // The whole campaign is stored as one document (~1 MiB limit in
-          // Firestore). Refuse a save that would cross it with a clear
-          // message instead of an opaque failure.
-          const approxBytes = JSON.stringify(record).length;
+          // Firestore, compared on the compressed stored size). Refuse a
+          // save that would cross it with a clear message.
+          const approxBytes = storedSizeOf(record);
           if (approxBytes > 950_000) {
             res.status(400).json({
               error: `This campaign's data is near the storage limit (${Math.round(approxBytes / 1024)} KB of ~1 MB), so this import was not saved. Finish or archive this campaign and import into a new one.`,

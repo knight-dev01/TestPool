@@ -10,6 +10,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import {gunzipSync, gzipSync} from 'node:zlib';
 import type {Firestore} from 'firebase-admin/firestore';
 import type {
   ServerCampaignRecord,
@@ -46,6 +47,21 @@ function byUpdatedDesc(a: ServerCampaignRecord, b: ServerCampaignRecord) {
 const USERS = 'users';
 const CAMPAIGNS = 'campaigns';
 
+/**
+ * Records are stored gzipped+base64 (`gz1:` prefix): a campaign's JSON is
+ * very repetitive (same keys per log/task), so this shrinks it several-fold
+ * and keeps big campaigns well under Firestore's 1 MiB document limit.
+ */
+const ENC_PREFIX = 'gz1:';
+export function encodeRecordData(value: unknown): string {
+  return ENC_PREFIX + gzipSync(JSON.stringify(value), {level: 9}).toString('base64');
+}
+
+/** Size of a record as stored (encoded), for capacity checks. */
+export function storedSizeOf(value: unknown): number {
+  return encodeRecordData(value).length;
+}
+
 function parseServiceAccount(raw: string): Record<string, string> {
   const text = raw.trim().startsWith('{')
     ? raw
@@ -78,7 +94,14 @@ async function createFirestoreStorage(
 
   const decode = <T>(doc: FirebaseFirestore.DocumentSnapshot): T | null => {
     const data = doc.exists ? (doc.get('data') as unknown) : null;
-    return typeof data === 'string' ? (JSON.parse(data) as T) : null;
+    if (typeof data !== 'string') return null;
+    // Compressed records start with the gz1: prefix; older plain-JSON
+    // documents are read as they are.
+    return (
+      data.startsWith(ENC_PREFIX)
+        ? JSON.parse(gunzipSync(Buffer.from(data.slice(ENC_PREFIX.length), 'base64')).toString('utf-8'))
+        : JSON.parse(data)
+    ) as T;
   };
 
   return {
@@ -109,7 +132,7 @@ async function createFirestoreStorage(
         .collection(USERS)
         .doc(user.uid)
         .set({
-          data: JSON.stringify(user),
+          data: encodeRecordData(user),
           email: user.email.trim().toLowerCase(),
           updatedAt: user.updatedAt ?? new Date().toISOString(),
         });
@@ -145,11 +168,17 @@ async function createFirestoreStorage(
     },
 
     async saveCampaign(record) {
+      const data = encodeRecordData(record);
+      if (data.length > 1_000_000) {
+        throw new Error(
+          `Campaign data too large to save (${Math.round(data.length / 1024)} KB of ~1 MB). Archive or finish this campaign.`,
+        );
+      }
       await db
         .collection(CAMPAIGNS)
         .doc(record.id)
         .set({
-          data: JSON.stringify(record),
+          data,
           inviteKey: normalizeInviteCode(record.inviteCode || ''),
           ownerId: record.ownerId ?? null,
           updatedAt: record.updatedAt,
