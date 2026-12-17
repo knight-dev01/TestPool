@@ -1139,7 +1139,7 @@ function sanitizeCampaign(
   // Mirrors the submit check, which testers can't work out from their own assignments.
   const ownCasesBlocked =
     record.allowOwnCases === false &&
-    Object.values(record.assignments ?? {}).some((a) => a.tasks.some((t) => t.caseId));
+    Object.values(record.assignments ?? {}).some((a) => (a?.tasks ?? []).some((t) => t.caseId));
   return {
     ...publicFields,
     assignments,
@@ -3817,7 +3817,7 @@ export function createApiApp(): Express {
           }
           const existing: ExistingCase[] = [];
           for (const [tid, a] of Object.entries(next)) {
-            for (const t of a.tasks) {
+            for (const t of a?.tasks ?? []) {
               existing.push({
                 testerId: tid,
                 taskId: t.id,
@@ -3837,7 +3837,7 @@ export function createApiApp(): Express {
             if (!cur) return;
             next[testerId] = {
               ...cur,
-              tasks: cur.tasks.map((t) => (t.id === taskId ? {...t, ...fields} : t)),
+              tasks: (cur.tasks ?? []).map((t) => (t.id === taskId ? {...t, ...fields} : t)),
               updatedAt: nowIsoAction,
             };
           };
@@ -3913,7 +3913,7 @@ export function createApiApp(): Express {
             const cur = next[testerId] ?? {note: '', tasks: [], updatedAt: nowIsoAction};
             next[testerId] = {
               ...cur,
-              tasks: [...cur.tasks, newTask].slice(0, 2000),
+              tasks: [...(cur.tasks ?? []), newTask].slice(0, 2000),
               updatedAt: nowIsoAction,
             };
             existing.push({
@@ -3952,6 +3952,16 @@ export function createApiApp(): Express {
             },
             ...(record.importHistory ?? []),
           ].slice(0, 200);
+          // The whole campaign is stored as one document (~1 MiB limit in
+          // Firestore). Refuse a save that would cross it with a clear
+          // message instead of an opaque failure.
+          const approxBytes = JSON.stringify(record).length;
+          if (approxBytes > 950_000) {
+            res.status(400).json({
+              error: `This campaign's data is near the storage limit (${Math.round(approxBytes / 1024)} KB of ~1 MB), so this import was not saved. Finish or archive this campaign and import into a new one.`,
+            });
+            return;
+          }
         } else if (body.action === 'set_qat_note') {
           const testerId = String(body.testerId || '');
           const day = String(body.date || '');
@@ -4082,7 +4092,9 @@ export function createApiApp(): Express {
         });
       } catch (err) {
         console.error('POST /api/campaign/:id/admin-action error:', err);
-        res.status(500).json({error: 'Failed to run admin action'});
+        res.status(500).json({
+          error: `Failed to run admin action: ${err instanceof Error ? err.message : 'unknown error'}`,
+        });
       }
     },
   );
@@ -4232,7 +4244,7 @@ export function createApiApp(): Express {
           else if (pr.startsWith('l')) body.priority = 'Low';
         }
         // Campaigns with imported case IDs number testers' own cases separately (OWN-001…).
-        const usesDocCaseIds = Object.values(record.assignments ?? {}).some((a) => a.tasks.some((t) => t.caseId));
+        const usesDocCaseIds = Object.values(record.assignments ?? {}).some((a) => (a?.tasks ?? []).some((t) => t.caseId));
         if (!linkedCase && usesDocCaseIds && record.allowOwnCases === false) {
           res.status(400).json({
             error: 'In this campaign you can only log the cases assigned to you. Open one from “Assigned to you”.',
@@ -5446,6 +5458,7 @@ export function createApiApp(): Express {
             assignedOn: done?.assignedOn || getLocalDateString(),
             ...(done?.source ? {source: done.source} : {}),
             ...(done?.caseId ? {caseId: done.caseId} : {}),
+            ...(done?.sourceCaseId ? {sourceCaseId: done.sourceCaseId} : {}),
             ...(done?.module ? {module: done.module} : {}),
             ...(done?.steps ? {steps: done.steps} : {}),
             ...(done?.expected ? {expected: done.expected} : {}),

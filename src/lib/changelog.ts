@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.38.1',
+    title: 'Imports Hardened',
+    highlights: [
+      'Fixed imports failing with “Failed to run admin action” on some campaigns: assignment entries without a task list no longer crash the import, qualified case IDs survive later assignment edits, and an import that would push the campaign past its storage limit is refused with a clear message instead of failing.',
+      'If an import still fails, the message now includes the actual reason so it can be reported.',
+    ],
+  },
+  {
     version: 'v1.38.0',
     title: 'Toasts, Colour Themes, Tidier Sections',
     highlights: [

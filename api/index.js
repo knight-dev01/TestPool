@@ -4107,7 +4107,7 @@ function sanitizeCampaign(record, viewer) {
   const ownTesterId = record.testers.find((t) => t.userId && t.userId === viewerUid)?.id;
   const assignments = isOwner ? record.assignments : ownTesterId && record.assignments?.[ownTesterId] ? { [ownTesterId]: record.assignments[ownTesterId] } : void 0;
   const qatNotes = isOwner ? record.qatNotes : ownTesterId && record.qatNotes?.[ownTesterId] ? { [ownTesterId]: record.qatNotes[ownTesterId] } : void 0;
-  const ownCasesBlocked = record.allowOwnCases === false && Object.values(record.assignments ?? {}).some((a) => a.tasks.some((t) => t.caseId));
+  const ownCasesBlocked = record.allowOwnCases === false && Object.values(record.assignments ?? {}).some((a) => (a?.tasks ?? []).some((t) => t.caseId));
   return {
     ...publicFields,
     assignments,
@@ -6156,7 +6156,7 @@ function createApiApp() {
           const slug = docSlug(String(src.document || ""));
           const existing = [];
           for (const [tid, a] of Object.entries(next)) {
-            for (const t of a.tasks) {
+            for (const t of a?.tasks ?? []) {
               existing.push({
                 testerId: tid,
                 taskId: t.id,
@@ -6176,7 +6176,7 @@ function createApiApp() {
             if (!cur) return;
             next[testerId] = {
               ...cur,
-              tasks: cur.tasks.map((t) => t.id === taskId ? { ...t, ...fields } : t),
+              tasks: (cur.tasks ?? []).map((t) => t.id === taskId ? { ...t, ...fields } : t),
               updatedAt: nowIsoAction
             };
           };
@@ -6239,7 +6239,7 @@ function createApiApp() {
             const cur = next[testerId] ?? { note: "", tasks: [], updatedAt: nowIsoAction };
             next[testerId] = {
               ...cur,
-              tasks: [...cur.tasks, newTask].slice(0, 2e3),
+              tasks: [...cur.tasks ?? [], newTask].slice(0, 2e3),
               updatedAt: nowIsoAction
             };
             existing.push({
@@ -6276,6 +6276,13 @@ function createApiApp() {
             },
             ...record.importHistory ?? []
           ].slice(0, 200);
+          const approxBytes = JSON.stringify(record).length;
+          if (approxBytes > 95e4) {
+            res.status(400).json({
+              error: `This campaign's data is near the storage limit (${Math.round(approxBytes / 1024)} KB of ~1 MB), so this import was not saved. Finish or archive this campaign and import into a new one.`
+            });
+            return;
+          }
         } else if (body.action === "set_qat_note") {
           const testerId = String(body.testerId || "");
           const day = String(body.date || "");
@@ -6387,7 +6394,9 @@ function createApiApp() {
         });
       } catch (err) {
         console.error("POST /api/campaign/:id/admin-action error:", err);
-        res.status(500).json({ error: "Failed to run admin action" });
+        res.status(500).json({
+          error: `Failed to run admin action: ${err instanceof Error ? err.message : "unknown error"}`
+        });
       }
     }
   );
@@ -6499,7 +6508,7 @@ function createApiApp() {
           else if (pr.startsWith("m")) body.priority = "Medium";
           else if (pr.startsWith("l")) body.priority = "Low";
         }
-        const usesDocCaseIds = Object.values(record.assignments ?? {}).some((a) => a.tasks.some((t) => t.caseId));
+        const usesDocCaseIds = Object.values(record.assignments ?? {}).some((a) => (a?.tasks ?? []).some((t) => t.caseId));
         if (!linkedCase && usesDocCaseIds && record.allowOwnCases === false) {
           res.status(400).json({
             error: "In this campaign you can only log the cases assigned to you. Open one from \u201CAssigned to you\u201D."
@@ -7502,6 +7511,7 @@ function createApiApp() {
           assignedOn: done?.assignedOn || getLocalDateString(),
           ...done?.source ? { source: done.source } : {},
           ...done?.caseId ? { caseId: done.caseId } : {},
+          ...done?.sourceCaseId ? { sourceCaseId: done.sourceCaseId } : {},
           ...done?.module ? { module: done.module } : {},
           ...done?.steps ? { steps: done.steps } : {},
           ...done?.expected ? { expected: done.expected } : {},
