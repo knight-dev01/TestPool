@@ -225,6 +225,12 @@ export function AppShell({
     </div>
   );
 
+  // Warm the Workpool boards chunk on hover/focus so clicking Workpool (nav
+  // or the profile menu's product switch) opens it without a load wait.
+  const prefetchBoards = () => {
+    void import('../pages/work/WorkHomePage.tsx').catch(() => {});
+  };
+
   // Mini log window (side-by-side testing): content only, plus the live clock.
   // Account menu (desktop pill and phone avatar): who you are, a switch
   // between TestPool and Workpool, the guide, and sign out.
@@ -232,6 +238,12 @@ export function AppShell({
     <button
       type="button"
       role="menuitem"
+      onMouseEnter={() => {
+        if (opts.to === wp.boards) prefetchBoards();
+      }}
+      onFocus={() => {
+        if (opts.to === wp.boards) prefetchBoards();
+      }}
       onClick={() => {
         setAvatarOpen(false);
         onNavigate(opts.to);
@@ -499,6 +511,8 @@ export function AppShell({
               )}
               <button
                 type="button"
+                onMouseEnter={prefetchBoards}
+                onFocus={prefetchBoards}
                 onClick={() => onNavigate(wp.boards)}
                 title="Workpool — open your boards"
                 className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-slate-900 hover:border-slate-300 transition-colors cursor-pointer"

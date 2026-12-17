@@ -162,6 +162,12 @@ export function SitePage({onNavigate}: SitePageProps) {
                 </ul>
                 <button
                   type="button"
+                  onMouseEnter={() => {
+                    void import('./work/WorkpoolLandingPage.tsx').catch(() => {});
+                  }}
+                  onFocus={() => {
+                    void import('./work/WorkpoolLandingPage.tsx').catch(() => {});
+                  }}
                   onClick={() => onNavigate('/workpool')}
                   className="mt-5 inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 cursor-pointer"
                 >

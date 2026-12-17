@@ -718,6 +718,13 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
 /** Workpool (daily task boards) release history, newest first. */
 export const WORKPOOL_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.8.2',
+    title: 'Workpool Opens Without the Wait',
+    highlights: [
+      'Hovering or focusing the Workpool entries (top navigation, the profile menu’s product switch, and the website card) now quietly preloads the boards page, so clicking opens it immediately instead of showing the loader while the page downloads.',
+    ],
+  },
+  {
     version: 'v1.8.1',
     title: 'Workpool Link Opens Your Boards',
     highlights: [
