@@ -10,6 +10,13 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.42.4',
+    title: 'Testers See Their Done So Far Too',
+    highlights: [
+      'Every tester now sees their own approved done-so-far on their QAT sheet as a proper tile (“Done so far 12 / 40”), beside “Done today” — matching the per-tester figure the admin sees. Each tester only ever sees their own numbers, never anyone else’s.',
+    ],
+  },
+  {
     version: 'v1.42.3',
     title: 'Done So Far, Per Tester',
     highlights: [

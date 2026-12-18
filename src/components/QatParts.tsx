@@ -139,14 +139,15 @@ export function QatHelp() {
 function RowList({row}: {row: QatRow}) {
   const items: [string, string | number, string?][] = [
     ['Available', row.available],
-    ['Done', row.done, 'text-emerald-700'],
+    ['Done today', row.done, 'text-emerald-700'],
+    ['Done so far', `${row.doneToDate} / ${row.qatCount}`, 'text-emerald-700'],
     ['Waiting', row.waiting, row.waiting ? 'text-amber-700' : undefined],
     ['Carried Forward', row.carriedForward, row.carriedForward ? 'text-amber-700' : undefined],
     ['Pass / Fail', `${row.pass} / ${row.fail}`],
     ['Pts Earned', row.points],
   ];
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
       {items.map(([k, v, cls]) => (
         <div key={k} className="rounded-xl bg-white px-3 py-2">
           <p className={`font-mono-num text-base font-bold ${cls ?? 'text-slate-900'}`}>{v}</p>
