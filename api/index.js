@@ -725,19 +725,39 @@ function assignedDay(c, assignedOn) {
   return assignedOn && assignedOn > c.startDate ? assignedOn : c.startDate;
 }
 var norm = (v) => v.trim().toLowerCase().replace(/\s+/g, " ");
+function matchAssignedTask(log, tasks, claimedTaskIds = /* @__PURE__ */ new Set()) {
+  const wantedId = norm(log.testCaseId || "");
+  if (wantedId) {
+    const byId = tasks.find(
+      (t) => norm(t.caseId || "") === wantedId || norm(t.sourceCaseId || "") === wantedId
+    );
+    if (byId) return byId;
+    const byDisplay = tasks.find((t) => norm(t.caseId || t.sourceCaseId || "") === wantedId);
+    if (byDisplay) return byDisplay;
+  }
+  const title = norm(log.testTitle || "");
+  if (!title) return void 0;
+  const byTitle = tasks.filter((t) => norm(t.title) === title);
+  if (byTitle.length === 1 && !claimedTaskIds.has(byTitle[0].id)) return byTitle[0];
+  const byCaseIdTitle = tasks.filter((t) => t.caseId && norm(t.caseId) === title);
+  if (byCaseIdTitle.length === 1) return byCaseIdTitle[0];
+  return void 0;
+}
 function caseKeyOf(log, tasks) {
   if (log.assignmentTaskId && tasks.some((t) => t.id === log.assignmentTaskId)) {
     return `task:${log.assignmentTaskId}`;
   }
+  const matched = matchAssignedTask(log, tasks);
+  if (matched) return `task:${matched.id}`;
   const title = norm(log.testTitle || "");
   const match = tasks.find((t) => norm(t.title) === title || t.caseId && norm(t.caseId) === title);
   if (match) return `task:${match.id}`;
   return `title:${title}`;
 }
-function firstDoneByCase(logs, tasks) {
+function firstDoneByCase(logs, tasks, keyOf = (l) => caseKeyOf(l, tasks)) {
   const byCase = /* @__PURE__ */ new Map();
   for (const l of [...logs].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt))) {
-    const key = caseKeyOf(l, tasks);
+    const key = keyOf(l);
     if (!byCase.has(key)) byCase.set(key, { date: l.date, log: l });
   }
   return byCase;
@@ -755,8 +775,12 @@ function qatRowsForDay(c, day) {
     const notes = c.qatNotes?.[t.id] ?? {};
     const extraUpTo = (d) => Object.entries(notes).reduce((n, [k, v]) => k <= d ? n + (v.additions ?? 0) : n, 0);
     const assignedUpTo = (d) => tasks.filter((x) => assignedDay(c, x.assignedOn) <= d).length + extraUpTo(d);
-    const approved = c.logs.filter((l) => l.testerId === t.id && isLogCounted(l));
-    const firsts = firstDoneByCase(approved, tasks);
+    const myLogs = c.logs.filter((l) => l.testerId === t.id);
+    const approved = myLogs.filter((l) => isLogCounted(l));
+    const linkedTaskByLogId = /* @__PURE__ */ new Map();
+    for (const task of tasks) if (task.logId) linkedTaskByLogId.set(task.logId, task.id);
+    const keyOfLog = (l) => linkedTaskByLogId.has(l.id) ? `task:${linkedTaskByLogId.get(l.id)}` : caseKeyOf(l, tasks);
+    const firsts = firstDoneByCase(approved, tasks, keyOfLog);
     const isAssigned = (k) => k.startsWith("task:");
     const effFirsts = new Map(
       [...firsts.entries()].map(([k, f]) => [k, { ...f, date: effectiveDoneDate(k, f, tasks, c) }])
@@ -765,7 +789,7 @@ function qatRowsForDay(c, day) {
     const doneOn = [...effFirsts.entries()].filter(([, f]) => f.date === day);
     const doneAssignedOn = doneOn.filter(([k]) => isAssigned(k)).length;
     const waitingKeys = new Set(
-      c.logs.filter((l) => l.testerId === t.id && l.reviewStatus === "pending" && l.date <= day).map((l) => caseKeyOf(l, tasks)).filter((k) => {
+      myLogs.filter((l) => l.reviewStatus === "pending" && l.date <= day).map((l) => keyOfLog(l)).filter((k) => {
         if (!isAssigned(k)) return false;
         const task = tasks.find((x) => x.id === k.slice(5));
         if (task && assignedDay(c, task.assignedOn) > day) return false;
@@ -6602,7 +6626,13 @@ function createApiApp() {
         }
         const tester = record.testers.find((t) => t.userId === authUser.uid);
         const caseTasks = tester ? record.assignments?.[tester.id]?.tasks ?? [] : [];
-        const linkedCase = caseTasks.find((t) => t.id === String(body.assignmentTaskId || ""));
+        const claimedTaskIds = new Set(caseTasks.flatMap((t) => [t.logId ? t.id : void 0]).filter(Boolean));
+        const autoLinked = String(body.assignmentTaskId || "") ? void 0 : matchAssignedTask(
+          { testCaseId: String(body.testCaseId || ""), testTitle: String(body.testTitle || "") },
+          caseTasks,
+          claimedTaskIds
+        );
+        const linkedCase = caseTasks.find((t) => t.id === String(body.assignmentTaskId || "")) ?? autoLinked;
         if (linkedCase) {
           body.testTitle = linkedCase.title;
           if (linkedCase.steps) body.steps = linkedCase.steps;
@@ -6860,7 +6890,11 @@ function createApiApp() {
         if (testResult === "Pass") {
           const myTasks = record.assignments?.[authorId]?.tasks ?? [];
           const linked = myTasks.find((t) => t.id === String(body.assignmentTaskId || ""));
-          const caseRef = { assignmentTaskId: linked?.id, testTitle: newLog.testTitle };
+          const caseRef = {
+            assignmentTaskId: linkedCase?.id ?? linked?.id,
+            testTitle: newLog.testTitle,
+            testCaseId: newLog.testCaseId
+          };
           if (isRepeatPass(record.logs, authorId, caseRef, myTasks)) {
             newLog.isDuplicate = true;
           } else if (!caseKeyOf(caseRef, myTasks).startsWith("task:")) {
@@ -6875,7 +6909,7 @@ function createApiApp() {
         }
         const taskId = String(body.assignmentTaskId || "");
         const myAssignment = record.assignments?.[authorId];
-        const task = taskId ? myAssignment?.tasks.find((t) => t.id === taskId) : void 0;
+        const task = (taskId ? myAssignment?.tasks.find((t) => t.id === taskId) : void 0) ?? (linkedCase && !linkedCase.logId ? linkedCase : void 0);
         if (task && !task.logId) {
           task.logId = newLog.id;
           task.testCaseId = newLog.testCaseId;

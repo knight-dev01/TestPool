@@ -55,7 +55,38 @@ function assignedDay(c: QatCampaign, assignedOn?: string): string {
 
 const norm = (v: string) => v.trim().toLowerCase().replace(/\s+/g, ' ');
 
-type CaseTask = Pick<AssignedTask, 'id' | 'title' | 'caseId' | 'assignedOn'>;
+type CaseTask = Pick<AssignedTask, 'id' | 'title' | 'caseId' | 'assignedOn' | 'sourceCaseId'>;
+
+/**
+ * Which assigned task a log belongs to, for the normal log form (no
+ * "Log this" click): a log whose testCaseId is the case's document ID
+ * (TC-101…) or the task's display ID, or that carries the task title in its
+ * testTitle, counts for that case. Title matches only claim a case when
+ * exactly one unclaimed task carries that title, so two cases sharing a
+ * title can't steal each other's logs by title alone.
+ */
+export function matchAssignedTask<T extends CaseTask>(
+  log: Pick<TestLog, 'testCaseId' | 'testTitle'>,
+  tasks: T[],
+  claimedTaskIds: ReadonlySet<string> = new Set(),
+): T | undefined {
+  const wantedId = norm(log.testCaseId || '');
+  if (wantedId) {
+    const byId = tasks.find(
+      (t) => norm(t.caseId || '') === wantedId || norm(t.sourceCaseId || '') === wantedId,
+    );
+    if (byId) return byId;
+    const byDisplay = tasks.find((t) => norm(t.caseId || t.sourceCaseId || '') === wantedId);
+    if (byDisplay) return byDisplay;
+  }
+  const title = norm(log.testTitle || '');
+  if (!title) return undefined;
+  const byTitle = tasks.filter((t) => norm(t.title) === title);
+  if (byTitle.length === 1 && !claimedTaskIds.has(byTitle[0].id)) return byTitle[0];
+  const byCaseIdTitle = tasks.filter((t) => t.caseId && norm(t.caseId) === title);
+  if (byCaseIdTitle.length === 1) return byCaseIdTitle[0];
+  return undefined;
+}
 
 /**
  * Which test case a log is for. Log IDs (TC-001…) are numbered per log, so a
@@ -63,12 +94,15 @@ type CaseTask = Pick<AssignedTask, 'id' | 'title' | 'caseId' | 'assignedOn'>;
  * task with the same title or case ID, else by its own title.
  */
 export function caseKeyOf(
-  log: Pick<TestLog, 'assignmentTaskId' | 'testTitle'>,
+  log: Pick<TestLog, 'assignmentTaskId' | 'testTitle' | 'testCaseId'>,
   tasks: CaseTask[],
 ): string {
   if (log.assignmentTaskId && tasks.some((t) => t.id === log.assignmentTaskId)) {
     return `task:${log.assignmentTaskId}`;
   }
+  // Document ID first: it disambiguates tasks that share a title.
+  const matched = matchAssignedTask(log, tasks);
+  if (matched) return `task:${matched.id}`;
   const title = norm(log.testTitle || '');
   const match = tasks.find((t) => norm(t.title) === title || (t.caseId && norm(t.caseId) === title));
   if (match) return `task:${match.id}`;
@@ -76,10 +110,14 @@ export function caseKeyOf(
 }
 
 /** First approval date of each test case (repeat logs don't count twice). */
-function firstDoneByCase(logs: TestLog[], tasks: CaseTask[]): Map<string, {date: string; log: TestLog}> {
+function firstDoneByCase(
+  logs: TestLog[],
+  tasks: CaseTask[],
+  keyOf: (l: TestLog) => string = (l) => caseKeyOf(l, tasks),
+): Map<string, {date: string; log: TestLog}> {
   const byCase = new Map<string, {date: string; log: TestLog}>();
   for (const l of [...logs].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt))) {
-    const key = caseKeyOf(l, tasks);
+    const key = keyOf(l);
     if (!byCase.has(key)) byCase.set(key, {date: l.date, log: l});
   }
   return byCase;
@@ -111,8 +149,16 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
       const assignedUpTo = (d: string) =>
         tasks.filter((x) => assignedDay(c, x.assignedOn) <= d).length + extraUpTo(d);
 
-      const approved = c.logs.filter((l) => l.testerId === t.id && isLogCounted(l));
-      const firsts = firstDoneByCase(approved, tasks);
+      const myLogs = c.logs.filter((l) => l.testerId === t.id);
+      const approved = myLogs.filter((l) => isLogCounted(l));
+      // A task's logId pointer is the link "Log this" (and a new normal-form
+      // match) records; honour it even if the log itself no longer carries
+      // assignmentTaskId, so old links keep counting.
+      const linkedTaskByLogId = new Map<string, string>();
+      for (const task of tasks) if (task.logId) linkedTaskByLogId.set(task.logId, task.id);
+      const keyOfLog = (l: TestLog) =>
+        linkedTaskByLogId.has(l.id) ? `task:${linkedTaskByLogId.get(l.id)}` : caseKeyOf(l, tasks);
+      const firsts = firstDoneByCase(approved, tasks, keyOfLog);
       // Only assigned cases move Brought/Carried Forward and % Completion;
       // the tester's own extra cases still show in Done.
       const isAssigned = (k: string) => k.startsWith('task:');
@@ -128,9 +174,9 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
       // Assigned cases with a log waiting for review (not yet approved), up to this day.
       // A pending log only "waits" once its case is in QAT Count (assignedOn reached).
       const waitingKeys = new Set(
-        c.logs
-          .filter((l) => l.testerId === t.id && l.reviewStatus === 'pending' && l.date <= day)
-          .map((l) => caseKeyOf(l, tasks))
+        myLogs
+          .filter((l) => l.reviewStatus === 'pending' && l.date <= day)
+          .map((l) => keyOfLog(l))
           .filter((k) => {
             if (!isAssigned(k)) return false;
             const task = tasks.find((x) => x.id === k.slice(5));
@@ -196,7 +242,7 @@ export function passesLeftToday(c: QatCampaign, testerId: string, day: string): 
 export function isRepeatPass(
   logs: TestLog[],
   testerId: string,
-  log: Pick<TestLog, 'assignmentTaskId' | 'testTitle'>,
+  log: Pick<TestLog, 'assignmentTaskId' | 'testTitle' | 'testCaseId'>,
   tasks: CaseTask[],
 ): boolean {
   const key = caseKeyOf(log, tasks);

@@ -145,7 +145,7 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
             <tr>
               <th className="py-2.5 px-3 text-left">Tester</th>
               <th className={th} title="Brought forward + new cases today; hover a value for the breakdown">Available</th>
-              <th className={th} title="Assigned cases approved today (own cases shown underneath)">Done</th>
+              <th className={th} title="Assigned cases approved today (own cases shown underneath)">Done today</th>
               <th className={th} title="Assigned cases logged, waiting for your review">Waiting</th>
               <th className={th} title="Available − Done: moves to tomorrow">Carried Forward</th>
               {showPF && <th className={th}>Pass / Fail</th>}
@@ -264,6 +264,11 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
       {rows.some((r) => r.waiting > 0) && (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
           Waiting logs don’t count toward Done, Pass, Fail or Pts until approved — review them under Test Cases &amp; Points → Waiting.
+        </p>
+      )}
+      {rows.some((r) => r.extras > 0) && (
+        <p className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+          “+N own” are approved logs that didn’t match an assigned case (typed title or ID differs). They earn points but don’t count as Done — ask the tester to use “Log this” from Assigned to you, or match the case ID/title exactly.
         </p>
       )}
       <p className="text-[11px] text-slate-500">

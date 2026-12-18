@@ -23,7 +23,7 @@ function loadWebPush(): Promise<WebPushLib> {
   return webPushPromise;
 }
 import {getStorage, storedSizeOf} from './server/storage.ts';
-import {caseKeyOf, isRepeatPass, passesLeftToday} from './src/lib/qat.ts';
+import {caseKeyOf, isRepeatPass, matchAssignedTask, passesLeftToday} from './src/lib/qat.ts';
 import {registerWorkRoutes} from './server/workRoutes.ts';
 import {getWorkStorage} from './server/workStorage.ts';
 import {checkEmbeddable, fetchLinkPreview, normalizeAppUrl, type EmbedCheck} from './server/linkPreview.ts';
@@ -4315,8 +4315,20 @@ export function createApiApp(): Express {
 
         // An assigned case comes from the admin's document: its ID and wording
         // are fixed here, whatever the form sent, so they can't be changed.
+        // A tester who logs from the normal form (no "Log this" click) is
+        // linked automatically when the log's testCaseId is the case's
+        // document ID or its title matches exactly one unclaimed case.
         const caseTasks = tester ? record.assignments?.[tester.id]?.tasks ?? [] : [];
-        const linkedCase = caseTasks.find((t) => t.id === String(body.assignmentTaskId || ''));
+        const claimedTaskIds = new Set(caseTasks.flatMap((t) => [t.logId ? t.id : undefined]).filter(Boolean) as string[]);
+        const autoLinked = String(body.assignmentTaskId || '')
+          ? undefined
+          : matchAssignedTask(
+              {testCaseId: String(body.testCaseId || ''), testTitle: String(body.testTitle || '')},
+              caseTasks,
+              claimedTaskIds,
+            );
+        const linkedCase =
+          caseTasks.find((t) => t.id === String(body.assignmentTaskId || '')) ?? autoLinked;
         if (linkedCase) {
           body.testTitle = linkedCase.title;
           if (linkedCase.steps) body.steps = linkedCase.steps;
@@ -4648,7 +4660,11 @@ export function createApiApp(): Express {
         if (testResult === 'Pass') {
           const myTasks = record.assignments?.[authorId]?.tasks ?? [];
           const linked = myTasks.find((t) => t.id === String(body.assignmentTaskId || ''));
-          const caseRef = {assignmentTaskId: linked?.id, testTitle: newLog.testTitle};
+          const caseRef = {
+            assignmentTaskId: linkedCase?.id ?? linked?.id,
+            testTitle: newLog.testTitle,
+            testCaseId: newLog.testCaseId,
+          };
           if (isRepeatPass(record.logs, authorId, caseRef, myTasks)) {
             newLog.isDuplicate = true;
           } else if (!caseKeyOf(caseRef, myTasks).startsWith('task:')) {
@@ -4667,7 +4683,11 @@ export function createApiApp(): Express {
 
         const taskId = String(body.assignmentTaskId || '');
         const myAssignment = record.assignments?.[authorId];
-        const task = taskId ? myAssignment?.tasks.find((t) => t.id === taskId) : undefined;
+        // Explicit "Log this" links, and so does a normal-form log that
+        // auto-matched an unclaimed assigned case above (linkedCase).
+        const task =
+          (taskId ? myAssignment?.tasks.find((t) => t.id === taskId) : undefined) ??
+          (linkedCase && !linkedCase.logId ? linkedCase : undefined);
         if (task && !task.logId) {
           task.logId = newLog.id;
           task.testCaseId = newLog.testCaseId;

@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.42.2',
+    title: 'QAT “Done today” Counts Normal-Form Logs Too',
+    highlights: [
+      'A tester who logs an assigned case from the normal log form (instead of “Log this”) is now credited: when the log carries the case’s document ID (TC-101…) or its exact title, it links to that case automatically, marks it done in “Assigned to you”, and counts in QAT Done and % Complete once approved. Existing assignments are matched as they stand — nothing to re-import.',
+      'The QAT column is now headed “Done today”, and when approved logs land in “+N own” the sheet explains why (title/ID differs from the assigned case) instead of leaving a silent zero — those cases still earn points, they just don’t move QAT.',
+    ],
+  },
+  {
     version: 'v1.42.1',
     title: 'QAT Percentages Checked & Corrected',
     highlights: [
