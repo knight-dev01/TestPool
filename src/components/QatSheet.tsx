@@ -177,7 +177,6 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
                     <span className="text-rose-700">{r.fail}</span>
                   </td>
                 )}
-                <td className={td}>{r.points}</td>
                 <td className="py-2.5 px-3 min-w-[130px]">
                   {editing === r.testerId ? (
                     <div className="flex flex-wrap items-center gap-1">
