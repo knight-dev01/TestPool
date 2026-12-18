@@ -117,6 +117,24 @@ export function MyAssignmentCard({
       setConfirmingId(null);
     }
   }
+
+  // Clicking "Log this" is itself the receipt: mark the case confirmed right
+  // away (best effort — never blocks opening the log form), then navigate.
+  // Submitting the log confirms it too; this just also covers testers who
+  // open the case and come back without submitting.
+  function handleLogTask(task: AssignedTask) {
+    if (!task.confirmedAt && (onConfirmTask || onCampaignUpdated)) {
+      void (async () => {
+        try {
+          if (onConfirmTask) await onConfirmTask(task);
+          else onCampaignUpdated?.(await confirmCaseApi(campaign.id, task.id));
+        } catch {
+          // best effort: the server also stamps confirmation on submit
+        }
+      })();
+    }
+    onLogTask?.(task);
+  }
   const a = testerId ? campaign.assignments?.[testerId] : undefined;
   if (!a || (!a.note.trim() && a.tasks.length === 0)) return null;
   const done = a.tasks.filter((t) => t.logId).length;
@@ -286,7 +304,7 @@ export function MyAssignmentCard({
                   {onLogTask && (
                     <button
                       type="button"
-                      onClick={() => onLogTask(t)}
+                      onClick={() => handleLogTask(t)}
                       className="shrink-0 min-h-[36px] px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl cursor-pointer spring-btn"
                     >
                       Log this

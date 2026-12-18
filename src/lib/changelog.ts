@@ -10,6 +10,13 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.42.5',
+    title: '“Log this” Confirms Receipt on the Click',
+    highlights: [
+      'Clicking “Log this” on an assigned case now marks it confirmed immediately — opening the case counts as receiving it, even if the tester comes back without submitting. Submitting the log still confirms it too, and the separate “Confirm I’ve got it” button remains for testers who only want to acknowledge a case.',
+    ],
+  },
+  {
     version: 'v1.42.4',
     title: 'Testers See Their Done So Far Too',
     highlights: [
