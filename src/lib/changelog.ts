@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.43.1',
+    title: 'Themes Fixed in Dark Mode, Tester QAT Reads the Same Record',
+    highlights: [
+      'Ocean, Violet and Rose now work properly in dark mode too: their accent colours mirror to dark surfaces instead of painting pale light-mode blocks, and the remaining brand shades (rings, hovers, fills) follow the theme in both modes. Light mode is unchanged.',
+      'A tester’s own QAT now computes from the same record as the admin’s: the privacy redaction that strips other people’s log details no longer drops the review timing (status + reviewedAt), which had made a tester’s Done/Pts read empty while the admin’s sheet was correct. One source, one maths, both screens — existing logs need no re-entry.',
+    ],
+  },
+  {
     version: 'v1.43.0',
     title: 'One Lifecycle, Four QAT Numbers',
     highlights: [

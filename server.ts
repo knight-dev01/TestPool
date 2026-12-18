@@ -1257,6 +1257,10 @@ function redactOthersLogs(
           comments: '',
           manualXp: log.manualXp,
           xp: log.xp,
+          // Keep the lifecycle timing so the owner's own QAT (done-so-far,
+          // done-today, points) computes from the same record as the admin's.
+          reviewStatus: log.reviewStatus,
+          reviewedAt: log.reviewedAt,
           createdAt: log.createdAt,
         },
   );
