@@ -15,6 +15,7 @@ import {
   Plus,
   Share2,
   RefreshCw,
+  Timer,
   Trash2,
   Trophy,
   Undo2,
@@ -43,9 +44,10 @@ import {
   Sheet,
   StatusPill,
   Toggle,
+  useNow,
 } from '../../components/work/WorkUi.tsx';
 import {useAuth} from '../../lib/auth.ts';
-import {formatElapsed, stageStartedAt, WORK_BADGES} from '../../lib/work.ts';
+import {formatDurationMs, formatElapsed, formatLiveElapsed, stageStartedAt, WORK_BADGES} from '../../lib/work.ts';
 import {type BoardDetail, type LogInput, type TaskInput, workApi} from '../../lib/workApi.ts';
 import type {
   MyWorkTask,
@@ -231,6 +233,7 @@ function TodayTab({
   linkTask?: string | null;
 }) {
   const {board, summary, today} = detail;
+  const now = useNow(1000);
   const myTasks = ((board.canManage ? detail.myTasks : detail.tasks) ?? []) as MyWorkTask[];
   const me = summary.standings.find((s) => s.member.id === uid);
   const [logs, setLogs] = useState<WorkItem[] | null>(null);
@@ -245,7 +248,8 @@ function TodayTab({
     const all = ((board.canManage ? detail.myTasks : detail.tasks) ?? []) as MyWorkTask[];
     const t = all.find((x) => x.id === linkTask);
     if (!t) setLinkNote('That task isn’t on your list today. It may be for someone else, or not due today.');
-    else if (t.myItem && t.myItem.status !== 'changes') setLinkNote(`You’ve already logged “${t.title}” for today.`);
+    else if (t.myItem && t.myItem.status !== 'changes' && t.myItem.status !== 'ongoing')
+      setLinkNote(`You’ve already logged “${t.title}” for today.`);
     else setSheet({task: t});
   }, [linkTask, linkUsed, board.canManage, detail.myTasks, detail.tasks]);
   const otherAllowed = board.rules.allowOtherWork !== false && board.workTypes.length > 0;
@@ -262,8 +266,15 @@ function TodayTab({
     await onChanged();
     loadLogs();
   };
-  const todo = myTasks.filter((t) => !t.myItem || t.myItem.status === 'changes');
-  const done = myTasks.filter((t) => t.myItem && t.myItem.status !== 'changes');
+  // To do = not added yet, sent back for a fix, or added (Ongoing) but not
+  // yet submitted for review. Only submitted/finalized tasks leave this list.
+  const todo = myTasks.filter(
+    (t) => !t.myItem || t.myItem.status === 'changes' || t.myItem.status === 'ongoing',
+  );
+  const done = myTasks.filter(
+    (t) => t.myItem && t.myItem.status !== 'changes' && t.myItem.status !== 'ongoing',
+  );
+  const addedCount = myTasks.filter((t) => Boolean(t.myItem)).length;
 
   return (
     <div className="space-y-5">
@@ -277,7 +288,7 @@ function TodayTab({
           <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">To do today</h2>
           {myTasks.length > 0 && (
             <span className="text-xs font-semibold text-slate-500">
-              {done.length}/{myTasks.length} done
+              {addedCount}/{myTasks.length} added
             </span>
           )}
         </div>
@@ -290,8 +301,8 @@ function TodayTab({
           <div className="flex items-center gap-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
             <CelebrateArt className="h-20 w-auto shrink-0" />
             <div>
-              <p className="font-display font-bold text-emerald-900">All done for today!</p>
-              <p className="text-sm text-emerald-800">Your points land once an admin approves them.</p>
+              <p className="font-display font-bold text-emerald-900">All added for today!</p>
+              <p className="text-sm text-emerald-800">Your points land once an admin finalizes them.</p>
             </div>
           </div>
         ) : null}
@@ -300,13 +311,14 @@ function TodayTab({
             <TaskRow
               key={t.id}
               task={t}
+              now={now}
               onLog={() => setSheet({task: t})}
               onShare={() =>
                 setShare({
                   title: 'Share this task',
                   hint: 'Anyone it’s assigned to can open it and log it straight away.',
                   url: taskLink(board.id, t.id),
-                  message: `“${t.title}” on Workpool (${board.name}). Open it and log it when it’s done:`,
+                  message: `“${t.title}” on Workpool (${board.name}). Open it and add it when you’ve done it:`,
                 })
               }
             />
@@ -316,7 +328,7 @@ function TodayTab({
 
       {otherAllowed && !board.archived && (
         <button type="button" onClick={() => setSheet({})} className={`${secondaryBtn} w-full border-dashed`}>
-          <Plus className="h-4 w-4" /> Log other work
+          <Plus className="h-4 w-4" /> Add other work
         </button>
       )}
 
@@ -343,20 +355,25 @@ function TodayTab({
                     {it.status === 'approved' && <PointsChip points={it.points} />}
                   </div>
                 </div>
-                <StageTracker item={it} />
+                <StageTracker item={it} now={now} />
                 {it.reviewNote && (
                   <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">
                     <span className="font-semibold">{it.reviewerName || 'Admin'}:</span> {it.reviewNote}
                   </p>
                 )}
-                {(it.status === 'changes' || it.status === 'pending') && (
+                {(it.status === 'changes' || it.status === 'pending' || it.status === 'ongoing') && (
                   <div className="mt-2 flex gap-2">
                     <button
                       type="button"
                       onClick={() => setSheet({edit: it, task: myTasks.find((t) => t.id === it.taskId)})}
                       className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-slate-900 cursor-pointer"
                     >
-                      <Pencil className="h-3.5 w-3.5" /> {it.status === 'changes' ? 'Fix and resend' : 'Edit'}
+                      <Pencil className="h-3.5 w-3.5" />{' '}
+                      {it.status === 'changes'
+                        ? 'Fix and resend'
+                        : it.status === 'ongoing'
+                          ? 'Submit for review'
+                          : 'Edit'}
                     </button>
                     {it.status === 'pending' && (
                       <button
@@ -374,7 +391,7 @@ function TodayTab({
                         <Share2 className="h-3.5 w-3.5" /> Ask for review
                       </button>
                     )}
-                    {it.status === 'pending' && (
+                    {(it.status === 'pending' || it.status === 'ongoing') && (
                       <DeleteLogButton boardId={board.id} itemId={it.id} onDone={refresh} />
                     )}
                   </div>
@@ -448,29 +465,66 @@ function MyHero({me, total, period}: {me: WorkStanding; total: number; period: s
   );
 }
 
-function TaskRow({task, onLog, onShare}: {task: MyWorkTask; onLog: () => void; onShare: () => void}) {
+function TaskRow({
+  task,
+  now,
+  onLog,
+  onShare,
+}: {
+  task: MyWorkTask;
+  now: Date;
+  onLog: () => void;
+  onShare: () => void;
+}) {
   const s = task.myItem?.status;
-  const done = s && s !== 'changes';
+  // Submitted/finalized leave the to-do list; an added (Ongoing) case still
+  // needs its Submit step, and a sent-back case needs a Fix.
+  const submitted = Boolean(s && s !== 'changes' && s !== 'ongoing');
   const prog = task.progress;
+  const dueMs = task.dueDate && task.repeat === 'none' ? new Date(`${task.dueDate}T23:59:59`).getTime() : NaN;
+  const remainMs = Number.isFinite(dueMs) ? dueMs - now.getTime() : NaN;
+  const item = task.myItem;
+  const liveStart =
+    s === 'pending'
+      ? item?.submittedAt || item?.updatedAt || item?.createdAt
+      : s === 'ongoing' || s === 'changes'
+        ? item?.ongoingAt || item?.loggedAt || item?.updatedAt || item?.createdAt
+        : undefined;
+  const liveLabel =
+    s === 'pending' ? 'In review' : s === 'changes' ? 'Fix needed' : s === 'ongoing' ? 'Ongoing' : '';
   return (
     <li
       className={`flex items-center gap-3 rounded-2xl border bg-white p-3.5 ${
-        task.overdue ? 'border-rose-200' : s === 'changes' ? 'border-sky-200' : 'border-slate-200'
+        task.overdue ? 'border-rose-200' : s === 'changes' || s === 'ongoing' ? 'border-sky-200' : 'border-slate-200'
       }`}
     >
       <span
         className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
-          s === 'approved' ? 'bg-emerald-100 text-emerald-700' : done ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-500'
+          s === 'approved'
+            ? 'bg-emerald-100 text-emerald-700'
+            : s === 'pending'
+              ? 'bg-amber-100 text-amber-700'
+              : s === 'ongoing' || s === 'changes'
+                ? 'bg-sky-100 text-sky-700'
+                : 'bg-slate-100 text-slate-500'
         }`}
       >
-        {done ? <CheckCircle2 className="h-5 w-5" /> : <ClipboardList className="h-5 w-5" />}
+        {submitted ? <CheckCircle2 className="h-5 w-5" /> : s ? <Timer className="h-5 w-5" /> : <ClipboardList className="h-5 w-5" />}
       </span>
       <div className="min-w-0 flex-1">
-        <p className={`text-sm font-semibold ${done ? 'text-slate-500' : 'text-slate-900'}`}>{task.title}</p>
+        <p className={`text-sm font-semibold ${submitted ? 'text-slate-500' : 'text-slate-900'}`}>{task.title}</p>
         <p className="text-xs text-slate-500">
           {REPEAT_LABEL[task.repeat]}
           {task.dueDate ? ` · due ${shortDate(task.dueDate)}` : ''}
-          {task.overdue ? <span className="font-semibold text-rose-600"> · overdue</span> : null}
+          {Number.isFinite(remainMs) ? (
+            remainMs > 0 ? (
+              <span className="font-mono-num font-bold text-sky-700"> · {formatDurationMs(remainMs)} left</span>
+            ) : (
+              <span className="font-mono-num font-semibold text-rose-600"> · overdue {formatDurationMs(-remainMs)}</span>
+            )
+          ) : task.overdue ? (
+            <span className="font-semibold text-rose-600"> · overdue</span>
+          ) : null}
           {task.requiresEvidence ? ' · proof needed' : ''}
         </p>
         {prog && (
@@ -478,10 +532,12 @@ function TaskRow({task, onLog, onShare}: {task: MyWorkTask; onLog: () => void; o
             <div className="flex h-1.5 overflow-hidden rounded-full bg-slate-100">
               <div className="h-full bg-emerald-500" style={{width: `${Math.min(100, (prog.approved / prog.target) * 100)}%`}} />
               <div className="h-full bg-amber-300" style={{width: `${Math.min(100, (prog.waiting / prog.target) * 100)}%`}} />
+              <div className="h-full bg-sky-300" style={{width: `${Math.min(100, (prog.added / prog.target) * 100)}%`}} />
             </div>
             <p className="mt-0.5 text-[11px] text-slate-500">
-              {prog.approved + prog.waiting} of {prog.target} logged
+              {prog.approved + prog.waiting + prog.added} of {prog.target} logged
               {prog.waiting ? ` · ${prog.waiting} waiting for review` : ''}
+              {prog.added ? ` · ${prog.added} added, not submitted` : ''}
               {task.completionBonus ? ` · +${task.completionBonus} bonus at ${prog.target}` : ''}
             </p>
           </div>
@@ -489,9 +545,18 @@ function TaskRow({task, onLog, onShare}: {task: MyWorkTask; onLog: () => void; o
         {s === 'changes' && task.myItem?.reviewNote && (
           <p className="mt-1 text-xs text-sky-800">“{task.myItem.reviewNote}”</p>
         )}
-        {s && s !== 'changes' && (
-          <div className="mt-1">
-            <StatusPill status={s} />
+        {s && (
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            {s !== 'changes' && <StatusPill status={s} />}
+            {liveStart && s !== 'approved' && (
+              <span
+                className="font-mono-num inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-800"
+                aria-label={`${liveLabel} for ${formatLiveElapsed(liveStart, now.toISOString())}`}
+              >
+                <Timer className="h-3 w-3" aria-hidden="true" />
+                {liveLabel} {formatLiveElapsed(liveStart, now.toISOString())}
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -504,9 +569,9 @@ function TaskRow({task, onLog, onShare}: {task: MyWorkTask; onLog: () => void; o
       >
         <Share2 className="h-4 w-4" />
       </button>
-      {!done ? (
+      {!submitted ? (
         <button type="button" onClick={onLog} className={`${primaryBtn} min-h-[40px] shrink-0 px-3`}>
-          {s === 'changes' ? 'Fix' : prog ? 'Log' : 'Done'}
+          {s === 'changes' ? 'Fix' : s === 'ongoing' ? 'Submit' : prog ? 'Log' : 'Add'}
           <PointsChipInline points={task.points} perUnit={Boolean(prog)} />
         </button>
       ) : (
@@ -521,10 +586,11 @@ function TaskRow({task, onLog, onShare}: {task: MyWorkTask; onLog: () => void; o
  * each step with how long it took ("Logged 2h ago", "In review 1d 3h").
  * A log sent back for a fix sits at Ongoing; resending re-enters In review.
  */
-function StageTracker({item}: {item: WorkItem}) {
+function StageTracker({item, now}: {item: WorkItem; now?: Date}) {
   const stage = workStageOf(item.status);
   const order: WorkStage[] = ['logged', 'ongoing', 'review', 'finalized'];
   const at = order.indexOf(stage);
+  const nowIso = (now ?? new Date()).toISOString();
   const stamp = (s: WorkStage) =>
     s === 'logged'
       ? item.loggedAt || item.createdAt
@@ -533,31 +599,66 @@ function StageTracker({item}: {item: WorkItem}) {
         : s === 'review'
           ? item.submittedAt || item.updatedAt
           : item.finalizedAt || item.reviewedAt || item.updatedAt;
+  // Finalized freezes the clock at the finalize stamp; everything else
+  // ticks live off the parent's `now` (1s) so admin and employee both see
+  // the same moving timer.
+  const freezeIso = item.finalizedAt || item.reviewedAt || item.updatedAt;
+  const currentStart = stamp(stage);
+  const loggedStart = stamp('logged');
   return (
-    <ol className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1" aria-label={`Stage: ${WORK_STAGE_LABEL[stage]}`}>
-      {order.map((s, i) => {
-        const done = i < at;
-        const current = s === stage;
-        const ts = stamp(s);
-        return (
-          <li key={s} className="flex items-center gap-1.5">
-            {i > 0 && <span className={`h-px w-3 ${done || current ? 'bg-emerald-400' : 'bg-slate-200'}`} aria-hidden="true" />}
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                current
-                  ? 'bg-slate-900 text-white'
-                  : done
-                    ? 'bg-emerald-50 text-emerald-800'
-                    : 'bg-slate-100 text-slate-500'
-              }`}
-            >
-              {WORK_STAGE_LABEL[s]}
-              {(done || current) && ts && <span className="font-mono-num font-semibold opacity-80">{formatElapsed(ts)}</span>}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
+    <>
+      <ol className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1" aria-label={`Stage: ${WORK_STAGE_LABEL[stage]}`}>
+        {order.map((s, i) => {
+          const done = i < at;
+          const current = s === stage;
+          const ts = stamp(s);
+          const next = i + 1 < order.length ? stamp(order[i + 1]) : undefined;
+          const chipTime = !ts
+            ? ''
+            : current && stage !== 'finalized'
+              ? formatLiveElapsed(ts, nowIso)
+              : done && next && Date.parse(next) > Date.parse(ts)
+                ? formatElapsed(ts, next)
+                : formatElapsed(ts, stage === 'finalized' ? freezeIso : nowIso);
+          return (
+            <li key={s} className="flex items-center gap-1.5">
+              {i > 0 && <span className={`h-px w-3 ${done || current ? 'bg-emerald-400' : 'bg-slate-200'}`} aria-hidden="true" />}
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  current
+                    ? 'bg-slate-900 text-white'
+                    : done
+                      ? 'bg-emerald-50 text-emerald-800'
+                      : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                {WORK_STAGE_LABEL[s]}
+                {(done || current) && ts && chipTime && (
+                  <span className="font-mono-num font-semibold opacity-80">{chipTime}</span>
+                )}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      {stage !== 'finalized' && currentStart ? (
+        <p className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700" aria-label={`${WORK_STAGE_LABEL[stage]} live timer`}>
+          <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-sky-500" aria-hidden="true" />
+          <Timer className="h-3.5 w-3.5 text-sky-700" aria-hidden="true" />
+          {WORK_STAGE_LABEL[stage]} for{' '}
+          <span className="font-mono-num text-sm font-bold tabular-nums text-slate-900">
+            {formatLiveElapsed(currentStart, nowIso)}
+          </span>
+          <span className="text-[11px] font-medium text-slate-400">live</span>
+        </p>
+      ) : stage === 'finalized' && loggedStart && freezeIso ? (
+        <p className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-emerald-800">
+          <Timer className="h-3.5 w-3.5" aria-hidden="true" />
+          Finalized · added to finalized took{' '}
+          <span className="font-mono-num font-bold tabular-nums">{formatLiveElapsed(loggedStart, freezeIso)}</span>
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -625,13 +726,16 @@ function LogSheet({
   onDone: () => Promise<void>;
 }) {
   const {success: toast} = useToast();
-  const fixing = task?.myItem?.status === 'changes' ? task.myItem.id : undefined;
+  const fixingStatus = task?.myItem?.status;
+  const fixing =
+    fixingStatus === 'changes' || fixingStatus === 'ongoing' ? task?.myItem?.id : undefined;
   const editId = edit?.id || fixing;
+  const submittingOngoing = edit?.status === 'ongoing' || (!edit && fixingStatus === 'ongoing');
   const [typeId, setTypeId] = useState(edit?.workTypeId || board.workTypes[0]?.id || '');
   const [title, setTitle] = useState(edit && !edit.taskId ? edit.title : '');
-  const [quantity, setQuantity] = useState(edit?.quantity || 1);
+  const [quantity, setQuantity] = useState(edit?.quantity || task?.myItem?.quantity || 1);
   const [date, setDate] = useState(edit?.date || today);
-  const [note, setNote] = useState(edit?.note || '');
+  const [note, setNote] = useState(edit?.note || task?.myItem?.note || '');
   const [link, setLink] = useState(edit?.evidence?.find((e) => !e.fileId)?.url || '');
   const [files, setFiles] = useState<WorkEvidence[]>(edit?.evidence?.filter((e) => e.fileId) ?? []);
   const [uploading, setUploading] = useState<{name: string; pct: number} | null>(null);
@@ -645,7 +749,10 @@ function LogSheet({
   const needsProof = isTask ? Boolean(task?.requiresEvidence) : Boolean(type?.requiresEvidence);
   // Quantity tasks: log how many you did, up to what's left of the target.
   const prog = task?.progress;
-  const left = prog ? Math.max(1, prog.target - prog.approved - prog.waiting + (edit ? edit.quantity : 0)) : 0;
+  const fixingQty = edit?.quantity || task?.myItem?.quantity || 0;
+  const left = prog
+    ? Math.max(1, prog.target - prog.approved - prog.waiting - prog.added + fixingQty)
+    : 0;
   const points = task
     ? prog
       ? task.points * quantity
@@ -722,7 +829,7 @@ function LogSheet({
       }
       if (editId) await workApi.editLog(board.id, editId, input);
       else await workApi.log(board.id, input);
-      toast(editId ? 'Log updated' : 'Work logged');
+      toast(editId ? (submittingOngoing ? 'Sent for review' : 'Log updated') : 'Case added — Ongoing');
       await onDone();
     } catch (err) {
       if (isNetworkError(err)) {
@@ -740,7 +847,20 @@ function LogSheet({
   }
 
   return (
-    <Sheet title={editId ? 'Update your log' : task?.progress ? 'Log progress' : task ? 'Mark as done' : 'Log other work'} onClose={onClose}>
+    <Sheet
+      title={
+        editId
+          ? submittingOngoing
+            ? 'Submit for review'
+            : 'Update your log'
+          : task?.progress
+            ? 'Log progress'
+            : task
+              ? 'Add case'
+              : 'Add other work'
+      }
+      onClose={onClose}
+    >
       <form onSubmit={submit} className="space-y-4">
         {savedOffline && (
           <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
@@ -754,7 +874,7 @@ function LogSheet({
             {prog && (
               <div className="mt-3">
                 <label htmlFor="wl-tqty" className={labelCls}>
-                  How many did you do? ({prog.approved + prog.waiting - (edit ? edit.quantity : 0)} of {prog.target} logged so far)
+                  How many did you do? ({prog.approved + prog.waiting + prog.added - fixingQty} of {prog.target} logged so far)
                 </label>
                 <input
                   id="wl-tqty"
@@ -909,7 +1029,13 @@ function LogSheet({
         <ErrorNote message={error} />
         <button type="submit" disabled={busy} className={`${primaryBtn} w-full`}>
           {busy ? <Spinner /> : <Check className="h-4 w-4" />}
-          {editId ? 'Send for review again' : `Submit · +${points} pts`}
+          {editId
+            ? submittingOngoing
+              ? 'Submit for review'
+              : 'Send for review again'
+            : prog
+              ? `Add progress · +${points} pts`
+              : `Add case · +${points} pts`}
         </button>
       </form>
     </Sheet>
@@ -1101,24 +1227,25 @@ function PeriodCard({period, uid}: {period: WorkPeriodRecord; uid: string}) {
 
 function ReviewTab({detail, onChanged, linkItem}: {detail: BoardDetail; onChanged: () => Promise<void>; linkItem?: string | null}) {
   const {board, today} = detail;
+  const now = useNow(1000);
   const tasks = detail.tasks as WorkTask[];
   const [items, setItems] = useState<WorkItem[] | null>(null);
+  const [ongoingItems, setOngoingItems] = useState<WorkItem[]>([]);
   const [shareOpen, setShareOpen] = useState(false);
   const load = useCallback(() => {
     workApi.listItems(board.id, {status: 'pending', limit: 200}).then((r) => setItems(r.items)).catch(() => setItems([]));
+    // Added (Ongoing) cases the employee has not submitted yet — visible to
+    // the admin with their live timers, but nothing to approve here.
+    Promise.all([
+      workApi.listItems(board.id, {status: 'ongoing', limit: 200}).then((r) => r.items).catch(() => []),
+      workApi.listItems(board.id, {status: 'changes', limit: 200}).then((r) => r.items).catch(() => []),
+    ]).then(([a, b]) =>
+      setOngoingItems([...a, ...b].sort((x, y) => x.createdAt.localeCompare(y.createdAt))),
+    );
   }, [board.id]);
   useEffect(load, [load]);
 
   if (!items) return <WorkpoolLoader label="Loading work to review…" className="min-h-[180px]" />;
-  if (items.length === 0) {
-    return (
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center">
-        <ReviewArt className="mx-auto h-36 w-auto" />
-        <p className="mt-3 font-display text-lg font-bold text-slate-900">All caught up</p>
-        <p className="text-sm text-slate-500">New logs show up here for you to approve.</p>
-      </div>
-    );
-  }
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1137,30 +1264,76 @@ function ReviewTab({detail, onChanged, linkItem}: {detail: BoardDetail; onChange
           The log in your link has already been reviewed (or was deleted). Here’s what’s still waiting.
         </p>
       )}
-      {[...items]
-        .reverse()
-        .sort((a, b) => Number(b.id === linkItem) - Number(a.id === linkItem))
-        .map((it) => (
-        <ReviewCard
-          key={it.id}
-          item={it}
-          board={board}
-          today={today}
-          task={it.taskId ? tasks.find((t) => t.id === it.taskId) : undefined}
-          suggested={
-            it.taskId
-              ? (() => {
-                  const t = tasks.find((x) => x.id === it.taskId);
-                  return t ? t.points * (t.target ? it.quantity : 1) : 0;
-                })()
-              : (board.workTypes.find((t) => t.id === it.workTypeId)?.points ?? 0) * it.quantity
-          }
-          onDone={async () => {
-            setItems((cur) => (cur ? cur.filter((x) => x.id !== it.id) : cur));
-            await onChanged();
-          }}
-        />
-      ))}
+      {items.length === 0 ? (
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center">
+          <ReviewArt className="mx-auto h-36 w-auto" />
+          <p className="mt-3 font-display text-lg font-bold text-slate-900">All caught up</p>
+          <p className="text-sm text-slate-500">Nothing is waiting for review right now.</p>
+        </div>
+      ) : (
+        [...items]
+          .reverse()
+          .sort((a, b) => Number(b.id === linkItem) - Number(a.id === linkItem))
+          .map((it) => (
+            <ReviewCard
+              key={it.id}
+              item={it}
+              board={board}
+              today={today}
+              now={now}
+              task={it.taskId ? tasks.find((t) => t.id === it.taskId) : undefined}
+              suggested={
+                it.taskId
+                  ? (() => {
+                      const t = tasks.find((x) => x.id === it.taskId);
+                      return t ? t.points * (t.target ? it.quantity : 1) : 0;
+                    })()
+                  : (board.workTypes.find((t) => t.id === it.workTypeId)?.points ?? 0) * it.quantity
+              }
+              onDone={async () => {
+                setItems((cur) => (cur ? cur.filter((x) => x.id !== it.id) : cur));
+                await onChanged();
+              }}
+            />
+          ))
+      )}
+
+      {ongoingItems.length > 0 && (
+        <section className="pt-2">
+          <h3 className="mb-1 text-sm font-bold uppercase tracking-wider text-slate-500">
+            Added · Ongoing — not submitted yet ({ongoingItems.length})
+          </h3>
+          <p className="mb-2 text-xs text-slate-500">
+            These cases are added and counting, but their owner hasn’t sent them for review yet.
+          </p>
+          <div className="space-y-3">
+            {ongoingItems.map((it) => {
+              const member = board.members.find((m) => m.id === it.memberId);
+              return (
+                <article key={it.id} className="rounded-2xl border border-sky-200 bg-sky-50/50 p-4">
+                  <div className="flex items-start gap-3">
+                    <Avatar seed={member?.avatarSeed} fallback={it.memberId} size={36} />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-bold text-slate-900">{it.memberName}</p>
+                      <p className="text-xs text-slate-500">
+                        {dayLabel(it.date, today)} · {it.taskId ? 'Assigned task' : it.workTypeLabel}
+                        {it.quantity > 1 ? ` × ${it.quantity}` : ''}
+                      </p>
+                    </div>
+                    <StatusPill status={it.status} />
+                  </div>
+                  <p className="mt-3 text-sm font-semibold text-slate-900">{it.title}</p>
+                  <StageTracker item={it} now={now} />
+                  {it.status === 'changes' && it.reviewNote && (
+                    <p className="mt-1 text-xs text-sky-800">Sent back: “{it.reviewNote}”</p>
+                  )}
+                  {it.note && <p className="mt-1 whitespace-pre-line text-sm text-slate-600">{it.note}</p>}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
@@ -1169,6 +1342,7 @@ function ReviewCard({
   item,
   board,
   today,
+  now,
   task,
   suggested,
   onDone,
@@ -1176,6 +1350,7 @@ function ReviewCard({
   item: WorkItem;
   board: WorkSprint;
   today: string;
+  now: Date;
   task?: WorkTask;
   suggested: number;
   onDone: () => Promise<void>;
@@ -1232,9 +1407,13 @@ function ReviewCard({
         </p>
       ) : null}
       <p className="mt-3 text-sm font-semibold text-slate-900">{item.title}</p>
-      <StageTracker item={item} />
+      <StageTracker item={item} now={now} />
       <p className="mt-1 text-[11px] text-slate-500">
-        In review for {formatElapsed(stageStartedAt(item, 'review'))} · logged {formatElapsed(item.loggedAt || item.createdAt)}
+        In review for{' '}
+        <span className="font-mono-num font-bold tabular-nums text-slate-700">
+          {formatLiveElapsed(stageStartedAt(item, 'review'), now.toISOString())}
+        </span>{' '}
+        · logged {formatElapsed(item.loggedAt || item.createdAt)}
       </p>
       {item.note && <p className="mt-1 whitespace-pre-line text-sm text-slate-600">{item.note}</p>}
       {item.evidence?.map((ev) => (
@@ -1391,6 +1570,7 @@ function ManageTab({
   onDeleted: () => void;
 }) {
   const {board, today} = detail;
+  const now = useNow(1000);
   const tasks = (detail.tasks as WorkTask[]).filter((t) => !t.archived);
   const [taskSheet, setTaskSheet] = useState<{task?: WorkTask; bulk?: boolean} | null>(null);
   const [share, setShare] = useState<{title: string; hint: string; url: string; message: string} | null>(null);
@@ -1426,6 +1606,8 @@ function ManageTab({
                   ]
                     .filter(Boolean)
                     .join(', ') || 'Nobody';
+              const dueMs = t.dueDate && t.repeat === 'none' ? new Date(`${t.dueDate}T23:59:59`).getTime() : NaN;
+              const remainMs = Number.isFinite(dueMs) ? dueMs - now.getTime() : NaN;
               return (
                 <li key={t.id}>
                   <button
@@ -1437,7 +1619,15 @@ function ManageTab({
                       <p className="truncate text-sm font-semibold text-slate-900">{t.title}</p>
                       <p className="truncate text-xs text-slate-500">
                         {REPEAT_LABEL[t.repeat]}
-                        {t.dueDate ? ` · due ${shortDate(t.dueDate)}` : ''} · {who}
+                        {t.dueDate ? ` · due ${shortDate(t.dueDate)}` : ''}
+                        {Number.isFinite(remainMs) ? (
+                          remainMs > 0 ? (
+                            <span className="font-mono-num font-bold text-sky-700"> · {formatDurationMs(remainMs)} left</span>
+                          ) : (
+                            <span className="font-mono-num font-semibold text-rose-600"> · overdue {formatDurationMs(-remainMs)}</span>
+                          )
+                        ) : null}{' '}
+                        · {who}
                         {t.requiresEvidence ? ' · proof' : ''}
                         {t.target ? ` · target ${t.target}` : ''}
                       </p>
@@ -1452,7 +1642,7 @@ function ManageTab({
                         title: 'Share this task',
                         hint: 'People it’s assigned to open it and log it straight away. Others just see the board.',
                         url: taskLink(board.id, t.id),
-                        message: `Task for you on Workpool: “${t.title}” (${board.name}). Open it and log it when it’s done:`,
+                        message: `Task for you on Workpool: “${t.title}” (${board.name}). Open it and add it when you’ve done it:`,
                       })
                     }
                     className="mx-3.5 mb-3 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"

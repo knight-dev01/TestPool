@@ -12,6 +12,7 @@ const STATUS: Record<WorkItem['status'], string> = {
   approved: 'Finalized',
   rejected: 'Ongoing',
   changes: 'Ongoing',
+  ongoing: 'Ongoing',
 };
 
 export function boardSheetTabs(

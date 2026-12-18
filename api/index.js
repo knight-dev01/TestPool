@@ -760,7 +760,12 @@ function caseKeyOf(log, tasks) {
   }
   const matched = matchAssignedTask(log, tasks);
   if (matched) return `task:${matched.id}`;
-  return `title:${norm(log.testTitle || "")}`;
+  const title = norm(log.testTitle || "");
+  if (title) {
+    const fb = tasks.find((t) => norm(t.title) === title || t.caseId && norm(t.caseId) === title);
+    if (fb) return `task:${fb.id}`;
+  }
+  return `title:${title}`;
 }
 function firstDoneByCase(logs, tasks, keyOf = (l) => caseKeyOf(l, tasks)) {
   const byCase = /* @__PURE__ */ new Map();
@@ -914,6 +919,7 @@ function workStageOf(status) {
       return "finalized";
     case "pending":
       return "review";
+    case "ongoing":
     case "changes":
     case "rejected":
       return "ongoing";
@@ -2342,7 +2348,8 @@ var STATUS = {
   pending: "In review",
   approved: "Finalized",
   rejected: "Ongoing",
-  changes: "Ongoing"
+  changes: "Ongoing",
+  ongoing: "Ongoing"
 };
 function boardSheetTabs(board, summary, items, periods) {
   const prefix = campaignTabPrefix(board.name);
@@ -2580,15 +2587,33 @@ function registerWorkRoutes(app, deps) {
           const logs = await occurrenceLogs(db, board.id, t.id, uid, occurrence);
           const approved = logs.filter((i) => i.status === "approved").reduce((n, i) => n + i.quantity, 0);
           const waiting = logs.filter((i) => i.status === "pending").reduce((n, i) => n + i.quantity, 0);
+          const addedQty = logs.filter((i) => i.status === "ongoing" || i.status === "changes").reduce((n, i) => n + i.quantity, 0);
           const fix = logs.find((i) => i.status === "changes");
+          const addedItem = [...logs].filter((i) => i.status === "ongoing").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
           const latest = [...logs].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-          const shown = fix ?? (approved + waiting >= t.target ? latest : void 0);
+          const shown = fix ?? addedItem ?? (approved + waiting >= t.target ? latest : void 0);
           out.push({
             ...t,
             occurrence,
-            progress: { approved, waiting, target: t.target },
-            ...shown ? { myItem: { id: shown.id, status: shown.status, points: shown.points, ...shown.reviewNote ? { reviewNote: shown.reviewNote } : {} } } : {},
-            overdue: approved + waiting < t.target && isTaskOverdue(t, today)
+            progress: { approved, waiting, added: addedQty, target: t.target },
+            ...shown ? {
+              myItem: {
+                id: shown.id,
+                status: shown.status,
+                points: shown.points,
+                quantity: shown.quantity,
+                createdAt: shown.createdAt,
+                updatedAt: shown.updatedAt,
+                ...shown.note ? { note: shown.note } : {},
+                ...shown.reviewNote ? { reviewNote: shown.reviewNote } : {},
+                ...shown.loggedAt ? { loggedAt: shown.loggedAt } : {},
+                ...shown.ongoingAt ? { ongoingAt: shown.ongoingAt } : {},
+                ...shown.submittedAt ? { submittedAt: shown.submittedAt } : {},
+                ...shown.finalizedAt ? { finalizedAt: shown.finalizedAt } : {},
+                ...shown.reviewedAt ? { reviewedAt: shown.reviewedAt } : {}
+              }
+            } : {},
+            overdue: approved + waiting + addedQty < t.target && isTaskOverdue(t, today)
           });
           return;
         }
@@ -2596,12 +2621,28 @@ function registerWorkRoutes(app, deps) {
         out.push({
           ...t,
           occurrence,
-          ...item ? { myItem: { id: item.id, status: item.status, points: item.points, ...item.reviewNote ? { reviewNote: item.reviewNote } : {} } } : {},
+          ...item ? {
+            myItem: {
+              id: item.id,
+              status: item.status,
+              points: item.points,
+              quantity: item.quantity,
+              createdAt: item.createdAt,
+              updatedAt: item.updatedAt,
+              ...item.note ? { note: item.note } : {},
+              ...item.reviewNote ? { reviewNote: item.reviewNote } : {},
+              ...item.loggedAt ? { loggedAt: item.loggedAt } : {},
+              ...item.ongoingAt ? { ongoingAt: item.ongoingAt } : {},
+              ...item.submittedAt ? { submittedAt: item.submittedAt } : {},
+              ...item.finalizedAt ? { finalizedAt: item.finalizedAt } : {},
+              ...item.reviewedAt ? { reviewedAt: item.reviewedAt } : {}
+            }
+          } : {},
           overdue: !item && isTaskOverdue(t, today)
         });
       })
     );
-    const rank = (t) => t.myItem ? t.myItem.status === "changes" ? 1 : 3 : t.overdue ? 0 : 2;
+    const rank = (t) => t.myItem ? t.myItem.status === "changes" || t.myItem.status === "ongoing" ? 1 : 3 : t.overdue ? 0 : 2;
     return out.sort((a, b) => rank(a) - rank(b) || (a.dueDate || "9").localeCompare(b.dueDate || "9"));
   }
   app.get("/api/public/work-invite/:code", handle(async (req, res, db) => {
@@ -2932,7 +2973,7 @@ function registerWorkRoutes(app, deps) {
     const { board, user, admin } = await loadBoard(db, req);
     const q2 = req.query;
     const memberId = admin ? q2.member || void 0 : user.uid;
-    const status = ["pending", "approved", "rejected", "changes"].includes(q2.status || "") ? q2.status : void 0;
+    const status = ["pending", "approved", "rejected", "changes", "ongoing"].includes(q2.status || "") ? q2.status : void 0;
     const items = await db.listItems(board.id, {
       memberId,
       status,
@@ -3024,7 +3065,7 @@ function registerWorkRoutes(app, deps) {
     const maxPerDay = board.rules.maxPerDay || WORK_LIMITS.defaultMaxPerDay;
     const item = await db.mutateItem(board.id, itemId, user.uid, (current, stats) => {
       if (current && current.status !== "rejected") {
-        throw new WorkError(409, current.status === "changes" ? "You already logged this. Open it to make the changes asked for." : "You already logged this task");
+        throw new WorkError(409, current.status === "changes" ? "You already logged this. Open it to make the changes asked for." : current.status === "ongoing" ? "You already added this case. Submit it for review from your recent logs." : "You already logged this task");
       }
       if ((stats.days[date] || 0) >= maxPerDay) {
         throw new WorkError(429, `That\u2019s the most you can log in one day (${maxPerDay})`);
@@ -3039,12 +3080,14 @@ function registerWorkRoutes(app, deps) {
         ...clientRef ? { clientRef } : {},
         date,
         ...evidence.length ? { evidence } : {},
-        // Lifecycle: Logged now, (re)submitted for review in the same step.
-        status: "pending",
+        // Lifecycle: a newly added case starts at Ongoing (Logged + Ongoing
+        // now); the employee submits it for review separately, which is what
+        // moves it In review. Adding a case is not "done".
+        status: "ongoing",
         points: 0,
         potentialPoints,
         loggedAt: current?.loggedAt ?? now,
-        submittedAt: now,
+        ongoingAt: now,
         createdAt: current?.createdAt ?? now,
         updatedAt: now
       };
@@ -3085,7 +3128,7 @@ function registerWorkRoutes(app, deps) {
     }
     const item = await db.mutateItem(board.id, itemId, user.uid, (current) => {
       if (!current) throw new WorkError(404, "Log not found");
-      if (current.status !== "pending" && current.status !== "changes") {
+      if (current.status !== "pending" && current.status !== "changes" && current.status !== "ongoing") {
         throw new WorkError(400, "Reviewed logs can\u2019t be edited");
       }
       const evidence = body.evidence !== void 0 ? readEvidence(body.evidence) : current.evidence ?? [];
@@ -3100,7 +3143,8 @@ function registerWorkRoutes(app, deps) {
         ...editPotential !== void 0 ? { potentialPoints: editPotential } : {},
         date,
         evidence: evidence.length ? evidence : void 0,
-        // Fixing an Ongoing ("changes asked") log sends it back In review.
+        // Fixing a sent-back log — or submitting a newly added Ongoing case
+        // — sends it In review.
         status: "pending",
         submittedAt: (/* @__PURE__ */ new Date()).toISOString(),
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()

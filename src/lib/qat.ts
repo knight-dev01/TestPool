@@ -154,7 +154,16 @@ export function caseKeyOf(
   // Document ID first: it disambiguates tasks that share a title.
   const matched = matchAssignedTask(log, tasks);
   if (matched) return `task:${matched.id}`;
-  return `title:${norm(log.testTitle || '')}`;
+  // Last resort: first task carrying this exact title or case ID. Two cases
+  // can share a title, which a title-only log cannot disambiguate — counting
+  // it for the first of them still reflects the approved work in Done (once,
+  // via firstDoneByCase) instead of vanishing into "own cases".
+  const title = norm(log.testTitle || '');
+  if (title) {
+    const fb = tasks.find((t) => norm(t.title) === title || (t.caseId && norm(t.caseId) === title));
+    if (fb) return `task:${fb.id}`;
+  }
+  return `title:${title}`;
 }
 
 /** First finalize date of each test case (repeat logs don't count twice). */

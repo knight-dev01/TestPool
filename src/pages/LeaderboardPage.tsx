@@ -372,6 +372,11 @@ export function LeaderboardPage({
                       <div className="font-mono-num text-sm sm:text-base font-bold text-slate-900">
                         {entry.totalXp}
                       </div>
+                      {entry.pendingXp > 0 && (
+                        <div className="font-mono-num text-[10px] text-amber-700">
+                          +{entry.pendingXp} in review
+                        </div>
+                      )}
                     </div>
 
                     <div>

@@ -96,7 +96,7 @@ export function MyAssignmentCard({
   onCampaignUpdated?: (c: Campaign) => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const [taskFilter, setTaskFilter] = useState<'all' | 'todo' | 'done'>('all');
+  const [taskFilter, setTaskFilter] = useState<'all' | 'todo' | 'added'>('all');
   const [page, setPage] = useState(0);
 
   // Clicking "Log this" is itself the receipt: mark the case confirmed right
@@ -115,9 +115,10 @@ export function MyAssignmentCard({
   }
   const a = testerId ? campaign.assignments?.[testerId] : undefined;
   if (!a || (!a.note.trim() && a.tasks.length === 0)) return null;
-  // Same capture as QAT: a case counts as done when a log for it exists,
+  // Same capture as QAT: a case counts as added when a log for it exists,
   // whether linked by "Log this" or matched by document ID / title — so
   // work logged before QAT assignments shows here too, not as still-to-log.
+  // Added (a log exists) is not completed: only finalized logs count as done.
   const myLogs = testerId ? campaign.logs.filter((l) => l.testerId === testerId) : [];
   const matchedLogByTaskId = (task: AssignedTask) => {
     if (task.logId) {
@@ -126,12 +127,16 @@ export function MyAssignmentCard({
     }
     return myLogs.find((l) => caseKeyOf(l, a.tasks) === `task:${task.id}`);
   };
-  const done = a.tasks.filter((t) => Boolean(matchedLogByTaskId(t))).length;
+  const matchedLogs = a.tasks.map((t) => matchedLogByTaskId(t));
+  const added = matchedLogs.filter(Boolean).length;
+  const finalized = matchedLogs.filter(
+    (l) => l && (!l.reviewStatus || l.reviewStatus === 'approved'),
+  ).length;
   // Still-to-log cases first, then a page at a time so long imports stay short.
   const filteredTasks =
     taskFilter === 'all'
       ? [...a.tasks.filter((t) => !matchedLogByTaskId(t)), ...a.tasks.filter((t) => matchedLogByTaskId(t))]
-      : a.tasks.filter((t) => (taskFilter === 'done' ? Boolean(matchedLogByTaskId(t)) : !matchedLogByTaskId(t)));
+      : a.tasks.filter((t) => (taskFilter === 'added' ? Boolean(matchedLogByTaskId(t)) : !matchedLogByTaskId(t)));
   const pages = Math.max(1, Math.ceil(filteredTasks.length / TASKS_PER_PAGE));
   const current = Math.min(page, pages - 1);
   const visibleTasks = filteredTasks.slice(current * TASKS_PER_PAGE, (current + 1) * TASKS_PER_PAGE);
@@ -144,7 +149,7 @@ export function MyAssignmentCard({
         </div>
         {a.tasks.length > 0 && (
           <span className="text-xs font-semibold text-slate-600">
-            {done}/{a.tasks.length} done
+            {added}/{a.tasks.length} added · {finalized} finalized
           </span>
         )}
       </div>
@@ -172,8 +177,8 @@ export function MyAssignmentCard({
           {(
             [
               ['all', `All (${a.tasks.length})`],
-              ['todo', `Still to log (${a.tasks.length - done})`],
-              ['done', `Done (${done})`],
+              ['todo', `Still to log (${a.tasks.length - added})`],
+              ['added', `Added (${added})`],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -513,6 +518,7 @@ export function AssignmentsAdminPanel({
           {testers.map((t) => {
             const a = campaign.assignments?.[t.id];
             const count = a?.tasks.length ?? 0;
+            // "done" here = added (a log exists); finalized is in the pill tooltip.
             const done = a?.tasks.filter((x) => x.logId).length ?? 0;
             const isOpen = openId === t.id;
             return (
@@ -532,6 +538,10 @@ export function AssignmentsAdminPanel({
                         className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
                           done === count ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'
                         }`}
+                        title={`${done} added · ${a?.tasks.filter((x) => {
+                          const l = x.logId ? campaign.logs.find((lg) => lg.id === x.logId) : undefined;
+                          return l && (!l.reviewStatus || l.reviewStatus === 'approved');
+                        }).length} finalized`}
                       >
                         {done}/{count}
                       </span>
@@ -574,7 +584,7 @@ export function AssignmentsAdminPanel({
                           <div className="flex items-center gap-1">
                             {task.logId && (
                               <span className="px-2 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
-                                {task.testCaseId || 'Done'}
+                                {task.testCaseId || 'Added'}
                               </span>
                             )}
                             <button
@@ -762,7 +772,7 @@ function LinkEarlierLog({
             }}
             className="text-[11px] font-semibold text-sky-700 hover:underline cursor-pointer"
           >
-            Already done before this was assigned? Link my log
+            Already logged this before it was assigned? Link my log
           </button>
         )
       ) : (
@@ -783,7 +793,7 @@ function LinkEarlierLog({
             ))}
           </select>
           <p className="text-[10px] text-slate-500">
-            Your admin confirms it. Once they do, the case counts as done on that log’s day and the log keeps its points.
+            Your admin confirms it. Once they do, the case counts as added (and done once finalized) on that log’s day, and the log keeps its points.
           </p>
           {error && <p className="text-[11px] font-semibold text-rose-700">{error}</p>}
           <div className="flex gap-2">

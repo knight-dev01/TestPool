@@ -171,7 +171,12 @@ export function MyQatSheet({campaign, testerId}: {campaign: Campaign; testerId: 
   }, [day, lastDay]);
   const row = useMemo(() => qatRowsForDay(campaign, day).find((r) => r.testerId === testerId), [campaign, day, testerId]);
   const latest = useMemo(() => qatRowsForDay(campaign, lastDay).find((r) => r.testerId === testerId), [campaign, lastDay, testerId]);
-  if (!latest || latest.qatCount === 0) return null;
+  if (!latest) return null;
+  // Show the sheet whenever there is anything to reflect — assigned cases OR
+  // the tester's own approved/logged work — not only when cases were assigned.
+  const hasActivity =
+    latest.qatCount > 0 || latest.extras > 0 || latest.points > 0 || latest.logged > 0 || latest.waiting > 0;
+  if (!hasActivity) return null;
   return (
     <section className="mb-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -198,7 +203,9 @@ export function MyQatSheet({campaign, testerId}: {campaign: Campaign; testerId: 
         <>
           <div className="mb-1 flex items-center justify-between text-xs">
             <span className="font-semibold text-slate-600">{day === today ? 'Today' : day}</span>
-            <span className="font-mono-num font-bold text-emerald-700">{row.completion ?? 0}% complete</span>
+            <span className="font-mono-num font-bold text-emerald-700">
+              {row.completion === null ? 'Own cases only' : `${row.completion}% complete`}
+            </span>
           </div>
           <div className="mb-3 h-2 overflow-hidden rounded-full bg-slate-200">
             <div className="h-full rounded-full bg-emerald-500" style={{width: `${row.completion ?? 0}%`}} />

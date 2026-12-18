@@ -656,6 +656,11 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                         </td>
                         <td className="py-3 px-4 text-right font-mono-num font-bold text-slate-900">
                           {st.totalXp}
+                          {st.pendingXp > 0 && (
+                            <div className="font-mono-num text-[10px] font-semibold text-amber-700">
+                              +{st.pendingXp} in review
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4 text-right font-mono-num font-bold text-slate-900">
                           {formatCurrency(st.roundedPayout, campaign.currency)}

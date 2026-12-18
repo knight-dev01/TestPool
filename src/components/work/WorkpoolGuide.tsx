@@ -5,13 +5,13 @@ import {WorkpoolArt, WorkpoolLogo} from './WorkpoolBrand.tsx';
 const STEPS_ADMIN: [string, string][] = [
   ['Create a board', 'Pick a template, choose weekly or monthly totals (or a fixed sprint). “Whole company” puts every staff account on it.'],
   ['Add tasks', 'One-off, daily, weekdays or weekly. Give them to everyone, chosen people or a whole department. Add several at once, one per line.'],
-  ['Review', 'Logged work waits for you. Approve it and the points land; send it back with a note, or reject it. A reviewer link lets a manager review too.'],
+  ['Review', 'Submitted work waits for you in Review (added, still-Ongoing work shows underneath with its live timer). Finalize it and the points land; send it back with a note, or reject it. A reviewer link lets a manager review too.'],
   ['Reward', 'At the end of each week or month the totals lock, so you have a fair record for bonuses or recognition.'],
 ];
 
 const STEPS_STAFF: [string, string][] = [
   ['Open your board', 'Today’s tasks are at the top of “My tasks”.'],
-  ['Do the work, log it', 'Tap Done (or Log, for tasks with a target), add proof if it asks: a file or a link.'],
+  ['Do the work, add it', 'Tap Add (or Log, for tasks with a target) — the case is added as Ongoing, with a live timer. Add proof if it asks: a file or a link. Then tap Submit for review when it’s ready.'],
   ['Get it approved', 'Your admin approves it and the points are yours. If they send it back, fix it and resend.'],
   ['Watch your month add up', 'Points, rank, streak and level show on your board and your Workpool home.'],
 ];

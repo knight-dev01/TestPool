@@ -9,9 +9,9 @@ export type ReviewFilter = 'all' | 'pending' | 'approved' | 'rejected' | 'change
 const SEVERITIES: TestSeverity[] = ['Critical', 'Major', 'Minor', 'Improvement', 'None'];
 const PRIORITIES: TestPriority[] = ['High', 'Medium', 'Low'];
 const REVIEWS: Array<[ReviewFilter, string]> = [
-  ['approved', 'Approved'],
-  ['pending', 'Waiting'],
-  ['changes', 'Sent back'],
+  ['approved', 'Finalized'],
+  ['pending', 'In review'],
+  ['changes', 'Fix needed'],
   ['rejected', 'Rejected'],
 ];
 

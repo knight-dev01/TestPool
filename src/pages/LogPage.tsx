@@ -1893,6 +1893,8 @@ function RewardHero({
   const added = reward ? Math.max(0, reward.after - reward.before) : 0;
   const undecided = isMoneyUndecided(campaign) && !campaign.isLocked;
   const showMoney = added > 0 && !undecided;
+  // A just-submitted log is Added/In review, not earned yet — say so honestly.
+  const inReview = log.reviewStatus === 'pending';
   const shown = useCountUp(showMoney ? added : log.xp);
   const resultLabel =
     log.testResult === 'Pass'
@@ -1905,7 +1907,7 @@ function RewardHero({
       <WaveEdge />
       <CelebrateArt className="w-28 sm:w-32 h-auto mx-auto -mt-2 mb-1 spring-enter" />
       <div className="text-xs font-semibold uppercase tracking-wider text-emerald-100">
-        {showMoney ? 'Added to your share' : 'Points earned'}
+        {showMoney ? 'Added to your share' : inReview ? 'Added — in review' : 'Points earned'}
       </div>
       <div className="font-mono-num text-5xl sm:text-6xl font-extrabold mt-2 leading-none">
         +{showMoney ? formatCurrency(shown, campaign.currency) : `${shown} pts`}
@@ -1913,6 +1915,7 @@ function RewardHero({
       <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-2 text-sm font-semibold">
         <span className="px-2.5 py-1 rounded-full bg-white/20">{log.testCaseId} logged</span>
         <span className="px-2.5 py-1 rounded-full bg-white/20">{resultLabel}</span>
+        {inReview && <span className="px-2.5 py-1 rounded-full bg-white/20">Counted once finalized</span>}
         {showMoney && <span className="px-2.5 py-1 rounded-full bg-white/20">+{log.xp} pts</span>}
       </div>
       {reward && (

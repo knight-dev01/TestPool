@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.43.4',
+    title: 'Added Is Not Done: Pending Points Show Beside Totals',
+    highlights: [
+      'Totals only ever count finalized work — points still in review never joined them — but that was silent, so a tester’s total could look like it “dropped” (e.g. 210 → 50) when the missing points were still waiting. The leaderboard and the admin roster now show “+N in review” right beside the finalized total, so the full picture is always visible; nothing was lost or capped.',
+      'Language now matches the lifecycle everywhere: a submitted log is Added/In review, not Done or “Points earned” (the log-form success screen says “Added — in review · Counted once finalized”), the Assigned card reads “N added · M finalized”, and filters use Finalized / In review / Fix needed. Two cases sharing a title no longer lose their Done count, and a tester’s QAT sheet now shows even when they have only their own cases.',
+    ],
+  },
+  {
     version: 'v1.43.3',
     title: 'Tester’s Assigned Cases Reflect the Same Record',
     highlights: [
@@ -826,6 +834,14 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
 
 /** Workpool (daily task boards) release history, newest first. */
 export const WORKPOOL_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.9.1',
+    title: 'Added Cases Are Ongoing — With a Live Timer',
+    highlights: [
+      'Adding a case no longer marks it done: tapping Add puts it at Ongoing automatically (the stage is never picked by the individual), and a separate Submit for review step sends it In review. Points still count only at Finalized, and existing In-review/Finalized logs are untouched.',
+      'A live, ticking timer now shows how long the current stage has been running — on the employee’s tasks and logs and on the admin’s review cards — freezing when a case is Finalized. One-off tasks also count down live to their due time (“2d 04:12:33 left”, then overdue), and admins can see Added-but-not-submitted cases under “Added · Ongoing” in Review.',
+    ],
+  },
   {
     version: 'v1.9.0',
     title: 'Logged → Ongoing → In review → Finalized, With Time Counts',

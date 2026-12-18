@@ -186,7 +186,8 @@ export function WorkpoolLandingPage({onNavigate, signedIn, returnTo}: Props) {
           <div className="order-1 lg:order-2">
             <h2 className="font-display text-2xl sm:text-3xl font-extrabold">Points only for work that’s really done</h2>
             <p className="text-slate-600 mt-3 leading-relaxed">
-              Logged work waits for review. Admins approve it — points land instantly — or send
+              Added work is Ongoing until its owner submits it for review. Admins finalize
+              it — points land instantly — or send
               it back with a response the person can reply to. Streaks reward consistency,
               leaderboards show the period picture, and WhatsApp follow-ups nudge anyone quiet.
             </p>

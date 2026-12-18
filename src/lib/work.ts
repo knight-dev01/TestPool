@@ -153,6 +153,24 @@ export function stageStartedAt(item: WorkItem, stage: WorkStage = workStageOf(it
   }
 }
 
+/** Live ticking duration: '00:45', '02:03:04', '1d 02:03:04'. Negative/NaN shows '00:00'. */
+export function formatDurationMs(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '00:00';
+  const totalSec = Math.floor(ms / 1000);
+  const d = Math.floor(totalSec / 86400);
+  const h = Math.floor((totalSec % 86400) / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const hms = `${pad(h)}:${pad(m)}:${pad(s)}`;
+  return d > 0 ? `${d}d ${hms}` : h > 0 ? hms : `${pad(m)}:${pad(s)}`;
+}
+
+/** Live ticking elapsed label between two instants (seconds precision). */
+export function formatLiveElapsed(fromIso: string, toIso: string = new Date().toISOString()): string {
+  return formatDurationMs(Date.parse(toIso) - Date.parse(fromIso));
+}
+
 /** Whole elapsed label between two instants: '45m', '3h 20m', '2d 4h'. */
 export function formatElapsed(fromIso: string, toIso: string = new Date().toISOString()): string {
   const ms = Date.parse(toIso) - Date.parse(fromIso);

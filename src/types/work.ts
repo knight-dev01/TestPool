@@ -149,10 +149,14 @@ export interface WorkTask {
 export interface MyWorkTask extends WorkTask {
   /** The occurrence that counts right now ('once', a date, or 'w-<monday>'). */
   occurrence: string;
-  /** This member's log for the current occurrence, if any. */
-  myItem?: Pick<WorkItem, 'id' | 'status' | 'points' | 'reviewNote'>;
+  /** This member's log for the current occurrence, if any (incl. stage stamps for the live timer). */
+  myItem?: Pick<
+    WorkItem,
+    | 'id' | 'status' | 'points' | 'reviewNote' | 'quantity' | 'note'
+    | 'loggedAt' | 'ongoingAt' | 'submittedAt' | 'finalizedAt' | 'createdAt' | 'updatedAt' | 'reviewedAt'
+  >;
   /** Quantity tasks: how far this member is with the current occurrence. ("finalized" once counted.) */
-  progress?: {approved: number; waiting: number; target: number};
+  progress?: {approved: number; waiting: number; added: number; target: number};
   overdue: boolean;
 }
 
@@ -160,9 +164,12 @@ export interface MyWorkTask extends WorkTask {
  * One lifecycle for a Workpool log: Logged → Ongoing → In review → Finalized.
  * (Stored values keep the old names; use `workStageOf` to read them.)
  *   pending  = In review    approved = Finalized
+ *   ongoing  = Ongoing (added, not yet submitted for review)
  *   changes  = Ongoing (fix needed, loops back)   rejected = Ongoing (fix needed)
+ * A newly added case starts at Ongoing automatically — the individual never
+ * picks a stage, and adding a case is not "done": only Finalized counts.
  */
-export type WorkItemStatus = 'pending' | 'approved' | 'rejected' | 'changes';
+export type WorkItemStatus = 'pending' | 'approved' | 'rejected' | 'changes' | 'ongoing';
 
 /** The single lifecycle stage a stored status belongs to. */
 export type WorkStage = 'logged' | 'ongoing' | 'review' | 'finalized';
@@ -174,6 +181,7 @@ export function workStageOf(status?: string): WorkStage {
       return 'finalized';
     case 'pending':
       return 'review';
+    case 'ongoing':
     case 'changes':
     case 'rejected':
       return 'ongoing';

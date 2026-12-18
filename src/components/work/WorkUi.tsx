@@ -1,6 +1,6 @@
 /** Small building blocks shared by the Workpool screens (mobile first). */
 import {X} from 'lucide-react';
-import {type ReactNode, useEffect} from 'react';
+import {type ReactNode, useEffect, useState} from 'react';
 import type {WorkItemStatus, WorkTaskRepeat} from '../../types/work.ts';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -44,7 +44,18 @@ const STATUS: Record<WorkItemStatus, {label: string; cls: string}> = {
   approved: {label: 'Finalized', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200'},
   rejected: {label: 'Ongoing', cls: 'bg-sky-50 text-sky-800 border-sky-200'},
   changes: {label: 'Ongoing', cls: 'bg-sky-50 text-sky-800 border-sky-200'},
+  ongoing: {label: 'Ongoing', cls: 'bg-sky-50 text-sky-800 border-sky-200'},
 };
+
+/** Re-renders every `ms` milliseconds; returns the current time (live timers). */
+export function useNow(ms = 1000): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(new Date()), ms);
+    return () => window.clearInterval(t);
+  }, [ms]);
+  return now;
+}
 
 export function StatusPill({status}: {status: WorkItemStatus}) {
   const s = STATUS[status];

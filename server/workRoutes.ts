@@ -318,17 +318,35 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
           const logs = await occurrenceLogs(db, board.id, t.id, uid, occurrence);
           const approved = logs.filter((i) => i.status === 'approved').reduce((n, i) => n + i.quantity, 0);
           const waiting = logs.filter((i) => i.status === 'pending').reduce((n, i) => n + i.quantity, 0);
+          const addedQty = logs
+            .filter((i) => i.status === 'ongoing' || i.status === 'changes')
+            .reduce((n, i) => n + i.quantity, 0);
           const fix = logs.find((i) => i.status === 'changes');
+          const addedItem = [...logs]
+            .filter((i) => i.status === 'ongoing')
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
           const latest = [...logs].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-          const shown = fix ?? (approved + waiting >= t.target ? latest : undefined);
+          const shown = fix ?? addedItem ?? (approved + waiting >= t.target ? latest : undefined);
           out.push({
             ...t,
             occurrence,
-            progress: {approved, waiting, target: t.target},
+            progress: {approved, waiting, added: addedQty, target: t.target},
             ...(shown
-              ? {myItem: {id: shown.id, status: shown.status, points: shown.points, ...(shown.reviewNote ? {reviewNote: shown.reviewNote} : {})}}
+              ? {
+                  myItem: {
+                    id: shown.id, status: shown.status, points: shown.points, quantity: shown.quantity,
+                    createdAt: shown.createdAt, updatedAt: shown.updatedAt,
+                    ...(shown.note ? {note: shown.note} : {}),
+                    ...(shown.reviewNote ? {reviewNote: shown.reviewNote} : {}),
+                    ...(shown.loggedAt ? {loggedAt: shown.loggedAt} : {}),
+                    ...(shown.ongoingAt ? {ongoingAt: shown.ongoingAt} : {}),
+                    ...(shown.submittedAt ? {submittedAt: shown.submittedAt} : {}),
+                    ...(shown.finalizedAt ? {finalizedAt: shown.finalizedAt} : {}),
+                    ...(shown.reviewedAt ? {reviewedAt: shown.reviewedAt} : {}),
+                  },
+                }
               : {}),
-            overdue: approved + waiting < t.target && isTaskOverdue(t, today),
+            overdue: approved + waiting + addedQty < t.target && isTaskOverdue(t, today),
           });
           return;
         }
@@ -337,14 +355,27 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
           ...t,
           occurrence,
           ...(item
-            ? {myItem: {id: item.id, status: item.status, points: item.points, ...(item.reviewNote ? {reviewNote: item.reviewNote} : {})}}
+            ? {
+                myItem: {
+                  id: item.id, status: item.status, points: item.points, quantity: item.quantity,
+                  createdAt: item.createdAt, updatedAt: item.updatedAt,
+                  ...(item.note ? {note: item.note} : {}),
+                  ...(item.reviewNote ? {reviewNote: item.reviewNote} : {}),
+                  ...(item.loggedAt ? {loggedAt: item.loggedAt} : {}),
+                  ...(item.ongoingAt ? {ongoingAt: item.ongoingAt} : {}),
+                  ...(item.submittedAt ? {submittedAt: item.submittedAt} : {}),
+                  ...(item.finalizedAt ? {finalizedAt: item.finalizedAt} : {}),
+                  ...(item.reviewedAt ? {reviewedAt: item.reviewedAt} : {}),
+                },
+              }
             : {}),
           overdue: !item && isTaskOverdue(t, today),
         });
       }),
     );
     // To do first (overdue, then due soonest), done last.
-    const rank = (t: MyWorkTask) => (t.myItem ? (t.myItem.status === 'changes' ? 1 : 3) : t.overdue ? 0 : 2);
+    const rank = (t: MyWorkTask) =>
+      t.myItem ? (t.myItem.status === 'changes' || t.myItem.status === 'ongoing' ? 1 : 3) : t.overdue ? 0 : 2;
     return out.sort((a, b) => rank(a) - rank(b) || (a.dueDate || '9').localeCompare(b.dueDate || '9'));
   }
 
@@ -715,7 +746,7 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
     const {board, user, admin} = await loadBoard(db, req);
     const q = req.query as Record<string, string | undefined>;
     const memberId = admin ? q.member || undefined : user.uid;
-    const status = ['pending', 'approved', 'rejected', 'changes'].includes(q.status || '')
+    const status = ['pending', 'approved', 'rejected', 'changes', 'ongoing'].includes(q.status || '')
       ? (q.status as WorkItem['status'])
       : undefined;
     const items = await db.listItems(board.id, {
@@ -821,7 +852,9 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
       if (current && current.status !== 'rejected') {
         throw new WorkError(409, current.status === 'changes'
           ? 'You already logged this. Open it to make the changes asked for.'
-          : 'You already logged this task');
+          : current.status === 'ongoing'
+            ? 'You already added this case. Submit it for review from your recent logs.'
+            : 'You already logged this task');
       }
       if ((stats.days[date] || 0) >= maxPerDay) {
         throw new WorkError(429, `That’s the most you can log in one day (${maxPerDay})`);
@@ -836,12 +869,14 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
         ...(clientRef ? {clientRef} : {}),
         date,
         ...(evidence.length ? {evidence} : {}),
-        // Lifecycle: Logged now, (re)submitted for review in the same step.
-        status: 'pending',
+        // Lifecycle: a newly added case starts at Ongoing (Logged + Ongoing
+        // now); the employee submits it for review separately, which is what
+        // moves it In review. Adding a case is not "done".
+        status: 'ongoing',
         points: 0,
         potentialPoints,
         loggedAt: current?.loggedAt ?? now,
-        submittedAt: now,
+        ongoingAt: now,
         createdAt: current?.createdAt ?? now,
         updatedAt: now,
       };
@@ -891,7 +926,7 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
     }
     const item = await db.mutateItem(board.id, itemId, user.uid, (current) => {
       if (!current) throw new WorkError(404, 'Log not found');
-      if (current.status !== 'pending' && current.status !== 'changes') {
+      if (current.status !== 'pending' && current.status !== 'changes' && current.status !== 'ongoing') {
         throw new WorkError(400, 'Reviewed logs can’t be edited');
       }
       const evidence = body.evidence !== undefined ? readEvidence(body.evidence) : current.evidence ?? [];
@@ -906,7 +941,8 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
         ...(editPotential !== undefined ? {potentialPoints: editPotential} : {}),
         date,
         evidence: evidence.length ? evidence : undefined,
-        // Fixing an Ongoing ("changes asked") log sends it back In review.
+        // Fixing a sent-back log — or submitting a newly added Ongoing case
+        // — sends it In review.
         status: 'pending',
         submittedAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
