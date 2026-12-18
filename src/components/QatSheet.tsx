@@ -219,6 +219,9 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
                         </span>
                         {r.completion}%
                       </span>
+                      <span className="font-mono-num text-[10px] font-semibold text-slate-500">
+                        {r.doneToDate} / {r.qatCount} done so far
+                      </span>
                       {r.completion >= 100 ? (
                         <span className="rounded-full bg-emerald-100 px-1.5 py-px text-[9px] font-bold text-emerald-800">Complete</span>
                       ) : r.completion < overview.expected - 10 ? (

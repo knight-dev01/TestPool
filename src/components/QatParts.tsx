@@ -198,7 +198,9 @@ export function MyQatSheet({campaign, testerId}: {campaign: Campaign; testerId: 
         <>
           <div className="mb-1 flex items-center justify-between text-xs">
             <span className="font-semibold text-slate-600">{day === today ? 'Today' : day}</span>
-            <span className="font-mono-num font-bold text-emerald-700">{row.completion ?? 0}% complete</span>
+            <span className="font-mono-num font-bold text-emerald-700">
+              {row.doneToDate} / {row.qatCount} done so far · {row.completion ?? 0}% complete
+            </span>
           </div>
           <div className="mb-3 h-2 overflow-hidden rounded-full bg-slate-200">
             <div className="h-full rounded-full bg-emerald-500" style={{width: `${row.completion ?? 0}%`}} />

@@ -10,6 +10,13 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.42.3',
+    title: 'Done So Far, Per Tester',
+    highlights: [
+      'Each tester’s row on the QAT sheet now shows their own done-so-far from approved logs (“12 / 40 done so far”) under % Complete — the numerator behind the percentage, instead of Done today reading 0 for someone who finished cases on earlier days. The tester’s own QAT sheet shows the same figure.',
+    ],
+  },
+  {
     version: 'v1.42.2',
     title: 'QAT “Done today” Counts Normal-Form Logs Too',
     highlights: [
