@@ -10,6 +10,13 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.43.3',
+    title: 'Tester’s Assigned Cases Reflect the Same Record',
+    highlights: [
+      'The tester’s “Assigned to you” card now counts a case as done the same way QAT does — by linked log or matched document ID/title — so work logged before QAT assignments shows as done there too, with its submission status, instead of still asking to be logged. My QAT sheet, earnings points and submission counts already read the same finalized records.',
+    ],
+  },
+  {
     version: 'v1.43.2',
     title: 'QAT Now Captures Work Logged Before the QAT Sheet',
     highlights: [

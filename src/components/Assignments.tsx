@@ -2,6 +2,7 @@ import {Avatar} from './Avatar.tsx';
 import {Check, ChevronDown, ChevronUp, ClipboardList, Copy, ExternalLink, Paperclip, Plus, Trash2, X} from 'lucide-react';
 import {useState} from 'react';
 import {removeTesterApi, saveAssignmentApi, uploadAssignmentFileApi, claimCaseApi, confirmCaseApi} from '../lib/api.ts';
+import {caseKeyOf} from '../lib/qat.ts';
 import type {AssignedTask, Assignment, AssignmentFile, Campaign} from '../types/testpool.ts';
 
 /** Public Drive link for a file stored in the company Drive. */
@@ -114,12 +115,23 @@ export function MyAssignmentCard({
   }
   const a = testerId ? campaign.assignments?.[testerId] : undefined;
   if (!a || (!a.note.trim() && a.tasks.length === 0)) return null;
-  const done = a.tasks.filter((t) => t.logId).length;
+  // Same capture as QAT: a case counts as done when a log for it exists,
+  // whether linked by "Log this" or matched by document ID / title — so
+  // work logged before QAT assignments shows here too, not as still-to-log.
+  const myLogs = testerId ? campaign.logs.filter((l) => l.testerId === testerId) : [];
+  const matchedLogByTaskId = (task: AssignedTask) => {
+    if (task.logId) {
+      const linked = myLogs.find((l) => l.id === task.logId);
+      if (linked) return linked;
+    }
+    return myLogs.find((l) => caseKeyOf(l, a.tasks) === `task:${task.id}`);
+  };
+  const done = a.tasks.filter((t) => Boolean(matchedLogByTaskId(t))).length;
   // Still-to-log cases first, then a page at a time so long imports stay short.
   const filteredTasks =
     taskFilter === 'all'
-      ? [...a.tasks.filter((t) => !t.logId), ...a.tasks.filter((t) => t.logId)]
-      : a.tasks.filter((t) => (taskFilter === 'done' ? Boolean(t.logId) : !t.logId));
+      ? [...a.tasks.filter((t) => !matchedLogByTaskId(t)), ...a.tasks.filter((t) => matchedLogByTaskId(t))]
+      : a.tasks.filter((t) => (taskFilter === 'done' ? Boolean(matchedLogByTaskId(t)) : !matchedLogByTaskId(t)));
   const pages = Math.max(1, Math.ceil(filteredTasks.length / TASKS_PER_PAGE));
   const current = Math.min(page, pages - 1);
   const visibleTasks = filteredTasks.slice(current * TASKS_PER_PAGE, (current + 1) * TASKS_PER_PAGE);
@@ -190,15 +202,17 @@ export function MyAssignmentCard({
               {taskFilter === 'todo' ? 'Everything assigned is already logged.' : 'Nothing logged yet.'}
             </li>
           )}
-          {visibleTasks.map((t) => (
+          {visibleTasks.map((t) => {
+            const matched = matchedLogByTaskId(t);
+            return (
             <li
               key={t.id}
               className={`flex items-start justify-between gap-3 p-3 rounded-xl border ${
-                t.logId ? 'bg-emerald-50 border-emerald-200' : 'bg-white border-slate-200'
+                matched ? 'bg-emerald-50 border-emerald-200' : 'bg-white border-slate-200'
               }`}
             >
               <div className="min-w-0">
-                <div className={`text-sm font-semibold ${t.logId ? 'text-emerald-900' : 'text-slate-900'}`}>
+                <div className={`text-sm font-semibold ${matched ? 'text-emerald-900' : 'text-slate-900'}`}>
                   {t.caseId && <span className="font-mono-num mr-1.5 text-xs text-slate-500">{t.caseId}</span>}
                   {t.title}
                   {t.module && <span className="ml-1.5 text-xs font-normal text-slate-500">· {t.module}</span>}
@@ -211,7 +225,7 @@ export function MyAssignmentCard({
                     {t.expected && <p className="mt-1 whitespace-pre-wrap"><strong>Expected:</strong> {t.expected}</p>}
                   </details>
                 )}
-                {!t.logId && testerId && (
+                {!matched && testerId && (
                   <LinkEarlierLog campaign={campaign} testerId={testerId} task={t} onUpdated={onCampaignUpdated} />
                 )}
                 {t.files && t.files.length > 0 && (
@@ -237,17 +251,17 @@ export function MyAssignmentCard({
                   </ul>
                 )}
               </div>
-              {t.logId ? (
+              {matched ? (
                 <span className="flex shrink-0 flex-col items-end gap-1">
                   <span className="px-2 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 inline-flex items-center gap-1">
                     <Check className="w-3 h-3" />
-                    {t.testCaseId || 'Logged'}
+                    {matched.testCaseId || t.testCaseId || 'Logged'}
                   </span>
-                  {submissionStatus(campaign.logs.find((l) => l.id === t.logId)) && (
+                  {submissionStatus(matched) && (
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${submissionStatus(campaign.logs.find((l) => l.id === t.logId))!.cls}`}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${submissionStatus(matched)!.cls}`}
                     >
-                      {submissionStatus(campaign.logs.find((l) => l.id === t.logId))!.label}
+                      {submissionStatus(matched)!.label}
                     </span>
                   )}
                 </span>
@@ -265,7 +279,8 @@ export function MyAssignmentCard({
                 </span>
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       <Pager page={current} pages={pages} perPage={TASKS_PER_PAGE} total={filteredTasks.length} onPage={setPage} />
