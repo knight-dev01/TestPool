@@ -10,6 +10,13 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.43.2',
+    title: 'QAT Now Captures Work Logged Before the QAT Sheet',
+    highlights: [
+      'Work testers logged before QAT assignments existed now counts: older logs with missing review status are treated as finalized (as before), lightly edited titles (“Case A - retry”) match their assigned case when only one case fits, and approvals recorded after the campaign ended count on the final day instead of vanishing past the sheet. Done so far, Done today, Pts and % Complete now include that earlier work — still from the same existing records, nothing to re-enter.',
+    ],
+  },
+  {
     version: 'v1.43.1',
     title: 'Themes Fixed in Dark Mode, Tester QAT Reads the Same Record',
     highlights: [

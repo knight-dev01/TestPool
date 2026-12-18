@@ -744,10 +744,14 @@ function matchAssignedTask(log, tasks, claimedTaskIds = /* @__PURE__ */ new Set(
   }
   const title = norm(log.testTitle || "");
   if (!title) return void 0;
-  const byTitle = tasks.filter((t) => norm(t.title) === title);
-  if (byTitle.length === 1 && !claimedTaskIds.has(byTitle[0].id)) return byTitle[0];
   const byCaseIdTitle = tasks.filter((t) => t.caseId && norm(t.caseId) === title);
   if (byCaseIdTitle.length === 1) return byCaseIdTitle[0];
+  const byTitle = tasks.filter((t) => norm(t.title) === title);
+  if (byTitle.length === 1 && !claimedTaskIds.has(byTitle[0].id)) return byTitle[0];
+  const contained = tasks.filter(
+    (t) => !claimedTaskIds.has(t.id) && norm(t.title) && title.includes(norm(t.title))
+  );
+  if (contained.length === 1) return contained[0];
   return void 0;
 }
 function caseKeyOf(log, tasks) {
@@ -756,10 +760,7 @@ function caseKeyOf(log, tasks) {
   }
   const matched = matchAssignedTask(log, tasks);
   if (matched) return `task:${matched.id}`;
-  const title = norm(log.testTitle || "");
-  const match = tasks.find((t) => norm(t.title) === title || t.caseId && norm(t.caseId) === title);
-  if (match) return `task:${match.id}`;
-  return `title:${title}`;
+  return `title:${norm(log.testTitle || "")}`;
 }
 function firstDoneByCase(logs, tasks, keyOf = (l) => caseKeyOf(l, tasks)) {
   const byCase = /* @__PURE__ */ new Map();
@@ -773,8 +774,9 @@ function effectiveDoneDate(key, f, tasks, c) {
   if (!key.startsWith("task:")) return f.date;
   const task = tasks.find((t) => t.id === key.slice(5));
   if (!task) return f.date;
-  const day = assignedDay(c, task.assignedOn);
-  return f.date < day ? day : f.date;
+  const floor = assignedDay(c, task.assignedOn);
+  const d = f.date < floor ? floor : f.date;
+  return c.endDate && d > c.endDate ? c.endDate : d;
 }
 function qatRowsForDay(c, day) {
   return c.testers.filter((t) => t.role !== "admin").map((t) => {
@@ -809,7 +811,11 @@ function qatRowsForDay(c, day) {
     const additions = assignedUpTo(day) - (day <= c.startDate ? 0 : assignedUpTo(prev));
     const available = broughtForward + additions;
     const done = doneAssignedOn;
-    const dayLogs = approved.filter((l) => logCountDay(l) === day);
+    const countDayOf = (l) => {
+      const d = logCountDay(l);
+      return c.endDate && d > c.endDate ? c.endDate : d;
+    };
+    const dayLogs = approved.filter((l) => countDayOf(l) === day);
     const qatCount = assignedUpTo(day);
     return {
       testerId: t.id,

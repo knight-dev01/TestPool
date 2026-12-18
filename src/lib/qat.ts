@@ -89,7 +89,7 @@ export interface QatRow {
 
 type QatCampaign = Pick<
   Campaign,
-  'testers' | 'logs' | 'assignments' | 'startDate' | 'pointsConfig' | 'qatNotes'
+  'testers' | 'logs' | 'assignments' | 'startDate' | 'endDate' | 'pointsConfig' | 'qatNotes'
 >;
 
 /** The day a task counts as assigned. */
@@ -125,10 +125,17 @@ export function matchAssignedTask<T extends CaseTask>(
   }
   const title = norm(log.testTitle || '');
   if (!title) return undefined;
-  const byTitle = tasks.filter((t) => norm(t.title) === title);
-  if (byTitle.length === 1 && !claimedTaskIds.has(byTitle[0].id)) return byTitle[0];
   const byCaseIdTitle = tasks.filter((t) => t.caseId && norm(t.caseId) === title);
   if (byCaseIdTitle.length === 1) return byCaseIdTitle[0];
+  const byTitle = tasks.filter((t) => norm(t.title) === title);
+  if (byTitle.length === 1 && !claimedTaskIds.has(byTitle[0].id)) return byTitle[0];
+  // Older logs often carry a lightly edited title ("Case A - retry"). Accept
+  // it only when exactly one unclaimed task title is contained in it, so the
+  // match stays unambiguous and never steals another case's log.
+  const contained = tasks.filter(
+    (t) => !claimedTaskIds.has(t.id) && norm(t.title) && title.includes(norm(t.title)),
+  );
+  if (contained.length === 1) return contained[0];
   return undefined;
 }
 
@@ -147,10 +154,7 @@ export function caseKeyOf(
   // Document ID first: it disambiguates tasks that share a title.
   const matched = matchAssignedTask(log, tasks);
   if (matched) return `task:${matched.id}`;
-  const title = norm(log.testTitle || '');
-  const match = tasks.find((t) => norm(t.title) === title || (t.caseId && norm(t.caseId) === title));
-  if (match) return `task:${match.id}`;
-  return `title:${title}`;
+  return `title:${norm(log.testTitle || '')}`;
 }
 
 /** First finalize date of each test case (repeat logs don't count twice). */
@@ -168,18 +172,19 @@ function firstDoneByCase(
 }
 
 /**
- * The day a case's first approval counts in the QAT flow. A log can predate
- * its task's assignedOn day (tester logged it, the case was imported later);
- * such work belongs to the assignment day at the earliest — otherwise the
- * case would show as Done before it exists in QAT Count and then again as a
- * fresh Addition still to do.
+ * The day a case's first approval counts in the QAT flow:
+ * - floored at its assignedOn day (work logged before the case was assigned
+ *   belongs to the assignment day at the earliest), and
+ * - clamped at the campaign end day (an approval recorded after the campaign
+ *   ended still counts on the final day, instead of vanishing past the sheet).
  */
 function effectiveDoneDate(key: string, f: {date: string}, tasks: CaseTask[], c: QatCampaign): string {
   if (!key.startsWith('task:')) return f.date;
   const task = tasks.find((t) => t.id === key.slice(5));
   if (!task) return f.date;
-  const day = assignedDay(c, task.assignedOn);
-  return f.date < day ? day : f.date;
+  const floor = assignedDay(c, task.assignedOn);
+  const d = f.date < floor ? floor : f.date;
+  return c.endDate && d > c.endDate ? c.endDate : d;
 }
 
 export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
@@ -234,7 +239,13 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
       const additions = assignedUpTo(day) - (day <= c.startDate ? 0 : assignedUpTo(prev));
       const available = broughtForward + additions;
       const done = doneAssignedOn;
-      const dayLogs = approved.filter((l) => logCountDay(l) === day);
+      // Points/Pass-Fail follow the same clamped day as Done, so a late
+      // approval past the campaign end still shows on the final day.
+      const countDayOf = (l: TestLog) => {
+        const d = logCountDay(l);
+        return c.endDate && d > c.endDate ? c.endDate : d;
+      };
+      const dayLogs = approved.filter((l) => countDayOf(l) === day);
       const qatCount = assignedUpTo(day);
       return {
         testerId: t.id,
