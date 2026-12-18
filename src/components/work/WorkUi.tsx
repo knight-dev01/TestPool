@@ -40,10 +40,10 @@ export const REPEAT_LABEL: Record<WorkTaskRepeat, string> = {
 };
 
 const STATUS: Record<WorkItemStatus, {label: string; cls: string}> = {
-  pending: {label: 'Waiting for review', cls: 'bg-amber-50 text-amber-800 border-amber-200'},
-  approved: {label: 'Approved', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200'},
-  rejected: {label: 'Not approved', cls: 'bg-rose-50 text-rose-700 border-rose-200'},
-  changes: {label: 'Needs a fix', cls: 'bg-sky-50 text-sky-800 border-sky-200'},
+  pending: {label: 'In review', cls: 'bg-amber-50 text-amber-800 border-amber-200'},
+  approved: {label: 'Finalized', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200'},
+  rejected: {label: 'Ongoing', cls: 'bg-sky-50 text-sky-800 border-sky-200'},
+  changes: {label: 'Ongoing', cls: 'bg-sky-50 text-sky-800 border-sky-200'},
 };
 
 export function StatusPill({status}: {status: WorkItemStatus}) {

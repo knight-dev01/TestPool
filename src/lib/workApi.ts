@@ -155,7 +155,7 @@ export const workApi = {
     call<{item: WorkItem}>('PATCH', `${b(id)}/items/${encodeURIComponent(itemId)}`, input),
   deleteLog: (id: string, itemId: string) =>
     call<{ok: true}>('DELETE', `${b(id)}/items/${encodeURIComponent(itemId)}`),
-  review: (id: string, itemId: string, decision: 'approve' | 'reject' | 'changes', note?: string, points?: number) =>
+  review: (id: string, itemId: string, decision: 'finalize' | 'sendback', note?: string, points?: number) =>
     call<{item: WorkItem; lateForClosedPeriod: boolean}>(
       'POST',
       `${b(id)}/items/${encodeURIComponent(itemId)}/review`,

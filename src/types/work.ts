@@ -151,12 +151,43 @@ export interface MyWorkTask extends WorkTask {
   occurrence: string;
   /** This member's log for the current occurrence, if any. */
   myItem?: Pick<WorkItem, 'id' | 'status' | 'points' | 'reviewNote'>;
-  /** Quantity tasks: how far this member is with the current occurrence. */
+  /** Quantity tasks: how far this member is with the current occurrence. ("finalized" once counted.) */
   progress?: {approved: number; waiting: number; target: number};
   overdue: boolean;
 }
 
+/**
+ * One lifecycle for a Workpool log: Logged → Ongoing → In review → Finalized.
+ * (Stored values keep the old names; use `workStageOf` to read them.)
+ *   pending  = In review    approved = Finalized
+ *   changes  = Ongoing (fix needed, loops back)   rejected = Ongoing (fix needed)
+ */
 export type WorkItemStatus = 'pending' | 'approved' | 'rejected' | 'changes';
+
+/** The single lifecycle stage a stored status belongs to. */
+export type WorkStage = 'logged' | 'ongoing' | 'review' | 'finalized';
+
+/** Maps a stored status onto the one lifecycle. Unknown/missing = Logged. */
+export function workStageOf(status?: string): WorkStage {
+  switch (status) {
+    case 'approved':
+      return 'finalized';
+    case 'pending':
+      return 'review';
+    case 'changes':
+    case 'rejected':
+      return 'ongoing';
+    default:
+      return 'logged';
+  }
+}
+
+export const WORK_STAGE_LABEL: Record<WorkStage, string> = {
+  logged: 'Logged',
+  ongoing: 'Ongoing',
+  review: 'In review',
+  finalized: 'Finalized',
+};
 
 export interface WorkEvidence {
   url: string;
@@ -201,6 +232,11 @@ export interface WorkItem {
   reviewedAt?: string;
   createdAt: string;
   updatedAt: string;
+  /** Stage timestamps (the time count): when each step happened. Older logs fall back to createdAt/reviewedAt. */
+  loggedAt?: string;
+  ongoingAt?: string;
+  submittedAt?: string;
+  finalizedAt?: string;
 }
 
 export interface MemberStats {

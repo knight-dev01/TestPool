@@ -158,7 +158,7 @@ export function WorkHomePage({onNavigate}: Props) {
               <div className="grid grid-cols-2 gap-2">
                 {stat('Boards', active.length, <ClipboardCheck className="h-3.5 w-3.5" />)}
                 {stat('Points earned', totals.points, <Trophy className="h-3.5 w-3.5" />, 'text-emerald-700')}
-                {stat('Waiting review', totals.toReview, <Clock className="h-3.5 w-3.5" />, totals.toReview ? 'text-amber-700' : 'text-slate-900')}
+                {stat('In review', totals.toReview, <Clock className="h-3.5 w-3.5" />, totals.toReview ? 'text-amber-700' : 'text-slate-900')}
                 {stat('Active today', totals.activeToday, <Users className="h-3.5 w-3.5" />)}
               </div>
             ) : (
@@ -166,7 +166,7 @@ export function WorkHomePage({onNavigate}: Props) {
                 {stat('Points', totals.myPoints, <Trophy className="h-3.5 w-3.5" />, 'text-emerald-700')}
                 {stat('Best rank', totals.bestRank ? `#${totals.bestRank}` : '—', <Users className="h-3.5 w-3.5" />)}
                 {stat('Streak', totals.streak ? `${totals.streak} days` : '—', <Flame className="h-3.5 w-3.5" />, 'text-orange-600')}
-                {stat('Waiting review', totals.waiting, <Clock className="h-3.5 w-3.5" />, totals.waiting ? 'text-amber-700' : 'text-slate-900')}
+                {stat('In review', totals.waiting, <Clock className="h-3.5 w-3.5" />, totals.waiting ? 'text-amber-700' : 'text-slate-900')}
               </div>
             )}
             {isAdmin && totals.toReview > 0 && (

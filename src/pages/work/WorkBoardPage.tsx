@@ -45,7 +45,7 @@ import {
   Toggle,
 } from '../../components/work/WorkUi.tsx';
 import {useAuth} from '../../lib/auth.ts';
-import {WORK_BADGES} from '../../lib/work.ts';
+import {formatElapsed, stageStartedAt, WORK_BADGES} from '../../lib/work.ts';
 import {type BoardDetail, type LogInput, type TaskInput, workApi} from '../../lib/workApi.ts';
 import type {
   MyWorkTask,
@@ -53,10 +53,12 @@ import type {
   WorkItem,
   WorkPeriodRecord,
   WorkSprint,
+  WorkStage,
   WorkStanding,
   WorkTask,
   WorkTaskRepeat,
 } from '../../types/work.ts';
+import {WORK_STAGE_LABEL, workStageOf} from '../../types/work.ts';
 
 interface Props {
   boardId: string;
@@ -173,7 +175,7 @@ export function WorkBoardPage({boardId, onNavigate}: Props) {
             {tabs.length > 1 && (
               <nav
                 aria-label="Board sections"
-                className="sticky top-14 z-20 -mx-4 mb-4 border-b border-slate-200 bg-[#F8FAFC]/95 px-4 py-2 backdrop-blur sm:top-16 sm:mx-0 sm:rounded-2xl sm:border sm:px-2"
+                className="sticky top-14 z-20 -mx-4 mb-4 border-b border-slate-200 bg-slate-50/95 px-4 py-2 backdrop-blur sm:top-16 sm:mx-0 sm:rounded-2xl sm:border sm:px-2"
               >
                 <div className="flex gap-1 overflow-x-auto">
                   {tabs.map((t) => (
@@ -341,6 +343,7 @@ function TodayTab({
                     {it.status === 'approved' && <PointsChip points={it.points} />}
                   </div>
                 </div>
+                <StageTracker item={it} />
                 {it.reviewNote && (
                   <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">
                     <span className="font-semibold">{it.reviewerName || 'Admin'}:</span> {it.reviewNote}
@@ -408,13 +411,13 @@ function MyHero({me, total, period}: {me: WorkStanding; total: number; period: s
     <section className="rounded-3xl bg-gradient-to-br from-emerald-700 to-emerald-900 p-5 text-white shadow-sm">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-emerald-200">Your approved points {period}</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-emerald-200">Your finalized points {period}</p>
           <div className="flex flex-wrap items-center gap-2.5 mt-1">
             <p className="font-mono-num text-4xl font-bold leading-tight">{me.points}</p>
             {me.pendingPoints > 0 && (
               <span
                 className="inline-flex items-center rounded-full bg-amber-300 px-3 py-1 text-sm font-extrabold text-amber-950 shadow-sm"
-                title="Points on work waiting for review — they join your score once approved"
+                title="Points on work in review — they join your score once finalized"
               >
                 +{me.pendingPoints} pending
               </span>
@@ -422,7 +425,7 @@ function MyHero({me, total, period}: {me: WorkStanding; total: number; period: s
           </div>
           <p className="text-sm text-emerald-100">
             Rank #{me.rank} of {total}
-            {me.pendingCount > 0 ? ` · ${me.pendingCount} waiting for review` : ''}
+            {me.pendingCount > 0 ? ` · ${me.pendingCount} in review` : ''}
           </p>
         </div>
         {me.streak > 1 && (
@@ -510,6 +513,51 @@ function TaskRow({task, onLog, onShare}: {task: MyWorkTask; onLog: () => void; o
         <PointsChip points={task.myItem?.status === 'approved' ? task.myItem.points : task.points} muted={s !== 'approved'} />
       )}
     </li>
+  );
+}
+
+/**
+ * The one lifecycle as a tracker: Logged → Ongoing → In review → Finalized,
+ * each step with how long it took ("Logged 2h ago", "In review 1d 3h").
+ * A log sent back for a fix sits at Ongoing; resending re-enters In review.
+ */
+function StageTracker({item}: {item: WorkItem}) {
+  const stage = workStageOf(item.status);
+  const order: WorkStage[] = ['logged', 'ongoing', 'review', 'finalized'];
+  const at = order.indexOf(stage);
+  const stamp = (s: WorkStage) =>
+    s === 'logged'
+      ? item.loggedAt || item.createdAt
+      : s === 'ongoing'
+        ? item.ongoingAt || item.reviewedAt || item.updatedAt
+        : s === 'review'
+          ? item.submittedAt || item.updatedAt
+          : item.finalizedAt || item.reviewedAt || item.updatedAt;
+  return (
+    <ol className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1" aria-label={`Stage: ${WORK_STAGE_LABEL[stage]}`}>
+      {order.map((s, i) => {
+        const done = i < at;
+        const current = s === stage;
+        const ts = stamp(s);
+        return (
+          <li key={s} className="flex items-center gap-1.5">
+            {i > 0 && <span className={`h-px w-3 ${done || current ? 'bg-emerald-400' : 'bg-slate-200'}`} aria-hidden="true" />}
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                current
+                  ? 'bg-slate-900 text-white'
+                  : done
+                    ? 'bg-emerald-50 text-emerald-800'
+                    : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              {WORK_STAGE_LABEL[s]}
+              {(done || current) && ts && <span className="font-mono-num font-semibold opacity-80">{formatElapsed(ts)}</span>}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -884,7 +932,7 @@ function LeaderboardTab({detail, uid, admin}: {detail: BoardDetail; uid: string;
     (board.rules.minActiveDays || 0) > 0 || (board.rules.minApproved || 0) > 0
       ? `To qualify: ${[
           board.rules.minActiveDays ? `${board.rules.minActiveDays} active days` : '',
-          board.rules.minApproved ? `${board.rules.minApproved} approved tasks` : '',
+          board.rules.minApproved ? `${board.rules.minApproved} finalized tasks` : '',
         ]
           .filter(Boolean)
           .join(' and ')}.`
@@ -899,7 +947,7 @@ function LeaderboardTab({detail, uid, admin}: {detail: BoardDetail; uid: string;
               {board.cadence === 'ongoing' ? periodLabel(detail.currentPeriod) : 'Sprint standings'}
             </h2>
             <p className="text-xs text-slate-500">
-              {summary.totalPoints} pts earned · {summary.totalApproved} approved · {summary.activeToday} active today
+              {summary.totalPoints} pts earned · {summary.totalApproved} finalized · {summary.activeToday} active today
             </p>
           </div>
           <Trophy className="h-6 w-6 text-amber-500" />
@@ -929,7 +977,7 @@ function LeaderboardTab({detail, uid, admin}: {detail: BoardDetail; uid: string;
                     {s.member.team ? ` · ${s.member.team}` : ''}
                     {!s.qualifies ? ' · not qualified yet' : ''}
                     {(admin || s.member.id === uid) && s.pendingCount
-                      ? ` · ${s.pendingCount} pending${s.pendingPoints ? ` (+${s.pendingPoints} pts)` : ''}`
+                      ? ` · ${s.pendingCount} in review${s.pendingPoints ? ` (+${s.pendingPoints} pts)` : ''}`
                       : ''}
                   </p>
                   {s.badges.length > 0 && (
@@ -1136,12 +1184,12 @@ function ReviewCard({
   const member = board.members.find((m) => m.id === item.memberId);
   const [points, setPoints] = useState(String(suggested));
   const [note, setNote] = useState('');
-  const [mode, setMode] = useState<'changes' | 'reject' | null>(null);
+  const [mode, setMode] = useState<'sendback' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  async function decide(decision: 'approve' | 'reject' | 'changes') {
-    if (decision !== 'approve' && !note.trim()) {
+  async function decide(decision: 'finalize' | 'sendback') {
+    if (decision !== 'finalize' && !note.trim()) {
       setError('Add a short note so they know why.');
       return;
     }
@@ -1154,9 +1202,9 @@ function ReviewCard({
         item.id,
         decision,
         note.trim() || undefined,
-        decision === 'approve' && Number.isFinite(p) && p !== suggested ? p : undefined,
+        decision === 'finalize' && Number.isFinite(p) && p !== suggested ? p : undefined,
       );
-      toast(decision === 'approve' ? 'Work approved' : decision === 'reject' ? 'Work rejected' : 'Sent back for changes');
+      toast(decision === 'finalize' ? 'Work finalized' : 'Sent back to Ongoing');
       await onDone();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save');
@@ -1184,6 +1232,10 @@ function ReviewCard({
         </p>
       ) : null}
       <p className="mt-3 text-sm font-semibold text-slate-900">{item.title}</p>
+      <StageTracker item={item} />
+      <p className="mt-1 text-[11px] text-slate-500">
+        In review for {formatElapsed(stageStartedAt(item, 'review'))} · logged {formatElapsed(item.loggedAt || item.createdAt)}
+      </p>
       {item.note && <p className="mt-1 whitespace-pre-line text-sm text-slate-600">{item.note}</p>}
       {item.evidence?.map((ev) => (
         <a
@@ -1205,14 +1257,14 @@ function ReviewCard({
             onChange={(e) => setNote(e.target.value)}
             rows={2}
             autoFocus
-            placeholder={mode === 'changes' ? 'What should they fix?' : 'Why is this not approved?'}
+            placeholder="What should they fix?"
             className={inputCls}
           />
           <ErrorNote message={error} />
           <div className="flex gap-2">
             <button type="button" disabled={busy} onClick={() => void decide(mode)} className={`${primaryBtn} flex-1`}>
               {busy ? <Spinner /> : null}
-              {mode === 'changes' ? 'Send back' : 'Reject'}
+              Send back to Ongoing
             </button>
             <button type="button" onClick={() => { setMode(null); setError(''); }} className={secondaryBtn}>
               Cancel
@@ -1238,18 +1290,15 @@ function ReviewCard({
             <button
               type="button"
               disabled={busy}
-              onClick={() => void decide('approve')}
+              onClick={() => void decide('finalize')}
               className="ml-auto inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer spring-btn"
             >
-              {busy ? <Spinner /> : <Check className="h-4 w-4" />} Approve
+              {busy ? <Spinner /> : <Check className="h-4 w-4" />} Finalize
             </button>
           </div>
           <div className="flex gap-2">
-            <button type="button" onClick={() => setMode('changes')} className={`${secondaryBtn} flex-1 min-h-[40px]`}>
-              <Undo2 className="h-4 w-4" /> Ask for a fix
-            </button>
-            <button type="button" onClick={() => setMode('reject')} className={`${secondaryBtn} flex-1 min-h-[40px] text-rose-700`}>
-              <X className="h-4 w-4" /> Reject
+            <button type="button" onClick={() => setMode('sendback')} className={`${secondaryBtn} flex-1 min-h-[40px]`}>
+              <Undo2 className="h-4 w-4" /> Send back for a fix
             </button>
           </div>
         </div>

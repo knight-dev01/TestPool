@@ -8,10 +8,10 @@ import type {WorkItem, WorkPeriodRecord, WorkSprint, WorkSprintSummary} from '..
 type Row = (string | number)[];
 
 const STATUS: Record<WorkItem['status'], string> = {
-  pending: 'Waiting for review',
-  approved: 'Approved',
-  rejected: 'Not approved',
-  changes: 'Sent back',
+  pending: 'In review',
+  approved: 'Finalized',
+  rejected: 'Ongoing',
+  changes: 'Ongoing',
 };
 
 export function boardSheetTabs(

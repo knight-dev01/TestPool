@@ -836,9 +836,12 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
         ...(clientRef ? {clientRef} : {}),
         date,
         ...(evidence.length ? {evidence} : {}),
+        // Lifecycle: Logged now, (re)submitted for review in the same step.
         status: 'pending',
         points: 0,
         potentialPoints,
+        loggedAt: current?.loggedAt ?? now,
+        submittedAt: now,
         createdAt: current?.createdAt ?? now,
         updatedAt: now,
       };
@@ -903,8 +906,9 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
         ...(editPotential !== undefined ? {potentialPoints: editPotential} : {}),
         date,
         evidence: evidence.length ? evidence : undefined,
-        // Fixing a "changes asked" log sends it back for review.
+        // Fixing an Ongoing ("changes asked") log sends it back In review.
         status: 'pending',
+        submittedAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
     }, statsDelta);
@@ -935,9 +939,16 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
   app.post('/api/work/boards/:id/items/:itemId/review', deps.requireAuth, handle(async (req, res, db) => {
     const {board, user} = await loadBoard(db, req, true);
     const body = (req.body ?? {}) as {decision?: string; note?: unknown; points?: unknown};
-    const decision = body.decision;
-    if (decision !== 'approve' && decision !== 'reject' && decision !== 'changes') {
-      throw new WorkError(400, 'Choose approve, reject or ask for changes');
+    // One lifecycle: finalize (points count) or send back to Ongoing for a fix.
+    // 'approve'/'reject' are accepted as aliases so older clients keep working.
+    const rawDecision = body.decision;
+    const decision = rawDecision === 'approve' || rawDecision === 'finalize'
+      ? 'finalize'
+      : rawDecision === 'reject' || rawDecision === 'changes' || rawDecision === 'sendback'
+        ? 'sendback'
+        : '';
+    if (decision !== 'finalize' && decision !== 'sendback') {
+      throw new WorkError(400, 'Choose Finalize or Send back');
     }
     const existing = await db.getItem(board.id, String(req.params.itemId));
     if (!existing) throw new WorkError(404, 'Log not found');
@@ -945,7 +956,7 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
       throw new WorkError(403, 'Someone else has to review your own work');
     }
     const note = str(body.note, 1000);
-    if (decision !== 'approve' && !note) throw new WorkError(400, 'Add a short note so they know why');
+    if (decision !== 'finalize' && !note) throw new WorkError(400, 'Add a short note so they know why');
     // Points come from the task (or type × quantity) as they are now, unless the admin sets them.
     const task = existing.taskId ? await db.getTask(board.id, existing.taskId) : null;
     const type = board.workTypes.find((t) => t.id === existing.workTypeId);
@@ -963,19 +974,22 @@ export function registerWorkRoutes(app: Express, deps: WorkRouteDeps): void {
       : suggested;
     const item = await db.mutateItem(board.id, existing.id, existing.memberId, (current) => {
       if (!current) throw new WorkError(404, 'Log not found');
+      const nowIso = new Date().toISOString();
       return {
         ...current,
-        status: decision === 'approve' ? 'approved' : decision === 'reject' ? 'rejected' : 'changes',
-        points: decision === 'approve' ? points : 0,
+        // Stored status keeps the old names: approved=Finalized, changes=Ongoing.
+        status: decision === 'finalize' ? 'approved' : 'changes',
+        points: decision === 'finalize' ? points : 0,
         reviewerId: user.uid,
         reviewerName: user.name,
         reviewNote: note || undefined,
-        reviewedAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        reviewedAt: nowIso,
+        ...(decision === 'finalize' ? {finalizedAt: nowIso} : {ongoingAt: nowIso}),
+        updatedAt: nowIso,
       };
     }, statsDelta);
     const closed = new Set((await db.listPeriods(board.id)).map((p) => p.key));
-    if (decision === 'approve') await maybeSyncSheet(db, board.id);
+    if (decision === 'finalize') await maybeSyncSheet(db, board.id);
     res.json({
       item,
       // Reviewing work from a closed month changes all-time points, not that month's record.

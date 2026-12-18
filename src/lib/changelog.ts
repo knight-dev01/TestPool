@@ -10,6 +10,15 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.43.0',
+    title: 'One Lifecycle, Four QAT Numbers',
+    highlights: [
+      'A QA log now has exactly one journey — Logged → In review → Finalized, with “Fix needed” looping back — instead of overlapping Waiting/Approved/Rejected/Sent-back states. Points only count at Finalized, and QAT Done/Pts are worked out from those finalized logs.',
+      'The QAT sheet (admin and tester) now shows just four numbers per person: Total cases · Done so far · Done today · What left. Approving a log today counts today, even when the work was entered with yesterday’s date, so existing approved logs and points show up instead of reading zero.',
+      '“Confirm I’ve got it” is gone — clicking “Log this” is the receipt (and submitting confirms too). Light and dark mode were checked across the changed screens.',
+    ],
+  },
+  {
     version: 'v1.42.5',
     title: '“Log this” Confirms Receipt on the Click',
     highlights: [
@@ -795,6 +804,14 @@ export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
 
 /** Workpool (daily task boards) release history, newest first. */
 export const WORKPOOL_CHANGELOG: PlatformReleaseNote[] = [
+  {
+    version: 'v1.9.0',
+    title: 'Logged → Ongoing → In review → Finalized, With Time Counts',
+    highlights: [
+      'Every piece of work now follows one lifecycle: Logged, Ongoing, In review, Finalized. Sending work back puts it at Ongoing for a fix (the employee fixes and resends); points count only once Finalized. Old logs map onto the stages automatically — nothing to redo.',
+      'Each step is timed: cards show the tracker with how long each stage took (“Logged 2h ago”, “In review 1d 3h”), and reviewers see how long work has been waiting. Light and dark mode were checked across the changed screens.',
+    ],
+  },
   {
     version: 'v1.8.3',
     title: 'Deleted Logs Clean Up Drive, Pages Load Reliably',

@@ -750,11 +750,14 @@ export function UserPage({onNavigate}: UserPageProps) {
                         )}
                       </td>
                       <td className="py-3 px-4 text-right font-mono-num font-bold text-slate-900 whitespace-nowrap">
-                        {log.reviewStatus === 'rejected' ? (
-                          <span className="font-sans text-xs text-rose-700">Not approved</span>
-                        ) : log.reviewStatus === 'pending' || log.reviewStatus === 'changes' ? (
+                        {log.reviewStatus === 'rejected' || log.reviewStatus === 'changes' ? (
+                          <span className="font-sans text-xs text-sky-700">
+                            Fix needed{' '}
+                            <span className="font-mono-num text-slate-500">+{log.xp}</span>
+                          </span>
+                        ) : log.reviewStatus === 'pending' ? (
                           <span className="font-sans text-xs text-amber-700">
-                            {log.reviewStatus === 'changes' ? 'Please fix' : 'Waiting'}{' '}
+                            In review{' '}
                             <span className="font-mono-num text-slate-500">+{log.xp}</span>
                           </span>
                         ) : (

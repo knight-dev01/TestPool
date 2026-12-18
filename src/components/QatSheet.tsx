@@ -144,10 +144,10 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
           <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
             <tr>
               <th className="py-2.5 px-3 text-left">Tester</th>
-              <th className={th} title="Brought forward + new cases today; hover a value for the breakdown">Available</th>
-              <th className={th} title="Assigned cases approved today (own cases shown underneath)">Done today</th>
-              <th className={th} title="Assigned cases logged, waiting for your review">Waiting</th>
-              <th className={th} title="Available − Done: moves to tomorrow">Carried Forward</th>
+              <th className={th} title="All cases assigned to this tester up to this day">Total cases</th>
+              <th className={th} title="Assigned cases finalized (approved) up to this day">Done so far</th>
+              <th className={th} title="Assigned cases finalized today (own cases shown underneath)">Done today</th>
+              <th className={th} title="Total − Done so far: simply what is left to do">What left</th>
               {showPF && <th className={th}>Pass / Fail</th>}
               <th className="py-2.5 px-3 text-left">Remark</th>
               <th className={th}>Pts Earned</th>
@@ -158,18 +158,18 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
             {rows.map((r) => (
               <tr key={r.testerId}>
                 <td className="py-2.5 px-3 font-semibold text-slate-900 whitespace-nowrap">{r.name}</td>
-                <td className={td} title={`Brought forward ${r.broughtForward} + ${r.additions} new · ${r.qatCount} assigned in total`}>
-                  <span className="font-bold">{r.available}</span>
+                <td className={td} title={`${r.broughtForward} carried forward + ${r.additions} new today`}>
+                  <span className="font-bold">{r.qatCount}</span>
                   <span className="block text-[10px] font-normal text-slate-500">
                     {r.broughtForward} carried + {r.additions} new
                   </span>
                 </td>
+                <td className={`${td} font-bold text-emerald-700`}>{r.doneToDate}</td>
                 <td className={`${td} text-emerald-700`}>
                   <span className="font-bold">{r.done}</span>
                   {r.extras > 0 && <span className="block text-[10px] font-normal text-slate-500">+{r.extras} own</span>}
                 </td>
-                <td className={`${td} ${r.waiting ? 'text-amber-700 font-semibold' : ''}`}>{r.waiting || '—'}</td>
-                <td className={`${td} ${r.carriedForward ? 'text-amber-700' : ''}`}>{r.carriedForward}</td>
+                <td className={`${td} ${r.leftToDo ? 'text-amber-700 font-semibold' : ''}`}>{r.leftToDo}</td>
                 {showPF && (
                   <td className={td} title={`${r.pass} passes · ${r.fail} fails (approved today)`}>
                     <span className="text-emerald-700">{r.pass}</span>
@@ -219,9 +219,6 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
                         </span>
                         {r.completion}%
                       </span>
-                      <span className="font-mono-num text-[10px] font-semibold text-slate-500">
-                        {r.doneToDate} / {r.qatCount} done so far
-                      </span>
                       {r.completion >= 100 ? (
                         <span className="rounded-full bg-emerald-100 px-1.5 py-px text-[9px] font-bold text-emerald-800">Complete</span>
                       ) : r.completion < overview.expected - 10 ? (
@@ -238,15 +235,15 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
           <tfoot className="bg-slate-50 font-bold">
             <tr>
               <td className="py-2.5 px-3">Total</td>
-              <td className={td} title={`Brought forward ${total.bf} + ${total.add} new · ${total.qat} assigned in total`}>{total.av}</td>
+              <td className={td} title={`${total.bf} carried forward + ${total.add} new today`}>{total.qat}</td>
+              <td className={td}>{rows.reduce((n, r) => n + r.doneToDate, 0)}</td>
               <td className={td}>
                 {total.done}
                 {rows.some((r) => r.extras > 0) && (
                   <span className="block text-[10px] font-normal text-slate-500">+{rows.reduce((n, r) => n + r.extras, 0)} own</span>
                 )}
               </td>
-              <td className={td}>{rows.reduce((n, r) => n + r.waiting, 0)}</td>
-              <td className={td}>{total.cf}</td>
+              <td className={td}>{rows.reduce((n, r) => n + r.leftToDo, 0)}</td>
               {showPF && (
                 <td className={td}>
                   <span className="text-emerald-700">{total.pass}</span>

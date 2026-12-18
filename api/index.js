@@ -721,6 +721,13 @@ function findMissingLogField(rules, values) {
 }
 
 // src/lib/qat.ts
+function logCountDay(l) {
+  if (l.reviewedAt) {
+    const d = new Date(l.reviewedAt);
+    if (!Number.isNaN(d.getTime())) return getLocalDateString(d);
+  }
+  return l.date;
+}
 function assignedDay(c, assignedOn) {
   return assignedOn && assignedOn > c.startDate ? assignedOn : c.startDate;
 }
@@ -756,9 +763,9 @@ function caseKeyOf(log, tasks) {
 }
 function firstDoneByCase(logs, tasks, keyOf = (l) => caseKeyOf(l, tasks)) {
   const byCase = /* @__PURE__ */ new Map();
-  for (const l of [...logs].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt))) {
+  for (const l of [...logs].sort((a, b) => logCountDay(a).localeCompare(logCountDay(b)) || a.createdAt.localeCompare(b.createdAt))) {
     const key = keyOf(l);
-    if (!byCase.has(key)) byCase.set(key, { date: l.date, log: l });
+    if (!byCase.has(key)) byCase.set(key, { date: logCountDay(l), log: l });
   }
   return byCase;
 }
@@ -802,7 +809,7 @@ function qatRowsForDay(c, day) {
     const additions = assignedUpTo(day) - (day <= c.startDate ? 0 : assignedUpTo(prev));
     const available = broughtForward + additions;
     const done = doneAssignedOn;
-    const dayLogs = approved.filter((l) => l.date === day);
+    const dayLogs = approved.filter((l) => logCountDay(l) === day);
     const qatCount = assignedUpTo(day);
     return {
       testerId: t.id,
@@ -823,6 +830,8 @@ function qatRowsForDay(c, day) {
       completion: qatCount > 0 ? Math.min(100, Math.round(doneUpTo(day) / qatCount * 100)) : null,
       extras: doneOn.filter(([k]) => !isAssigned(k)).length,
       doneToDate: doneUpTo(day),
+      /** Cases still to do: assigned so far minus done so far (never below 0). */
+      leftToDo: Math.max(0, qatCount - doneUpTo(day)),
       waiting: waitingKeys.size,
       logged: c.logs.filter((l) => l.testerId === t.id && l.date === day && l.reviewStatus !== "rejected").length
     };
@@ -892,6 +901,21 @@ function generateId(prefix) {
   return `${prefix}-${Date.now().toString(36)}-${rand}`;
 }
 
+// src/types/work.ts
+function workStageOf(status) {
+  switch (status) {
+    case "approved":
+      return "finalized";
+    case "pending":
+      return "review";
+    case "changes":
+    case "rejected":
+      return "ongoing";
+    default:
+      return "logged";
+  }
+}
+
 // src/lib/work.ts
 var WORK_LIMITS = {
   maxMembers: 200,
@@ -945,19 +969,18 @@ function applyItemToStats(stats, item, sign, today = getLocalDateString()) {
     if (v > 0) rec[key] = v;
     else delete rec[key];
   };
-  if (item.status === "approved") {
+  const stage = workStageOf(item.status);
+  if (stage === "finalized") {
     next.approvedPoints = Math.max(0, next.approvedPoints + sign * item.points);
     next.approvedCount = Math.max(0, next.approvedCount + sign);
     bump(next.byType, item.workTypeId, sign * item.quantity);
     bump(next.dayPoints, item.date, sign * item.points);
     bump(next.dayApproved, item.date, sign);
-  } else if (item.status === "pending" || item.status === "changes") {
+  } else if (stage === "review") {
     next.pendingCount = Math.max(0, next.pendingCount + sign);
     next.pendingPoints = Math.max(0, next.pendingPoints + sign * (item.potentialPoints || 0));
-  } else if (item.status === "rejected") {
-    next.rejectedCount = Math.max(0, next.rejectedCount + sign);
   }
-  if (item.status !== "rejected") bump(next.days, item.date, sign);
+  bump(next.days, item.date, sign);
   if (sign === 1) next.lastActivityAt = item.updatedAt;
   const cutoff = addDaysToDateStr(today, -WORK_LIMITS.historyDays);
   for (const rec of [next.days, next.dayPoints, next.dayApproved]) {
@@ -2310,10 +2333,10 @@ async function writeTabsToSpreadsheet(spreadsheetId, token, tabs) {
 
 // server/workSheets.ts
 var STATUS = {
-  pending: "Waiting for review",
-  approved: "Approved",
-  rejected: "Not approved",
-  changes: "Sent back"
+  pending: "In review",
+  approved: "Finalized",
+  rejected: "Ongoing",
+  changes: "Ongoing"
 };
 function boardSheetTabs(board, summary, items, periods) {
   const prefix = campaignTabPrefix(board.name);
@@ -3010,9 +3033,12 @@ function registerWorkRoutes(app, deps) {
         ...clientRef ? { clientRef } : {},
         date,
         ...evidence.length ? { evidence } : {},
+        // Lifecycle: Logged now, (re)submitted for review in the same step.
         status: "pending",
         points: 0,
         potentialPoints,
+        loggedAt: current?.loggedAt ?? now,
+        submittedAt: now,
         createdAt: current?.createdAt ?? now,
         updatedAt: now
       };
@@ -3068,8 +3094,9 @@ function registerWorkRoutes(app, deps) {
         ...editPotential !== void 0 ? { potentialPoints: editPotential } : {},
         date,
         evidence: evidence.length ? evidence : void 0,
-        // Fixing a "changes asked" log sends it back for review.
+        // Fixing an Ongoing ("changes asked") log sends it back In review.
         status: "pending",
+        submittedAt: (/* @__PURE__ */ new Date()).toISOString(),
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       };
     }, statsDelta);
@@ -3096,9 +3123,10 @@ function registerWorkRoutes(app, deps) {
   app.post("/api/work/boards/:id/items/:itemId/review", deps.requireAuth, handle(async (req, res, db) => {
     const { board, user } = await loadBoard(db, req, true);
     const body = req.body ?? {};
-    const decision = body.decision;
-    if (decision !== "approve" && decision !== "reject" && decision !== "changes") {
-      throw new WorkError(400, "Choose approve, reject or ask for changes");
+    const rawDecision = body.decision;
+    const decision = rawDecision === "approve" || rawDecision === "finalize" ? "finalize" : rawDecision === "reject" || rawDecision === "changes" || rawDecision === "sendback" ? "sendback" : "";
+    if (decision !== "finalize" && decision !== "sendback") {
+      throw new WorkError(400, "Choose Finalize or Send back");
     }
     const existing = await db.getItem(board.id, String(req.params.itemId));
     if (!existing) throw new WorkError(404, "Log not found");
@@ -3106,7 +3134,7 @@ function registerWorkRoutes(app, deps) {
       throw new WorkError(403, "Someone else has to review your own work");
     }
     const note = str(body.note, 1e3);
-    if (decision !== "approve" && !note) throw new WorkError(400, "Add a short note so they know why");
+    if (decision !== "finalize" && !note) throw new WorkError(400, "Add a short note so they know why");
     const task = existing.taskId ? await db.getTask(board.id, existing.taskId) : null;
     const type = board.workTypes.find((t) => t.id === existing.workTypeId);
     let approvedBefore = 0;
@@ -3117,19 +3145,22 @@ function registerWorkRoutes(app, deps) {
     const points = body.points !== void 0 && body.points !== null && body.points !== "" ? int(body.points, 0, 1e5, suggested) : suggested;
     const item = await db.mutateItem(board.id, existing.id, existing.memberId, (current) => {
       if (!current) throw new WorkError(404, "Log not found");
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       return {
         ...current,
-        status: decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "changes",
-        points: decision === "approve" ? points : 0,
+        // Stored status keeps the old names: approved=Finalized, changes=Ongoing.
+        status: decision === "finalize" ? "approved" : "changes",
+        points: decision === "finalize" ? points : 0,
         reviewerId: user.uid,
         reviewerName: user.name,
         reviewNote: note || void 0,
-        reviewedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        reviewedAt: nowIso,
+        ...decision === "finalize" ? { finalizedAt: nowIso } : { ongoingAt: nowIso },
+        updatedAt: nowIso
       };
     }, statsDelta);
     const closed = new Set((await db.listPeriods(board.id)).map((p) => p.key));
-    if (decision === "approve") await maybeSyncSheet(db, board.id);
+    if (decision === "finalize") await maybeSyncSheet(db, board.id);
     res.json({
       item,
       // Reviewing work from a closed month changes all-time points, not that month's record.

@@ -96,10 +96,12 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
   );
   const [testerFilter, setTesterFilter] = useState(() => readParam('tester') ?? 'all');
   const [moduleFilter, setModuleFilter] = useState(() => readParam('module') ?? 'all');
-  // Review queue filter; opens on "Waiting" when anything is waiting.
-  const [reviewFilter, setReviewFilter] = useState<'auto' | 'all' | 'pending' | 'approved' | 'rejected' | 'changes'>(() =>
-    readChoice('review', ['auto', 'all', 'pending', 'approved', 'rejected', 'changes'] as const, 'auto'),
-  );
+  // One lifecycle filter: In review / Finalized / Fix needed. Legacy URL
+  // values (rejected/changes) still read, folded into "fix".
+  const [reviewFilter, setReviewFilter] = useState<'auto' | 'all' | 'pending' | 'approved' | 'fix'>(() => {
+    const v = readChoice('review', ['auto', 'all', 'pending', 'approved', 'rejected', 'changes', 'fix'] as const, 'auto');
+    return v === 'rejected' || v === 'changes' ? 'fix' : v;
+  });
   const [deleteTarget, setDeleteTarget] = useState<TestLog | null>(null);
   // Bulk delete: ids of selected logs in the current table view.
   const [selectedLogIds, setSelectedLogIds] = useState<Set<string>>(new Set());
@@ -196,12 +198,23 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
   }, [campaign, sharingMode, overridesDraft]);
 
   const reviewCounts = useMemo(() => {
-    const c = {pending: 0, approved: 0, rejected: 0, changes: 0};
-    for (const l of campaign?.logs ?? []) c[l.reviewStatus || 'approved'] += 1;
+    // One lifecycle: In review / Finalized / Fix needed (rejected+changes both fix).
+    const c = {pending: 0, approved: 0, fix: 0};
+    for (const l of campaign?.logs ?? []) {
+      const s = l.reviewStatus || 'approved';
+      if (s === 'pending') c.pending += 1;
+      else if (s === 'approved') c.approved += 1;
+      else c.fix += 1;
+    }
     return c;
   }, [campaign]);
   const effectiveReviewFilter =
     reviewFilter === 'auto' ? (reviewCounts.pending > 0 ? 'pending' : 'all') : reviewFilter;
+  const matchesReview = (l: TestLog, f: string) => {
+    const s = l.reviewStatus || 'approved';
+    if (f === 'fix') return s === 'changes' || s === 'rejected';
+    return s === f;
+  };
 
   const moduleOptions = useMemo(() => {
     const mods = new Set<string>();
@@ -219,7 +232,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     const byReview =
       effectiveReviewFilter === 'all'
         ? campaign.logs
-        : campaign.logs.filter((l) => (l.reviewStatus || 'approved') === effectiveReviewFilter);
+        : campaign.logs.filter((l) => matchesReview(l, effectiveReviewFilter));
     const sorted = [...byReview].sort((a, b) =>
       effectiveReviewFilter === 'pending' ? a.createdAt.localeCompare(b.createdAt) : b.createdAt.localeCompare(a.createdAt),
     );
@@ -1056,10 +1069,9 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
           <div className="mb-3 flex flex-wrap items-center gap-2">
             {(
               [
-                ['pending', 'Waiting', reviewCounts.pending],
-                ['approved', 'Approved', reviewCounts.approved],
-                ['changes', 'Sent back', reviewCounts.changes],
-                ['rejected', 'Rejected', reviewCounts.rejected],
+                ['pending', 'In review', reviewCounts.pending],
+                ['approved', 'Finalized', reviewCounts.approved],
+                ['fix', 'Fix needed', reviewCounts.fix],
                 ['all', 'All', campaign.logs.length],
               ] as const
             ).map(([key, label, n]) => (
@@ -1088,7 +1100,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                 className="ml-auto min-h-[36px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Check className="w-3.5 h-3.5" />
-                {busyId === 'approve-all' ? 'Approving…' : `Approve all waiting (${reviewCounts.pending})`}
+                {busyId === 'approve-all' ? 'Finalizing…' : `Finalize all in review (${reviewCounts.pending})`}
               </button>
             )}
           </div>
@@ -1098,7 +1110,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
             </p>
           )}
           <p className="mb-3 text-[11px] text-slate-500">
-            Only approved logs count for points and payouts. Logs from before reviews were added count as approved.
+            Only finalized logs count for points and payouts. Logs from before reviews were added count as finalized.
           </p>
           <div className="mb-4">
             <TestCaseFilterBar
@@ -1429,10 +1441,10 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                                   type="button"
                                   disabled={busyId === log.id}
                                   onClick={() => void handleReview(log, 'approve', '')}
-                                  title="Approve: counts for points"
+                                  title="Finalize: counts for points"
                                   className="min-h-[36px] px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                                 >
-                                  <Check className="w-3.5 h-3.5" /> Approve
+                                  <Check className="w-3.5 h-3.5" /> Finalize
                                 </button>
                               )}
                               <button
@@ -2243,36 +2255,27 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
                   maxLength={1000}
                 />
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     disabled={busyId === previewLog.id}
                     onClick={() => void handleReview(previewLog, 'approve', commentDraft)}
                     className="min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
-                    <Check className="w-4 h-4" /> Approve
+                    <Check className="w-4 h-4" /> Finalize
                   </button>
                   <button
                     type="button"
                     disabled={busyId === previewLog.id}
                     onClick={() => void handleReview(previewLog, 'changes', commentDraft)}
-                    title="Uses the response above as what to fix"
+                    title="Uses the response above as what to fix; the tester can fix and resend"
                     className="min-h-[42px] rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900 text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-50"
                   >
-                    Send back
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyId === previewLog.id}
-                    onClick={() => void handleReview(previewLog, 'reject', commentDraft)}
-                    title="Uses the response above as the reason"
-                    className="min-h-[42px] rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-50"
-                  >
-                    Reject
+                    Send back for fix
                   </button>
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Send back and Reject use what you wrote above as the reason. Approving moves you to the next waiting log.
+                  Send back uses what you wrote above as what to fix. Finalizing moves you to the next log in review.
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -2378,13 +2381,13 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
   );
 }
 
-/** Review state of a QA log (no status = from before reviews, counted as approved). */
+/** Lifecycle stage of a QA log (no status = from before reviews, finalized). */
 function ReviewBadge({status}: {status?: TestLog['reviewStatus']}) {
   const map = {
-    pending: ['Waiting', 'bg-amber-50 text-amber-800 border-amber-200'],
-    approved: ['Approved', 'bg-emerald-50 text-emerald-800 border-emerald-200'],
-    rejected: ['Rejected', 'bg-rose-50 text-rose-700 border-rose-200'],
-    changes: ['Sent back', 'bg-sky-50 text-sky-800 border-sky-200'],
+    pending: ['In review', 'bg-amber-50 text-amber-800 border-amber-200'],
+    approved: ['Finalized', 'bg-emerald-50 text-emerald-800 border-emerald-200'],
+    rejected: ['Fix needed', 'bg-sky-50 text-sky-800 border-sky-200'],
+    changes: ['Fix needed', 'bg-sky-50 text-sky-800 border-sky-200'],
   } as const;
   const [label, cls] = map[status || 'approved'];
   return <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${cls}`}>{label}</span>;

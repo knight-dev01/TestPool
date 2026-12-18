@@ -39,7 +39,7 @@ export function DayFlowBar({
         <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-emerald-500" />Done <strong className="font-mono-num">{done}</strong></span>
         <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-400" />Waiting <strong className="font-mono-num">{wait}</strong></span>
         <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-slate-300" />Still to do <strong className="font-mono-num">{rest}</strong></span>
-        <span className="text-slate-400">Carried to tomorrow: <strong className="font-mono-num text-slate-600">{carried}</strong></span>
+        <span className="text-slate-400">Left today: <strong className="font-mono-num text-slate-600">{carried}</strong></span>
       </p>
     </div>
   );
@@ -80,12 +80,11 @@ export function QatOverviewCard({overview, day}: {overview: QatOverview; day: st
             <div className="h-full rounded-full bg-emerald-500" style={{width: `${overview.completion}%`}} />
             <div className="absolute top-0 h-full w-0.5 bg-slate-500" style={{left: `${overview.expected}%`}} title="Expected by this day" />
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-            {stat('Assigned', overview.assigned)}
-            {stat('Done (approved)', overview.done, 'text-emerald-700')}
-            {stat('Waiting review', overview.waiting, overview.waiting ? 'text-amber-700' : 'text-slate-900')}
-            {stat('Carried forward', overview.carriedForward, overview.carriedForward ? 'text-amber-700' : 'text-slate-900')}
-            {stat('Completion', `${overview.completion}%`)}
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {stat('Total cases', overview.assigned)}
+            {stat('Done so far', overview.done, 'text-emerald-700')}
+            {stat('Done today', overview.doneToday, 'text-emerald-700')}
+            {stat('What left', overview.leftToDo, overview.leftToDo ? 'text-amber-700' : 'text-slate-900')}
           </div>
           <div className="mt-3">
             <p className="mb-1.5 text-xs text-slate-600">
@@ -128,7 +127,7 @@ export function QatHelp() {
       </dl>
       <p className="mt-3 text-xs text-slate-500">
         Status compares % Completion with how much of the campaign has gone by: within 10 points is on track, more is behind.
-        Everything is worked out from imported or assigned cases and approved logs; nobody types the numbers in.
+        Everything is worked out from imported or assigned cases and finalized logs; nobody types the numbers in.
         The screen shows the essentials; the CSV and Google Sheet export every column (QAT Count, Logged, Own Cases included).
       </p>
     </details>
@@ -138,11 +137,11 @@ export function QatHelp() {
 /** One QAT row as label/value pairs (phone-friendly). */
 function RowList({row}: {row: QatRow}) {
   const items: [string, string | number, string?][] = [
-    ['Available', row.available],
+    ['Total cases', row.qatCount],
+    ['Done so far', row.doneToDate, 'text-emerald-700'],
     ['Done today', row.done, 'text-emerald-700'],
-    ['Done so far', `${row.doneToDate} / ${row.qatCount}`, 'text-emerald-700'],
+    ['What left', row.leftToDo, row.leftToDo ? 'text-amber-700' : undefined],
     ['Waiting', row.waiting, row.waiting ? 'text-amber-700' : undefined],
-    ['Carried Forward', row.carriedForward, row.carriedForward ? 'text-amber-700' : undefined],
     ['Pass / Fail', `${row.pass} / ${row.fail}`],
     ['Pts Earned', row.points],
   ];
@@ -199,18 +198,10 @@ export function MyQatSheet({campaign, testerId}: {campaign: Campaign; testerId: 
         <>
           <div className="mb-1 flex items-center justify-between text-xs">
             <span className="font-semibold text-slate-600">{day === today ? 'Today' : day}</span>
-            <span className="font-mono-num font-bold text-emerald-700">
-              {row.doneToDate} / {row.qatCount} done so far · {row.completion ?? 0}% complete
-            </span>
+            <span className="font-mono-num font-bold text-emerald-700">{row.completion ?? 0}% complete</span>
           </div>
           <div className="mb-3 h-2 overflow-hidden rounded-full bg-slate-200">
             <div className="h-full rounded-full bg-emerald-500" style={{width: `${row.completion ?? 0}%`}} />
-          </div>
-          <div className="mb-3 rounded-xl bg-white px-3 py-2.5">
-            <p className="mb-1.5 text-[11px] font-semibold text-slate-600">
-              Today: {row.broughtForward} brought forward + {row.additions} new = {row.available} available
-            </p>
-            <DayFlowBar available={row.available} done={row.done} waiting={row.waiting} carried={row.carriedForward} />
           </div>
           <RowList row={row} />
           {row.remark && (

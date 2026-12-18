@@ -23,8 +23,10 @@ import type {
   WorkLevel,
   WorkSprint,
   WorkSprintSummary,
+  WorkStage,
   WorkStanding,
 } from '../types/work.ts';
+import {workStageOf} from '../types/work.ts';
 
 export const WORK_LIMITS = {
   maxMembers: 200,
@@ -100,19 +102,21 @@ export function applyItemToStats(
     if (v > 0) rec[key] = v;
     else delete rec[key];
   };
-  if (item.status === 'approved') {
+  // Points count only at Finalized. In review shows as pending points;
+  // Logged/Ongoing (incl. old rejected/changes) counts as an active day but
+  // earns nothing until finalized.
+  const stage = workStageOf(item.status);
+  if (stage === 'finalized') {
     next.approvedPoints = Math.max(0, next.approvedPoints + sign * item.points);
     next.approvedCount = Math.max(0, next.approvedCount + sign);
     bump(next.byType, item.workTypeId, sign * item.quantity);
     bump(next.dayPoints, item.date, sign * item.points);
     bump(next.dayApproved, item.date, sign);
-  } else if (item.status === 'pending' || item.status === 'changes') {
+  } else if (stage === 'review') {
     next.pendingCount = Math.max(0, next.pendingCount + sign);
     next.pendingPoints = Math.max(0, next.pendingPoints + sign * (item.potentialPoints || 0));
-  } else if (item.status === 'rejected') {
-    next.rejectedCount = Math.max(0, next.rejectedCount + sign);
   }
-  if (item.status !== 'rejected') bump(next.days, item.date, sign);
+  bump(next.days, item.date, sign);
   if (sign === 1) next.lastActivityAt = item.updatedAt;
 
   // Keep everyday boards' stats docs small: drop per-day history past the limit.
@@ -128,6 +132,37 @@ export function statsFromItems(memberId: string, items: WorkItem[], today?: stri
   return items
     .filter((i) => i.memberId === memberId)
     .reduce((s, i) => applyItemToStats(s, i, 1, today), emptyStats(memberId));
+}
+
+/**
+ * When the log entered its current stage (the time count's start). Falls
+ * back through the stored timestamps so older logs still get a sensible
+ * start: finalized→reviewedAt, review→submittedAt/updatedAt, ongoing→
+ * reviewedAt/updatedAt, always ending at createdAt.
+ */
+export function stageStartedAt(item: WorkItem, stage: WorkStage = workStageOf(item.status)): string {
+  switch (stage) {
+    case 'finalized':
+      return item.finalizedAt || item.reviewedAt || item.updatedAt || item.createdAt;
+    case 'review':
+      return item.submittedAt || item.updatedAt || item.createdAt;
+    case 'ongoing':
+      return item.ongoingAt || item.reviewedAt || item.updatedAt || item.createdAt;
+    default:
+      return item.loggedAt || item.createdAt;
+  }
+}
+
+/** Whole elapsed label between two instants: '45m', '3h 20m', '2d 4h'. */
+export function formatElapsed(fromIso: string, toIso: string = new Date().toISOString()): string {
+  const ms = Date.parse(toIso) - Date.parse(fromIso);
+  if (!Number.isFinite(ms) || ms <= 0) return 'just now';
+  const mins = Math.floor(ms / 60_000);
+  if (mins < 60) return `${Math.max(1, mins)}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ${mins % 60}m`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ${hours % 24}h`;
 }
 
 export function workLevel(points: number): WorkStanding['level'] {

@@ -1,6 +1,6 @@
 /**
  * QAT tracking sheet: one row per tester per day, worked out from the
- * assignments and approved logs, so the admin only has to look and approve.
+ * assignments and finalized logs, so the admin only has to look and approve.
  *
  *   QAT Count        all cases assigned to the tester up to that day
  *   Brought Forward  cases not done by the end of the day before
@@ -8,15 +8,57 @@
  *                    legacy manual "+ cases" numbers stay frozen and counted
  *                    so old days don't change, but can't be added any more)
  *   Available        Brought Forward + Additions
- *   Done             assigned cases approved that day (first approval only);
+ *   Done             assigned cases finalized that day (first approval only);
  *                    the tester's own extra cases are counted in `extras`
  *   Carried Forward  Available - assigned cases done (never below 0)
- *   Pass / Fail      approved, non-duplicate passes / bugs that day
- *   Points           approved points that day
+ *   Pass / Fail      finalized, non-duplicate passes / bugs that day
+ *   Points           finalized points that day
  *   % Completion     assigned cases done so far / cases assigned so far
+ *
+ * One lifecycle for a QA log: Logged → In review → Finalized, with
+ * "Fix needed" looping back to Logged. Old stored values map onto it:
+ * approved→Finalized, pending→In review, changes/rejected→Fix needed
+ * (rejected logs stay out of every count, as before).
  */
-import {addDaysToDateStr, calculateLogXp, isLogCounted} from './calculate.ts';
+import {addDaysToDateStr, calculateLogXp, getLocalDateString, isLogCounted} from './calculate.ts';
 import type {AssignedTask, Campaign, TestLog} from '../types/testpool.ts';
+
+/** One lifecycle for a QA log. Old stored values map onto it (see below). */
+export type LogStage = 'logged' | 'review' | 'finalized' | 'fix';
+
+/** Old reviewStatus → the single lifecycle stage. Missing status = approved long ago. */
+export function logStage(l: Pick<TestLog, 'reviewStatus'>): LogStage {
+  switch (l.reviewStatus) {
+    case 'pending':
+      return 'review';
+    case 'changes':
+    case 'rejected':
+      return 'fix';
+    case 'approved':
+    default:
+      return 'finalized';
+  }
+}
+
+export const LOG_STAGE_LABEL: Record<LogStage, string> = {
+  logged: 'Logged',
+  review: 'In review',
+  finalized: 'Finalized',
+  fix: 'Fix needed',
+};
+
+/**
+ * The day a log counts for QAT Done / Pts / Pass-Fail: the day it was
+ * finalized when we know it (reviewedAt), else its execution date — so
+ * approving today shows today, even for work entered as yesterday's.
+ */
+export function logCountDay(l: Pick<TestLog, 'date' | 'reviewedAt'>): string {
+  if (l.reviewedAt) {
+    const d = new Date(l.reviewedAt);
+    if (!Number.isNaN(d.getTime())) return getLocalDateString(d);
+  }
+  return l.date;
+}
 
 export interface QatRow {
   testerId: string;
@@ -37,6 +79,8 @@ export interface QatRow {
   extras: number;
   /** Assigned cases approved up to and including this day. */
   doneToDate: number;
+  /** Assigned so far minus done so far: simply what is left to do. */
+  leftToDo: number;
   /** Assigned cases logged but still waiting for the admin's review. */
   waiting: number;
   /** Everything the tester logged for that day, approved or not (rejected excluded). */
@@ -109,16 +153,16 @@ export function caseKeyOf(
   return `title:${title}`;
 }
 
-/** First approval date of each test case (repeat logs don't count twice). */
+/** First finalize date of each test case (repeat logs don't count twice). */
 function firstDoneByCase(
   logs: TestLog[],
   tasks: CaseTask[],
   keyOf: (l: TestLog) => string = (l) => caseKeyOf(l, tasks),
 ): Map<string, {date: string; log: TestLog}> {
   const byCase = new Map<string, {date: string; log: TestLog}>();
-  for (const l of [...logs].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt))) {
+  for (const l of [...logs].sort((a, b) => logCountDay(a).localeCompare(logCountDay(b)) || a.createdAt.localeCompare(b.createdAt))) {
     const key = keyOf(l);
-    if (!byCase.has(key)) byCase.set(key, {date: l.date, log: l});
+    if (!byCase.has(key)) byCase.set(key, {date: logCountDay(l), log: l});
   }
   return byCase;
 }
@@ -190,7 +234,7 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
       const additions = assignedUpTo(day) - (day <= c.startDate ? 0 : assignedUpTo(prev));
       const available = broughtForward + additions;
       const done = doneAssignedOn;
-      const dayLogs = approved.filter((l) => l.date === day);
+      const dayLogs = approved.filter((l) => logCountDay(l) === day);
       const qatCount = assignedUpTo(day);
       return {
         testerId: t.id,
@@ -211,6 +255,8 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
         completion: qatCount > 0 ? Math.min(100, Math.round((doneUpTo(day) / qatCount) * 100)) : null,
         extras: doneOn.filter(([k]) => !isAssigned(k)).length,
         doneToDate: doneUpTo(day),
+        /** Cases still to do: assigned so far minus done so far (never below 0). */
+        leftToDo: Math.max(0, qatCount - doneUpTo(day)),
         waiting: waitingKeys.size,
         logged: c.logs.filter((l) => l.testerId === t.id && l.date === day && l.reviewStatus !== 'rejected').length,
       };
@@ -275,6 +321,8 @@ export interface QatOverview {
   status: QatStatus;
   /** Testers more than 10 points behind the expected %. */
   behind: {testerId: string; name: string; completion: number}[];
+  /** Assigned so far minus done so far, team-wide: simply what is left. */
+  leftToDo: number;
 }
 
 const dayIndex = (from: string, to: string) =>
@@ -309,6 +357,7 @@ export function qatOverview(rows: QatRow[], c: {startDate: string; endDate?: str
     behind: rows
       .filter((r) => r.completion !== null && r.completion < 100 && r.completion < expected - 10)
       .map((r) => ({testerId: r.testerId, name: r.name, completion: r.completion as number})),
+    leftToDo: rows.reduce((n, r) => n + r.leftToDo, 0),
   };
 }
 

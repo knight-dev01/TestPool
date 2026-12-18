@@ -31,7 +31,7 @@ import {
   rememberTaskForLog,
 } from '../components/Assignments.tsx';
 import {AppPreviewCard} from '../components/AppPreviewCard.tsx';
-import {confirmCaseApi, refreshAppPreviewApi, replyToAdminApi, startCampaignApi} from '../lib/api.ts';
+import {refreshAppPreviewApi, replyToAdminApi, startCampaignApi} from '../lib/api.ts';
 import {DuplicatePill, ResultPill, SeverityPill} from '../components/Indicators.tsx';
 import {CampaignActivityBar} from '../components/CampaignActivityBar.tsx';
 import {BadgeIcon, LevelIcon} from '../components/GameIcons.tsx';
@@ -733,12 +733,10 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                               className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
                                 l.reviewStatus === 'approved'
                                   ? 'bg-emerald-100 text-emerald-800'
-                                  : l.reviewStatus === 'rejected'
-                                    ? 'bg-rose-100 text-rose-700'
-                                    : 'bg-sky-100 text-sky-800'
+                                  : 'bg-sky-100 text-sky-800'
                               }`}
                             >
-                              {l.reviewStatus === 'approved' ? 'Approved' : l.reviewStatus === 'rejected' ? 'Not approved' : 'Please fix'}
+                              {l.reviewStatus === 'approved' ? 'Finalized' : 'Fix needed'}
                             </span>
                           )}
                           {l.severity === 'Improvement' && l.accepted && (
@@ -822,15 +820,6 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
               campaign={campaign}
               testerId={campaign.testers.find((t) => t.userId === user?.uid)?.id}
               onCampaignUpdated={setCampaign}
-              onConfirmTask={async (task) => {
-                try {
-                  setCampaign(await confirmCaseApi(campaign.id, task.id));
-                  toast('Case confirmed — thank you');
-                } catch (err) {
-                  setError(err instanceof Error ? err.message : 'Could not confirm the case');
-                  throw err;
-                }
-              }}
               onLogTask={(task) => {
                 rememberTaskForLog(campaign.id, task);
                 onNavigate(`/campaign/${campaign.id}/log`);
@@ -975,7 +964,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
               </div>
               {(myStanding?.pendingXp ?? 0) > 0 && (
                 <div className="text-[11px] text-slate-500 mt-0.5">
-                  +{myStanding!.pendingXp} pts waiting for review
+                  +{myStanding!.pendingXp} pts in review
                 </div>
               )}
             </div>
@@ -1343,11 +1332,14 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                           </div>
 
                           <div className="shrink-0 text-left sm:text-right">
-                            {log.reviewStatus === 'rejected' ? (
-                              <div className="text-xs font-bold text-rose-700">Not approved</div>
-                            ) : log.reviewStatus === 'pending' || log.reviewStatus === 'changes' ? (
+                            {log.reviewStatus === 'rejected' || log.reviewStatus === 'changes' ? (
+                              <div className="text-xs font-bold text-sky-700">
+                                Fix needed
+                                <span className="font-mono-num font-semibold text-slate-500"> · +{log.xp} Pts</span>
+                              </div>
+                            ) : log.reviewStatus === 'pending' ? (
                               <div className="text-xs font-bold text-amber-700">
-                                {log.reviewStatus === 'changes' ? 'Please fix' : 'Waiting for review'}
+                                In review
                                 <span className="font-mono-num font-semibold text-slate-500"> · +{log.xp} Pts</span>
                               </div>
                             ) : (
