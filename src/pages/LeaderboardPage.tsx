@@ -22,6 +22,7 @@ import {
 } from '../lib/calculate.ts';
 import {useMoneyHidden} from '../lib/money.ts';
 import {getCachedCampaign} from '../lib/storage.ts';
+import {useLiveRefresh} from '../lib/useLiveRefresh.ts';
 import type {Campaign} from '../types/testpool.ts';
 
 interface LeaderboardPageProps {
@@ -60,11 +61,8 @@ export function LeaderboardPage({
 
   useEffect(() => {
     void loadCampaign(true);
-    const timer = window.setInterval(() => {
-      void loadCampaign(true);
-    }, 30_000);
-    return () => window.clearInterval(timer);
   }, [loadCampaign]);
+  useLiveRefresh(() => loadCampaign(true));
 
   const summary = useMemo(
     () => (campaign ? calculateCampaignSummary(campaign) : null),

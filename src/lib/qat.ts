@@ -150,6 +150,42 @@ export function caseKeyOf(
   return `title:${norm(log.testTitle || '')}`;
 }
 
+/**
+ * The case key of each log for one tester, exactly as the QAT sheet sees it:
+ * a case's saved link (task.logId) first, then caseKeyOf. Every screen uses
+ * this, so the sheet, the tester's card and the admin's badges agree.
+ */
+export function makeKeyOfLog(tasks: Pick<AssignedTask, 'id' | 'title' | 'caseId' | 'assignedOn' | 'sourceCaseId' | 'logId'>[]): (l: TestLog) => string {
+  const linkedTaskByLogId = new Map<string, string>();
+  for (const task of tasks) if (task.logId) linkedTaskByLogId.set(task.logId, task.id);
+  return (l) => (linkedTaskByLogId.has(l.id) ? `task:${linkedTaskByLogId.get(l.id)}` : caseKeyOf(l, tasks));
+}
+
+/**
+ * Each assigned case's log for one tester (rejected logs ignored): the
+ * finalized one if any, else the newest. `done` = finalized, as QAT Done.
+ */
+export function caseProgress(
+  c: Pick<Campaign, 'logs' | 'assignments'>,
+  testerId: string,
+): Map<string, {log: TestLog; done: boolean}> {
+  const tasks = c.assignments?.[testerId]?.tasks ?? [];
+  const keyOf = makeKeyOfLog(tasks);
+  const out = new Map<string, {log: TestLog; done: boolean}>();
+  const mine = c.logs
+    .filter((l) => l.testerId === testerId && l.reviewStatus !== 'rejected')
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  for (const l of mine) {
+    const k = keyOf(l);
+    if (!k.startsWith('task:')) continue;
+    const id = k.slice(5);
+    const done = isLogCounted(l);
+    const cur = out.get(id);
+    if (!cur || (done && !cur.done)) out.set(id, {log: l, done});
+  }
+  return out;
+}
+
 /** Share of words two texts have in common (0–1), for suggesting links. */
 export function likeness(a: string, b: string): number {
   const words = (x: string) => new Set(x.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2));
@@ -177,10 +213,7 @@ export function suggestLogLinks(
   const tasks = c.assignments?.[testerId]?.tasks ?? [];
   if (!tasks.length) return [];
   const mine = c.logs.filter((l) => l.testerId === testerId && l.reviewStatus !== 'rejected');
-  const linkedTask = new Map<string, string>();
-  for (const t of tasks) if (t.logId) linkedTask.set(t.logId, t.id);
-  const keyOf = (l: TestLog) =>
-    linkedTask.has(l.id) ? `task:${linkedTask.get(l.id)}` : caseKeyOf(l, tasks);
+  const keyOf = makeKeyOfLog(tasks);
   const takenTasks = new Set(mine.map(keyOf).filter((k) => k.startsWith('task:')).map((k) => k.slice(5)));
   return mine
     .filter((l) => !keyOf(l).startsWith('task:'))
@@ -246,10 +279,7 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
       // A task's logId pointer is the link "Log this" (and a new normal-form
       // match) records; honour it even if the log itself no longer carries
       // assignmentTaskId, so old links keep counting.
-      const linkedTaskByLogId = new Map<string, string>();
-      for (const task of tasks) if (task.logId) linkedTaskByLogId.set(task.logId, task.id);
-      const keyOfLog = (l: TestLog) =>
-        linkedTaskByLogId.has(l.id) ? `task:${linkedTaskByLogId.get(l.id)}` : caseKeyOf(l, tasks);
+      const keyOfLog = makeKeyOfLog(tasks);
       const firsts = firstDoneByCase(approved, tasks, keyOfLog);
       // Only assigned cases move Brought/Carried Forward and % Completion;
       // the tester's own extra cases still show in Done.

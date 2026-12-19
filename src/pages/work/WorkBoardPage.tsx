@@ -27,6 +27,7 @@ import {Avatar} from '../../components/Avatar.tsx';
 import {Spinner} from '../../components/CuteLoader.tsx';
 import {useToast} from '../../components/Toasts.tsx';
 import {WorkpoolLoader} from '../../components/work/WorkpoolBrand.tsx';
+import {useLiveRefresh} from '../../lib/useLiveRefresh.ts';
 import {CelebrateArt, ReviewArt} from '../../components/Illustrations.tsx';
 import {WhatsAppContactCard} from '../../components/WhatsAppContactCard.tsx';
 import {
@@ -120,6 +121,8 @@ export function WorkBoardPage({boardId, onNavigate}: Props) {
   useEffect(() => {
     void load();
   }, [load]);
+  // Live points, standings and review count while the board is open.
+  useLiveRefresh(load, Boolean(detail));
 
   const board = detail?.board;
   const admin = Boolean(board?.canManage);
@@ -1233,7 +1236,8 @@ function ReviewTab({detail, onChanged, linkItem}: {detail: BoardDetail; onChange
   const [ongoingItems, setOngoingItems] = useState<WorkItem[]>([]);
   const [shareOpen, setShareOpen] = useState(false);
   const load = useCallback(() => {
-    workApi.listItems(board.id, {status: 'pending', limit: 200}).then((r) => setItems(r.items)).catch(() => setItems([]));
+    // A failed refresh keeps the list on screen instead of blanking it.
+    workApi.listItems(board.id, {status: 'pending', limit: 200}).then((r) => setItems(r.items)).catch(() => setItems((p) => p ?? []));
     // Added (Ongoing) cases the employee has not submitted yet — visible to
     // the admin with their live timers, but nothing to approve here.
     Promise.all([
@@ -1244,6 +1248,7 @@ function ReviewTab({detail, onChanged, linkItem}: {detail: BoardDetail; onChange
     );
   }, [board.id]);
   useEffect(load, [load]);
+  useLiveRefresh(load, items !== null);
 
   if (!items) return <WorkpoolLoader label="Loading work to review…" className="min-h-[180px]" />;
   return (

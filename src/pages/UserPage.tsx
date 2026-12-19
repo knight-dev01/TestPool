@@ -42,6 +42,7 @@ import {
 } from '../lib/calculate.ts';
 import {getQuickLinkPath, parseJoinInput} from '../lib/quickLink.ts';
 import {getCachedCampaigns} from '../lib/storage.ts';
+import {useLiveRefresh} from '../lib/useLiveRefresh.ts';
 import {
   MAX_CAMPAIGN_USERS,
   MIN_CAMPAIGN_USERS,
@@ -103,6 +104,9 @@ export function UserPage({onNavigate}: UserPageProps) {
     campaigns: Campaign[];
   } | null>(null);
   const [loadingSuperAdmin, setLoadingSuperAdmin] = useState(false);
+
+  // Live totals across campaigns.
+  useLiveRefresh(() => fetchCampaigns().then(setCampaigns), !loading);
 
   useEffect(() => {
     let active = true;

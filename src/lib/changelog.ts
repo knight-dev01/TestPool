@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.44.1',
+    title: 'Live Numbers Everywhere',
+    highlights: [
+      'Every page with numbers now stays live: the admin page (QAT sheet, review queue), home, log form, campaign page, leaderboard and Workpool boards re-read the latest data every 30 seconds while open, and straight away when you come back to the tab. Drafts, filters and choices you’re making are kept.',
+      'The tester’s “Assigned to you” card and the admin’s per-tester badge now use the exact same lookup as the QAT sheet, so “done” means the same thing everywhere (finalized, as QAT Done so far).',
+    ],
+  },
+  {
     version: 'v1.44.0',
     title: 'Simpler, Exact QAT Numbers',
     highlights: [

@@ -754,6 +754,11 @@ function caseKeyOf(log, tasks) {
   if (matched) return `task:${matched.id}`;
   return `title:${norm(log.testTitle || "")}`;
 }
+function makeKeyOfLog(tasks) {
+  const linkedTaskByLogId = /* @__PURE__ */ new Map();
+  for (const task of tasks) if (task.logId) linkedTaskByLogId.set(task.logId, task.id);
+  return (l) => linkedTaskByLogId.has(l.id) ? `task:${linkedTaskByLogId.get(l.id)}` : caseKeyOf(l, tasks);
+}
 function firstDoneByCase(logs, tasks, keyOf = (l) => caseKeyOf(l, tasks)) {
   const byCase = /* @__PURE__ */ new Map();
   for (const l of [...logs].sort((a, b) => logCountDay(a).localeCompare(logCountDay(b)) || a.createdAt.localeCompare(b.createdAt))) {
@@ -778,9 +783,7 @@ function qatRowsForDay(c, day) {
     const assignedUpTo = (d) => tasks.filter((x) => assignedDay(c, x.assignedOn) <= d).length + extraUpTo(d);
     const myLogs = c.logs.filter((l) => l.testerId === t.id);
     const approved = myLogs.filter((l) => isLogCounted(l));
-    const linkedTaskByLogId = /* @__PURE__ */ new Map();
-    for (const task of tasks) if (task.logId) linkedTaskByLogId.set(task.logId, task.id);
-    const keyOfLog = (l) => linkedTaskByLogId.has(l.id) ? `task:${linkedTaskByLogId.get(l.id)}` : caseKeyOf(l, tasks);
+    const keyOfLog = makeKeyOfLog(tasks);
     const firsts = firstDoneByCase(approved, tasks, keyOfLog);
     const isAssigned = (k) => k.startsWith("task:");
     const effFirsts = new Map(

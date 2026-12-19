@@ -67,6 +67,7 @@ import {useMoneyHidden} from '../lib/money.ts';
 import {readChoice, readParam, setParams} from '../lib/urlState.ts';
 import {getQuickLinkPath, getQuickLinkUrl} from '../lib/quickLink.ts';
 import {getCachedCampaign} from '../lib/storage.ts';
+import {useLiveRefresh} from '../lib/useLiveRefresh.ts';
 import {
   MAX_CAMPAIGN_USERS,
   MIN_CAMPAIGN_USERS,
@@ -165,18 +166,14 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
   // Keep the live view fresh without a manual reload — for admins AND testers,
   // so a newly saved assignment (or Money-not-decided change) appears on its own.
   const canPollCampaign = Boolean(campaign && user);
-  useEffect(() => {
-    if (!canPollCampaign) return;
-    const t = window.setInterval(() => {
-      fetchCampaign(campaignId)
-        .then((data) => {
-          setCampaign(data);
-          setUpdatedAt(new Date());
-        })
-        .catch(() => {});
-    }, 30_000);
-    return () => window.clearInterval(t);
-  }, [canPollCampaign, campaignId]);
+  useLiveRefresh(
+    () =>
+      fetchCampaign(campaignId).then((data) => {
+        setCampaign(data);
+        setUpdatedAt(new Date());
+      }),
+    canPollCampaign,
+  );
 
   const isAdmin = Boolean(campaign && user && (campaign.canManage ?? campaign.ownerId === user.uid));
 

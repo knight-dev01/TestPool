@@ -8,6 +8,7 @@ import {WorkLogArt} from '../../components/Illustrations.tsx';
 import {WhatsAppContactCard} from '../../components/WhatsAppContactCard.tsx';
 import {CreateBoardSheet} from '../../components/work/CreateBoardSheet.tsx';
 import {WorkpoolLoader, WorkpoolLogo, WorkpoolWave} from '../../components/work/WorkpoolBrand.tsx';
+import {useLiveRefresh} from '../../lib/useLiveRefresh.ts';
 import {WorkpoolProfileSheet} from '../../components/work/WorkpoolProfileSheet.tsx';
 import {WorkpoolStaffSection} from '../../components/work/WorkpoolStaffSection.tsx';
 import {ErrorNote, primaryBtn, secondaryBtn, shortDate} from '../../components/work/WorkUi.tsx';
@@ -50,6 +51,7 @@ export function WorkHomePage({onNavigate}: Props) {
       .catch((e) => setError(e instanceof Error ? e.message : 'Could not load boards'));
   }, []);
   useEffect(load, [load]);
+  useLiveRefresh(load, rows !== null);
 
   const active = useMemo(() => (rows ?? []).filter((r) => !r.board.archived), [rows]);
   const archived = (rows ?? []).filter((r) => r.board.archived);

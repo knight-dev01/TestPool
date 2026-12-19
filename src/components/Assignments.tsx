@@ -2,8 +2,8 @@ import {Avatar} from './Avatar.tsx';
 import {Check, ChevronDown, ChevronUp, ClipboardList, Copy, ExternalLink, Paperclip, Plus, Trash2, X} from 'lucide-react';
 import {useState} from 'react';
 import {removeTesterApi, saveAssignmentApi, uploadAssignmentFileApi, claimCaseApi, confirmCaseApi} from '../lib/api.ts';
-import {caseKeyOf, likeness} from '../lib/qat.ts';
-import type {AssignedTask, Assignment, AssignmentFile, Campaign} from '../types/testpool.ts';
+import {caseProgress, likeness} from '../lib/qat.ts';
+import type {AssignedTask, Assignment, AssignmentFile, Campaign, TestLog} from '../types/testpool.ts';
 
 /** Public Drive link for a file stored in the company Drive. */
 function driveFileUrl(id: string): string {
@@ -119,19 +119,11 @@ export function MyAssignmentCard({
   // whether linked by "Log this" or matched by document ID / title — so
   // work logged before QAT assignments shows here too, not as still-to-log.
   // Added (a log exists) is not completed: only finalized logs count as done.
-  const myLogs = testerId ? campaign.logs.filter((l) => l.testerId === testerId) : [];
-  const matchedLogByTaskId = (task: AssignedTask) => {
-    if (task.logId) {
-      const linked = myLogs.find((l) => l.id === task.logId);
-      if (linked) return linked;
-    }
-    return myLogs.find((l) => caseKeyOf(l, a.tasks) === `task:${task.id}`);
-  };
-  const matchedLogs = a.tasks.map((t) => matchedLogByTaskId(t));
-  const added = matchedLogs.filter(Boolean).length;
-  const finalized = matchedLogs.filter(
-    (l) => l && (!l.reviewStatus || l.reviewStatus === 'approved'),
-  ).length;
+  // Same lookup as the QAT sheet (caseProgress), so this card and the sheet agree.
+  const progress = testerId ? caseProgress(campaign, testerId) : new Map<string, {log: TestLog; done: boolean}>();
+  const matchedLogByTaskId = (task: AssignedTask) => progress.get(task.id)?.log;
+  const added = a.tasks.filter((t) => progress.has(t.id)).length;
+  const finalized = a.tasks.filter((t) => progress.get(t.id)?.done).length;
   // Still-to-log cases first, then a page at a time so long imports stay short.
   const filteredTasks =
     taskFilter === 'all'
@@ -518,8 +510,10 @@ export function AssignmentsAdminPanel({
           {testers.map((t) => {
             const a = campaign.assignments?.[t.id];
             const count = a?.tasks.length ?? 0;
-            // "done" here = added (a log exists); finalized is in the pill tooltip.
-            const done = a?.tasks.filter((x) => x.logId).length ?? 0;
+            // Done = finalized, the same count as the QAT sheet's "Done so far".
+            const prog = caseProgress(campaign, t.id);
+            const done = a?.tasks.filter((x) => prog.get(x.id)?.done).length ?? 0;
+            const addedCount = a?.tasks.filter((x) => prog.has(x.id)).length ?? 0;
             const isOpen = openId === t.id;
             return (
               <li key={t.id} className="py-2">
@@ -538,10 +532,7 @@ export function AssignmentsAdminPanel({
                         className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
                           done === count ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'
                         }`}
-                        title={`${done} added · ${a?.tasks.filter((x) => {
-                          const l = x.logId ? campaign.logs.find((lg) => lg.id === x.logId) : undefined;
-                          return l && (!l.reviewStatus || l.reviewStatus === 'approved');
-                        }).length} finalized`}
+                        title={`${done} done (finalized) · ${addedCount} added`}
                       >
                         {done}/{count}
                       </span>

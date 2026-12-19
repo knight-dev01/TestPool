@@ -391,15 +391,23 @@ export function MatchOlderLogsCard({campaign, onChange}: {campaign: Campaign; on
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   useEffect(() => {
-    // Never pre-pick the same case twice (two "Login" logs → Web, then Mobile).
-    const next: Record<string, string> = {};
-    const used = new Set<string>();
-    for (const r of rows) {
-      const best = r.candidates.find((x) => !x.taken && !used.has(x.task.id) && x.score >= 0.5);
-      next[r.log.id] = best ? best.task.id : '';
-      if (best) used.add(best.task.id);
-    }
-    setPicked(next);
+    // Keep the admin's own choices across live refreshes; only new logs get a
+    // pre-pick, and never the same case twice (two "Login" logs → Web, Mobile).
+    setPicked((prev) => {
+      const next: Record<string, string> = {};
+      const used = new Set<string>();
+      for (const r of rows) if (r.log.id in prev && prev[r.log.id]) used.add(prev[r.log.id]);
+      for (const r of rows) {
+        if (r.log.id in prev) {
+          next[r.log.id] = prev[r.log.id];
+          continue;
+        }
+        const best = r.candidates.find((x) => !x.taken && !used.has(x.task.id) && x.score >= 0.5);
+        next[r.log.id] = best ? best.task.id : '';
+        if (best) used.add(best.task.id);
+      }
+      return next;
+    });
   }, [rows]);
   if (rows.length === 0) return null;
   const chosen = rows.filter((r) => picked[r.log.id]);

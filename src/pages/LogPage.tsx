@@ -64,6 +64,8 @@ import {
   uploadScreenshotToDrive,
 } from '../lib/googleWorkspace.ts';
 import {getCachedCampaign} from '../lib/storage.ts';
+import {caseProgress} from '../lib/qat.ts';
+import {useLiveRefresh} from '../lib/useLiveRefresh.ts';
 import {isValidGoogleDriveUrl} from '../lib/versioning.ts';
 import type {
   AssignedTask,
@@ -378,6 +380,9 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     evidenceFiles,
   ]);
 
+  // Live assignments/standing while the form is open; the form is untouched.
+  useLiveRefresh(() => fetchCampaign(campaignId).then(setCampaign), !loading);
+
   useEffect(() => {
     let active = true;
     async function load() {
@@ -406,7 +411,8 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
 
   // Open assigned cases, for the notice when own cases are off.
   const myTesterId = campaign?.testers.find((t) => t.userId === user?.uid)?.id;
-  const myOpenTasks = (myTesterId ? campaign?.assignments?.[myTesterId]?.tasks ?? [] : []).filter((t) => !t.logId).length;
+  const myProgress = campaign && myTesterId ? caseProgress(campaign, myTesterId) : undefined;
+  const myOpenTasks = (myTesterId ? campaign?.assignments?.[myTesterId]?.tasks ?? [] : []).filter((t) => !myProgress?.has(t.id)).length;
   const previewXp = campaign
     ? calculateLogXp(testResult, severity, false, campaign.pointsConfig)
     : 0;

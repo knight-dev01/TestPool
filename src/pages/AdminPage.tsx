@@ -56,6 +56,7 @@ import {
   formatDuration,
 } from '../lib/calculate.ts';
 import {getCachedCampaign} from '../lib/storage.ts';
+import {useLiveRefresh} from '../lib/useLiveRefresh.ts';
 import {exportAllSubmissionsPdf, exportLogPdf, exportTesterPdf} from '../lib/pdfExport.ts';
 import {
   MAX_CAMPAIGN_USERS,
@@ -153,6 +154,10 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
   const [savingSharing, setSavingSharing] = useState(false);
   const [sharingMsg, setSharingMsg] = useState('');
   const [error, setError] = useState('');
+
+  // Live numbers: re-read the campaign every 30s while visible and on return
+  // to the tab. Only the campaign is replaced; drafts and filters stay.
+  useLiveRefresh(() => fetchCampaign(campaignId).then(setCampaign), !loading);
 
   useEffect(() => {
     let active = true;
