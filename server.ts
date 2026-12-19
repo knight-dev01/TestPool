@@ -56,6 +56,7 @@ import {
   getActiveDays,
   getLogFieldRules,
   findMissingLogField,
+  isEvidenceRequiredForResult,
   getDayNumberForDate,
   getLocalDateString,
   isAwaitingStart,
@@ -1384,6 +1385,7 @@ function buildJoinPreview(
     version: record.version ?? 1,
     googleDriveFolderUrl: record.googleDriveFolderUrl,
     customFields: record.customFields ?? [],
+    requireEvidenceForPass: record.requireEvidenceForPass,
   };
 }
 
@@ -3260,6 +3262,12 @@ export function createApiApp(): Express {
           if (appUrlChanged) {
             changedParts.push('app link');
           }
+          if (
+            typeof body.requireEvidenceForPass === 'boolean' &&
+            body.requireEvidenceForPass !== (existing.requireEvidenceForPass !== false)
+          ) {
+            changedParts.push('evidence for Pass cases');
+          }
 
           const shouldBumpVersion = changedParts.length > 0;
           const prevVersion = existing.version ?? 1;
@@ -3392,6 +3400,10 @@ export function createApiApp(): Express {
                 : existing.allowEarlyTesting,
             strictLogs:
               typeof body.strictLogs === 'boolean' ? body.strictLogs : existing.strictLogs,
+            requireEvidenceForPass:
+              typeof body.requireEvidenceForPass === 'boolean'
+                ? body.requireEvidenceForPass
+                : existing.requireEvidenceForPass,
             // Manual start can only be switched before the campaign starts.
             manualStart:
               typeof body.manualStart === 'boolean' && !existing.startedAt
@@ -3554,6 +3566,9 @@ export function createApiApp(): Express {
           dailyPot: Math.round(sanitizeNumber(body.dailyPot, 0, 0)),
           roundingStep: sanitizeNumber(body.roundingStep, 500, 1),
           isLocked: false,
+          ...(typeof body.requireEvidenceForPass === 'boolean'
+            ? {requireEvidenceForPass: body.requireEvidenceForPass}
+            : {}),
           allowEarlyTesting: Boolean(body.allowEarlyTesting),
           manualStart: body.manualStart === true,
           ...(sanitizeTesterInfo(body.testerInfo)
@@ -4459,6 +4474,9 @@ export function createApiApp(): Express {
           }
         }
 
+        const testResult: TestResult = body.testResult === 'Pass' ? 'Pass' : 'Fail';
+        const evidenceRequired = isEvidenceRequiredForResult(record, testResult);
+
         let screenshotUrl = cleanPastedUrl(String(body.screenshotUrl || ''));
         const evidenceFileId = String(body.evidenceFileId || '').trim();
         let evidenceMeta: TestLog['evidenceMeta'];
@@ -4530,10 +4548,19 @@ export function createApiApp(): Express {
             ...(metas[0].size ? {size: metas[0].size} : {}),
           };
         }
-        if (!isValidGoogleDriveUrl(screenshotUrl)) {
+        // Evidence is always required for Fail/Bug logs. For Pass logs it is
+        // required only while the campaign keeps "require evidence for Pass"
+        // on; a link that is pasted must still be a valid Drive link.
+        if (
+          (evidenceRequired && !isValidGoogleDriveUrl(screenshotUrl)) ||
+          (!evidenceRequired && screenshotUrl && !isValidGoogleDriveUrl(screenshotUrl))
+        ) {
           res.status(400).json({
-            error:
-              'A valid Google Drive evidence link (https://drive.google.com/...) is required for every test log.',
+            error: evidenceRequired
+              ? testResult === 'Pass'
+                ? 'A valid Google Drive evidence link (https://drive.google.com/...) is required for Pass logs in this campaign.'
+                : 'A valid Google Drive evidence link (https://drive.google.com/...) is required for every Fail/Bug test log.'
+              : 'That evidence link must be a valid Google Drive link (https://drive.google.com/...) — or clear it to submit this Pass without evidence.',
           });
           return;
         }
@@ -4547,7 +4574,7 @@ export function createApiApp(): Express {
             ? nextOwnCaseId(record.logs)
             : nextTestCaseId(record.logs);
         const description = String(body.description || '').trim().slice(0, 600);
-        const missing = findMissingLogField(getLogFieldRules(record), {
+        const missing = findMissingLogField(getLogFieldRules(record, testResult), {
           testTitle: String(body.testTitle || ''),
           description,
           steps: String(body.steps || ''),
@@ -4602,7 +4629,6 @@ export function createApiApp(): Express {
           }
         }
 
-        const testResult: TestResult = body.testResult === 'Pass' ? 'Pass' : 'Fail';
         const allowedSeverities: TestSeverity[] = [
           'Minor',
           'Major',
@@ -4770,7 +4796,7 @@ export function createApiApp(): Express {
           driveUrl: screenshotUrl,
           message: `${authorName} logged ${testCaseId} (${testResult}${
             severity !== 'None' ? ` · ${severity}` : ''
-          }) with Google Drive evidence`,
+          })${screenshotUrl ? ' with Google Drive evidence' : ' (Pass, no evidence attached)'}`,
         });
         const updated = recalculateAllLogs(record);
         await saveCampaignRecord(updated);

@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.45.0',
+    title: 'Evidence for Pass Cases Is Now Optional (Admin Choice)',
+    highlights: [
+      'New campaign setting “Require evidence for Pass cases” (Settings, on by default — nothing changes until an admin turns it off). When off, testers can submit a Pass with no Drive file/link and no “what the evidence shows” note; Fail/Bug logs still always need evidence. The log form labels evidence “optional for Pass” only for those campaigns and only while Pass is selected.',
+      'Enforced on the server too, so offline-queued Pass logs obey the setting in force when they’re sent. A pasted link, when one is given, must still be a valid Google Drive link.',
+    ],
+  },
+  {
     version: 'v1.44.1',
     title: 'Live Numbers Everywhere',
     highlights: [

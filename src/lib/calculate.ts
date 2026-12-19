@@ -879,16 +879,32 @@ export interface LogFieldRule {
   min: number;
 }
 
-export function getLogFieldRules(c: {
-  strictLogs?: boolean;
-  visibleFields: {
-    testTitle?: boolean;
-    steps: boolean;
-    expectedOutput: boolean;
-    actualOutput: boolean;
-    device: boolean;
-  };
-}): LogFieldRule[] {
+/**
+ * Whether a log needs evidence attached. Fail/Bug logs always do; Pass logs
+ * do unless the campaign turned "require evidence for Pass" off (unset = on,
+ * the behaviour before the setting existed).
+ */
+export function isEvidenceRequiredForResult(
+  c: {requireEvidenceForPass?: boolean},
+  testResult?: string,
+): boolean {
+  return !(testResult === 'Pass' && c.requireEvidenceForPass === false);
+}
+
+export function getLogFieldRules(
+  c: {
+    strictLogs?: boolean;
+    requireEvidenceForPass?: boolean;
+    visibleFields: {
+      testTitle?: boolean;
+      steps: boolean;
+      expectedOutput: boolean;
+      actualOutput: boolean;
+      device: boolean;
+    };
+  },
+  testResult?: string,
+): LogFieldRule[] {
   const rules: LogFieldRule[] = [{key: 'description', label: 'Test summary', min: 10}];
   if (c.strictLogs === false) return rules;
   const vf = c.visibleFields;
@@ -897,7 +913,10 @@ export function getLogFieldRules(c: {
   if (vf.expectedOutput) rules.push({key: 'expectedOutput', label: 'Expected result', min: 3});
   if (vf.actualOutput) rules.push({key: 'actualOutput', label: 'Actual result', min: 3});
   if (vf.device) rules.push({key: 'device', label: 'Device / browser', min: 2});
-  rules.push({key: 'evidenceNote', label: 'What the evidence shows', min: 10});
+  // No evidence attached to an evidence-free Pass, so nothing to describe.
+  if (isEvidenceRequiredForResult(c, testResult)) {
+    rules.push({key: 'evidenceNote', label: 'What the evidence shows', min: 10});
+  }
   return rules;
 }
 

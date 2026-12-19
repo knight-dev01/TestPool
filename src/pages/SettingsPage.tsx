@@ -76,6 +76,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
   const [moneyUndecided, setMoneyUndecided] = useState(false);
   const [manualStart, setManualStart] = useState(false);
   const [strictLogs, setStrictLogs] = useState(true);
+  const [requireEvidenceForPass, setRequireEvidenceForPass] = useState(true);
   const [testerInfo, setTesterInfo] = useState<TesterInfo>({notes: '', links: []});
   const [visibleFields, setVisibleFields] =
     useState<VisibleFieldsConfig | null>(null);
@@ -103,6 +104,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
     setMoneyUndecided(Boolean(c.moneyUndecided));
     setManualStart(Boolean(c.manualStart));
     setStrictLogs(c.strictLogs !== false);
+    setRequireEvidenceForPass(c.requireEvidenceForPass !== false);
     setTesterInfo(c.testerInfo ?? {notes: '', links: []});
     setVisibleFields(c.visibleFields);
     setCustomFields(c.customFields ?? []);
@@ -178,6 +180,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
         allowEarlyTesting,
         ...(campaign.startedAt ? {} : {manualStart}),
         strictLogs,
+        requireEvidenceForPass,
         testerInfo: {
           notes: testerInfo.notes,
           links: testerInfo.links.filter((l) => l.url.trim()),
@@ -606,6 +609,26 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
               </button>
               <p className="text-[11px] text-slate-500 mt-1.5">
                 Full detail asks for a title, steps, expected and actual result, device and what the evidence shows, so developers can reproduce each bug. Summary and evidence is quicker for testers.
+              </p>
+            </div>
+
+            <div className="pt-5 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setRequireEvidenceForPass(!requireEvidenceForPass)}
+                className={`w-full min-h-[44px] px-4 py-2.5 rounded-xl border font-semibold text-sm flex items-center justify-between gap-4 cursor-pointer transition-colors ${
+                  requireEvidenceForPass
+                    ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                    : 'bg-white border-slate-300 text-slate-700 hover:border-slate-400'
+                }`}
+              >
+                <span>Require evidence for Pass cases</span>
+                <span className="text-xs">{requireEvidenceForPass ? 'Required for Pass' : 'Optional for Pass'}</span>
+              </button>
+              <p className="text-[11px] text-slate-500 mt-1.5">
+                When on, a Pass log needs a Drive file or link, just like a Fail log. When off,
+                testers can submit a Pass with no evidence attached — Fail/Bug logs always need
+                evidence either way.
               </p>
             </div>
 

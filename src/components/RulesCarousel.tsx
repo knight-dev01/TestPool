@@ -49,6 +49,7 @@ export function RulesCarousel({
   const improvements = c?.minImprovementsToQualify ?? 0;
   const minDays = c?.minDaysToQualify ?? days;
   const undecided = c ? isMoneyUndecided(c) && !('isLocked' in c && c.isLocked) : false;
+  const passEvidenceOptional = c?.requireEvidenceForPass === false;
 
   const slides: Slide[] = [
     {
@@ -101,18 +102,18 @@ export function RulesCarousel({
         <>
           {undecided ? (
             <p>
-              Log at least one test with evidence before midnight to keep your streak
+              Log at least one test{passEvidenceOptional ? '' : ' with evidence'} before midnight to keep your streak
               and earn points. The daily money amounts aren&apos;t set yet — your points
               decide your share when they are.
             </p>
           ) : !c ? (
             <p>
-              Log at least one test with evidence before midnight to earn your share of that day&apos;s pot. Your admin
+              Log at least one test{passEvidenceOptional ? '' : ' with evidence'} before midnight to earn your share of that day&apos;s pot. Your admin
               sets the amounts; you&apos;ll see them in your campaign&apos;s rules.
             </p>
           ) : shared ? (
             <p>
-              Log at least one test with evidence before midnight and you share that day&apos;s pot equally
+              Log at least one test{passEvidenceOptional ? '' : ' with evidence'} before midnight and you share that day&apos;s pot equally
               with everyone else who logged. Fewer people logging means a bigger slice:{' '}
               <strong>{fmt(dailyPot / Math.max(1, maxUsers))}</strong> if all {maxUsers} log,{' '}
               <strong>{fmt(dailyPot)}</strong> if only you do. Log all {days} days for a{' '}
@@ -120,7 +121,7 @@ export function RulesCarousel({
             </p>
           ) : (
             <p>
-              Log at least one test with evidence before midnight. Do all {days} days for{' '}
+              Log at least one test{passEvidenceOptional ? '' : ' with evidence'} before midnight. Do all {days} days for{' '}
               <strong>{fmt(cap)}</strong> plus a <strong>+{c?.streakBonus ?? 0} pts</strong> full-run bonus.
             </p>
           )}
@@ -194,10 +195,14 @@ export function RulesCarousel({
       art: (cls) => <BugHuntArt className={cls} />,
       tint: 'from-slate-50 to-emerald-50 border-slate-200',
       kicker: 'Play fair',
-      title: 'Proof on every log',
+      title: passEvidenceOptional ? 'Proof for bugs, Passes can skip it' : 'Proof on every log',
       body: (
         <ul className="space-y-2">
-          <Check>Attach evidence and say what it shows.</Check>
+          <Check>
+            {passEvidenceOptional
+              ? 'Attach evidence to Fail/Bug logs and say what it shows. Pass logs may skip it in this campaign.'
+              : 'Attach evidence and say what it shows.'}
+          </Check>
           <Check>Fill in the steps, expected and actual result.</Check>
           <Check>The first report wins; a repeat counts as a duplicate.</Check>
           <Check>

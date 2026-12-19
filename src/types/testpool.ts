@@ -197,7 +197,7 @@ export interface TestLog {
   testResult: TestResult; // Status
   severity: TestSeverity;
   isDuplicate: boolean;
-  screenshotUrl: string; // Required Google Drive evidence link
+  screenshotUrl: string; // Google Drive evidence link (empty only for an evidence-free Pass)
   /** Set when the file was uploaded into the admin's company Drive. */
   evidenceFileId?: string;
   /** Every uploaded evidence file for this log (first mirrors evidenceFileId). */
@@ -353,6 +353,12 @@ export interface Campaign {
   moneyUndecided?: boolean;
   /** Require full details on every log (default on). */
   strictLogs?: boolean;
+  /**
+   * Pass logs must carry evidence (a Drive file or link). Unset = required,
+   * as before this setting existed. When false, evidence is optional for
+   * Pass cases only — Fail/Bug logs always need evidence.
+   */
+  requireEvidenceForPass?: boolean;
   /** Keyed by tester id. Testers only receive their own. */
   assignments?: Record<string, Assignment>;
   /** QAT sheet: optional admin remarks / extra additions, by tester then day. */
@@ -482,6 +488,8 @@ export interface CampaignJoinPreview {
   version?: number;
   googleDriveFolderUrl?: string;
   customFields?: CustomFieldDefinition[];
+  /** Pass logs need evidence (unset = required). Mirrors Campaign. */
+  requireEvidenceForPass?: boolean;
 }
 
 export interface PublicInvitePreview {

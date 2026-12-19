@@ -54,6 +54,7 @@ import {
   formatCurrency,
   getLocalDateString,
   getLogFieldRules,
+  isEvidenceRequiredForResult,
   isMoneyUndecided,
   type LogFieldRule,
   isAwaitingStart,
@@ -418,6 +419,11 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     : 0;
 
   const hasDriveAuth = Boolean(getGoogleAccessToken());
+  // Fail/Bug always needs evidence; a Pass needs it only while the campaign
+  // keeps "Require evidence for Pass cases" on in Settings.
+  const evidenceRequired = campaign
+    ? isEvidenceRequiredForResult(campaign, testResult)
+    : true;
 
   function handleResultChange(next: TestResult) {
     setTestResult(next);
@@ -564,7 +570,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
       device,
       evidenceNote,
     };
-    const missing = findMissingLogField(getLogFieldRules(campaign), fieldValues);
+    const missing = findMissingLogField(getLogFieldRules(campaign, testResult), fieldValues);
     if (missing) {
       setAttempted(true);
       setError(missing.message);
@@ -585,12 +591,19 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         setError('Wait for the upload to finish');
         return;
       }
-      if (evidenceFiles.length === 0 && localFiles.length === 0) {
+      if (evidenceRequired && evidenceFiles.length === 0 && localFiles.length === 0) {
         setError('Upload your evidence');
         return;
       }
-    } else if (!isValidGoogleDriveUrl(screenshotUrl)) {
-      setError('Add a Google Drive link to your evidence');
+    } else if (
+      (evidenceRequired && !isValidGoogleDriveUrl(screenshotUrl)) ||
+      (!evidenceRequired && cleanPastedUrl(screenshotUrl) && !isValidGoogleDriveUrl(screenshotUrl))
+    ) {
+      setError(
+        evidenceRequired
+          ? 'Add a Google Drive link to your evidence'
+          : 'That link isn’t a Google Drive link — fix it or clear it to submit this Pass without evidence',
+      );
       return;
     }
 
@@ -676,7 +689,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
       const ids = [...evidenceFiles.map((f) => f.fileId), ...lateIds];
       const result = await submitLogApi({
         ...body,
-        ...(useCompanyDrive ? {evidenceFileId: ids[0], evidenceFileIds: ids} : {}),
+        ...(useCompanyDrive && ids.length ? {evidenceFileId: ids[0], evidenceFileIds: ids} : {}),
       });
       const mine = (c: Campaign) =>
         calculateCampaignSummary(c).standings.find((st) => st.tester.id === result.log.testerId);
@@ -780,7 +793,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
   const isBeforeStart =
     !awaitingStart && todayStr < campaign.startDate && !campaign.allowEarlyTesting;
   const vf = campaign.visibleFields;
-  const rules = getLogFieldRules(campaign);
+  const rules = getLogFieldRules(campaign, testResult);
   const values: Record<LogFieldRule['key'], string> = {
     testTitle,
     description,
@@ -1462,10 +1475,12 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
               <div className="pt-4 border-t border-slate-200 space-y-2.5">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
-                    Evidence *
+                    Evidence{evidenceRequired ? ' *' : ' (optional for Pass)'}
                   </label>
                   <p className="text-[11px] text-slate-500">
-                    Screenshots, videos or PDFs — add as many as you need. Goes to the team Drive.
+                    {evidenceRequired
+                      ? 'Screenshots, videos or PDFs — add as many as you need. Goes to the team Drive.'
+                      : 'Optional for a Pass in this campaign — you can submit without it, or attach proof anyway. Fail/Bug logs still need evidence. Goes to the team Drive.'}
                   </p>
                 </div>
                 {localFiles.length > 0 && (
@@ -1600,7 +1615,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
-                    Evidence link (your own Drive) *
+                    Evidence link (your own Drive){evidenceRequired ? ' *' : ' (optional for Pass)'}
                     {evidenceMode === 'company' && (
                       <button
                         type="button"
@@ -1612,7 +1627,9 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                     )}
                   </label>
                   <p className="text-[11px] text-slate-500">
-                    Share the file only: Anyone with the link → Viewer.
+                    {evidenceRequired
+                      ? 'Share the file only: Anyone with the link → Viewer.'
+                      : 'Optional for a Pass in this campaign — leave it empty to submit without evidence. Fail/Bug logs still need a link.'}
                   </p>
                 </div>
                 {campaign.googleDriveFolderUrl && (
@@ -1650,7 +1667,7 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                   autoCapitalize="off"
                   autoCorrect="off"
                   spellCheck={false}
-                  required
+                  required={evidenceRequired}
                   value={screenshotUrl}
                   onChange={(e) => setScreenshotUrl(cleanPastedUrl(e.target.value))}
                   placeholder="https://drive.google.com/file/d/..."

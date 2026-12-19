@@ -170,7 +170,8 @@ export function GuidePage({onNavigate}: GuidePageProps) {
               Google Drive Evidence
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Every log needs a Drive link to your evidence, kept in your own Drive and shared view-only.
+              Fail/Bug logs need a Drive link to your evidence, kept in your own Drive and shared
+              view-only. Pass logs need one too, unless the campaign admin turns that off in Settings.
             </p>
           </div>
 

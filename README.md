@@ -136,6 +136,9 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
 - **Pass guard.** A second pass of the same case by the same tester is a duplicate worth 0 points
   (admins can switch it back). Passes on a tester's own extra cases are capped each day by the
   cases available that day; assigned cases are never blocked.
+- **Evidence for Pass cases.** Settings → *Require evidence for Pass cases* (on by default).
+  Turn it off and Pass logs may be sent with no Drive file/link (and no "what the evidence
+  shows" note); Fail/Bug logs always need evidence.
 - **Time taken.** Each log records the time from opening the form to submitting. Testers can't see
   or control it; it shows in the opened log, the CSV and the PDF.
 - **Archive.** A campaign becomes read-only a set number of days after it ends (7 at least, the
