@@ -48,7 +48,7 @@ export function ImportCasesModal({
 }: {
   testers: Tester[];
   /** Cases already in the campaign, for honest preview badges. */
-  existingCases?: Array<{caseId?: string; sourceCaseId?: string; title: string}>;
+  existingCases?: Array<{caseId?: string; sourceCaseId?: string; title: string; module?: string}>;
   /** Fingerprints of documents imported before (same-document re-imports update). */
   knownShas?: string[];
   onClose: () => void;
@@ -127,14 +127,18 @@ export function ImportCasesModal({
     const documentName = check?.name || tableSource?.name || jsonMeta?.document || 'Imported cases';
     const baseOf = (e: {caseId?: string; sourceCaseId?: string}) =>
       (e.sourceCaseId || e.caseId || '').trim().toLowerCase();
-    const exactKeys = new Set(existingCases.map((e) => `${baseOf(e)}|${normCaseTitle(e.title)}`));
-    const baseIds = new Set(existingCases.map(baseOf).filter(Boolean));
+    // Same rule as the server: ID + title, and module when both sides have one.
+    const known = existingCases.map((e) => ({base: baseOf(e), title: normCaseTitle(e.title), module: normCaseTitle(e.module || '')}));
+    const isExact = (base: string, title: string, module: string) =>
+      known.some((k) => k.base === base && k.title === title && (!k.module || !module || k.module === module));
+    const baseIds = new Set(known.map((k) => k.base).filter(Boolean));
     const taken = new Set(existingCases.map((e) => (e.caseId || '').trim().toLowerCase()).filter(Boolean));
     return cases.map((c) => {
       const base = (c.caseId || '').trim().toLowerCase();
-      const key = `${base}|${normCaseTitle(c.title || '')}`;
+      const title = normCaseTitle(c.title || '');
+      const module = normCaseTitle(c.module || '');
       let badge: string | null = null;
-      if (base && exactKeys.has(key)) {
+      if (base && isExact(base, title, module)) {
         badge = sameDocument ? '↻ May update wording' : 'Skipped — already in';
       } else if (base && sameDocument && baseIds.has(base)) {
         badge = '↻ Updates existing';
@@ -144,7 +148,7 @@ export function ImportCasesModal({
         taken.add(q.toLowerCase());
       }
       if (base) {
-        exactKeys.add(key);
+        known.push({base, title, module});
         baseIds.add(base);
         taken.add(base);
       }

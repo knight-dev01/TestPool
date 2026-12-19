@@ -343,10 +343,12 @@ export function parseCasesJsonFull(text: string): ParsedCasesJson {
       } else priority = o.priority;
     }
     if (caseId) {
-      // A case is its ID + title: a document may reuse one ID for different
-      // tests. Only the exact same ID and title twice is a duplicate.
-      const key = `${caseId.toLowerCase()}|${normCaseTitle(title)}`;
-      if (seen.has(key)) problems.push(`${name}: same caseId and title as case ${seen.get(key)! + 1}.`);
+      // A case is its ID + title + module: a document may reuse one ID (even
+      // one title) for different tests, e.g. Login under Web and under Mobile.
+      // Only the same ID, title and module twice is a duplicate.
+      const key = `${caseId.toLowerCase()}|${normCaseTitle(title)}|${normCaseTitle(module)}`;
+      if (seen.has(key))
+        problems.push(`${name}: same caseId, title and module as case ${seen.get(key)! + 1}.`);
       else seen.set(key, i);
     }
     out.push({
@@ -506,6 +508,8 @@ Rules:
   appears (for example its ID and title line). Do not rephrase, translate, fix typos or join separate lines.
   TestPool checks every quote against the document and refuses cases it can't find.
 - "module", "steps", "expected" (optional): keep the document's wording. "steps" is a list, one step per item.
+  If the same ID (or the same ID and title) appears more than once for different tests, give each its "module":
+  the section, screen, platform or feature heading it sits under, so TestPool can tell them apart.
 - "priority" (optional): exactly "High", "Medium" or "Low".
 - "assignee" (optional): ${
     testerNames.length

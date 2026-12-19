@@ -6349,6 +6349,7 @@ function createApiApp() {
             return slug2 || "IMP";
           };
           const slug = docSlug(String(src.document || ""));
+          const sameModule = (a, b) => !a || !b || a === b;
           const existing = [];
           for (const [tid, a] of Object.entries(next)) {
             for (const t of a?.tasks ?? []) {
@@ -6358,6 +6359,7 @@ function createApiApp() {
                 importId: t.importId,
                 baseId: (t.sourceCaseId || t.caseId || "").trim().toLowerCase(),
                 titleKey: normTitle(t.title || ""),
+                moduleKey: normTitle(t.module || ""),
                 displayId: (t.caseId || "").trim().toLowerCase()
               });
             }
@@ -6366,6 +6368,13 @@ function createApiApp() {
           let added = 0;
           let skipped = 0;
           let updated2 = 0;
+          const claimed = /* @__PURE__ */ new Set();
+          const incomingKeys = new Set(
+            rows.map((raw) => {
+              const r = raw || {};
+              return `${String(r.caseId ?? "").trim().slice(0, 60).toLowerCase()}|${normTitle(String(r.title || "").trim().slice(0, 120))}|${normTitle(String(r.module ?? "").trim().slice(0, 80))}`;
+            })
+          );
           const patchTask = (testerId, taskId, fields) => {
             const cur = next[testerId];
             if (!cur) return;
@@ -6392,8 +6401,12 @@ function createApiApp() {
               ...clip(r.quote, 300) ? { quote: clip(r.quote, 300) } : {}
             };
             const differs = (t) => (t.module || "") !== (wording.module || "") || (t.steps || "") !== (wording.steps || "") || (t.expected || "") !== (wording.expected || "") || (t.priority || "") !== (wording.priority || "") || (t.details || "") !== (wording.details || "") || (t.quote || "") !== (wording.quote || "");
-            const exact = idKey ? existing.find((e) => e.baseId === idKey && e.titleKey === titleKey) : void 0;
+            const moduleKey = normTitle(clip(r.module, 80));
+            const exact = idKey ? existing.find(
+              (e) => e.baseId === idKey && e.titleKey === titleKey && sameModule(e.moduleKey, moduleKey)
+            ) : void 0;
             if (exact) {
+              claimed.add(exact.taskId);
               const cur2 = next[exact.testerId]?.tasks.find((t) => t.id === exact.taskId);
               if (prevImport && cur2 && differs(cur2)) {
                 patchTask(exact.testerId, exact.taskId, wording);
@@ -6404,10 +6417,15 @@ function createApiApp() {
               continue;
             }
             if (idKey && prevImport) {
-              const mine = existing.find((e) => e.baseId === idKey && e.importId === prevImport.id);
+              const candidates = existing.filter(
+                (e) => !claimed.has(e.taskId) && e.baseId === idKey && e.importId === prevImport.id && !incomingKeys.has(`${e.baseId}|${e.titleKey}|${e.moduleKey}`)
+              );
+              const mine = candidates.find((e) => moduleKey && e.moduleKey === moduleKey) ?? candidates.find((e) => sameModule(e.moduleKey, moduleKey));
               if (mine) {
+                claimed.add(mine.taskId);
                 patchTask(mine.testerId, mine.taskId, { title, ...wording });
                 mine.titleKey = titleKey;
+                mine.moduleKey = moduleKey;
                 updated2++;
                 continue;
               }
@@ -6443,6 +6461,7 @@ function createApiApp() {
               importId,
               baseId: idKey,
               titleKey,
+              moduleKey,
               displayId: caseIdOut.toLowerCase()
             });
             if (caseIdOut) takenIds.add(caseIdOut.toLowerCase());

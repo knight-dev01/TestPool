@@ -278,7 +278,7 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
         <ImportCasesModal
           testers={campaign.testers}
           existingCases={Object.values(campaign.assignments ?? {}).flatMap((a) =>
-            a.tasks.map((t) => ({caseId: t.caseId, sourceCaseId: t.sourceCaseId, title: t.title})),
+            a.tasks.map((t) => ({caseId: t.caseId, sourceCaseId: t.sourceCaseId, title: t.title, module: t.module})),
           )}
           knownShas={(campaign.importHistory ?? []).map((h) => h.sha256).filter((s): s is string => Boolean(s))}
           onClose={() => setImporting(false)}

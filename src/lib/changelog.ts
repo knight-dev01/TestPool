@@ -10,6 +10,15 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.43.5',
+    title: 'Same ID, Different Test',
+    highlights: [
+      'Imports now tell apart cases that share an ID and even a title but sit under different modules (for example Login under Web and under Mobile). Both import; the second gets a document-qualified ID and keeps its original ID alongside.',
+      'Re-importing the same document with a corrected title now renames the right case, even when several cases share that ID.',
+      'The AI instruction asks for each repeated ID’s module, and the import preview badges follow the same rule.',
+    ],
+  },
+  {
     version: 'v1.43.4',
     title: 'Added Is Not Done: Pending Points Show Beside Totals',
     highlights: [

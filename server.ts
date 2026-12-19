@@ -3880,8 +3880,13 @@ export function createApiApp(): Express {
             importId?: string;
             baseId: string;
             titleKey: string;
+            moduleKey: string;
             displayId: string;
           }
+          // Module tells apart two tests sharing an ID and title (e.g. Login
+          // under Web and under Mobile). A case without a module matches any,
+          // so older imports made without modules still line up.
+          const sameModule = (a: string, b: string) => !a || !b || a === b;
           const existing: ExistingCase[] = [];
           for (const [tid, a] of Object.entries(next)) {
             for (const t of a?.tasks ?? []) {
@@ -3891,6 +3896,7 @@ export function createApiApp(): Express {
                 importId: t.importId,
                 baseId: (t.sourceCaseId || t.caseId || '').trim().toLowerCase(),
                 titleKey: normTitle(t.title || ''),
+                moduleKey: normTitle(t.module || ''),
                 displayId: (t.caseId || '').trim().toLowerCase(),
               });
             }
@@ -3899,6 +3905,17 @@ export function createApiApp(): Express {
           let added = 0;
           let skipped = 0;
           let updated = 0;
+          // Cases this import already matched or added: a "corrected title"
+          // never renames one of them.
+          const claimed = new Set<string>();
+          // Every ID + title the incoming rows carry, so a same-document
+          // "corrected title" only renames a case whose old title is gone.
+          const incomingKeys = new Set(
+            rows.map((raw) => {
+              const r = (raw || {}) as Record<string, unknown>;
+              return `${String(r.caseId ?? '').trim().slice(0, 60).toLowerCase()}|${normTitle(String(r.title || '').trim().slice(0, 120))}|${normTitle(String(r.module ?? '').trim().slice(0, 80))}`;
+            }),
+          );
           const patchTask = (testerId: string, taskId: string, fields: Partial<AssignedTask>) => {
             const cur = next[testerId];
             if (!cur) return;
@@ -3933,10 +3950,17 @@ export function createApiApp(): Express {
               (t.quote || '') !== (wording.quote || '');
 
             // Exact same case (ID + title) already here.
+            const moduleKey = normTitle(clip(r.module, 80));
             const exact = idKey
-              ? existing.find((e) => e.baseId === idKey && e.titleKey === titleKey)
+              ? existing.find(
+                  (e) =>
+                    e.baseId === idKey &&
+                    e.titleKey === titleKey &&
+                    sameModule(e.moduleKey, moduleKey),
+                )
               : undefined;
             if (exact) {
+              claimed.add(exact.taskId);
               const cur = next[exact.testerId]?.tasks.find((t) => t.id === exact.taskId);
               if (prevImport && cur && differs(cur)) {
                 patchTask(exact.testerId, exact.taskId, wording);
@@ -3948,10 +3972,23 @@ export function createApiApp(): Express {
             }
             // Same document re-imported with a corrected title: update in place.
             if (idKey && prevImport) {
-              const mine = existing.find((e) => e.baseId === idKey && e.importId === prevImport.id);
+              // Only a case whose old ID + title + module is gone from this
+              // document, preferring the same module.
+              const candidates = existing.filter(
+                (e) =>
+                  !claimed.has(e.taskId) &&
+                  e.baseId === idKey &&
+                  e.importId === prevImport.id &&
+                  !incomingKeys.has(`${e.baseId}|${e.titleKey}|${e.moduleKey}`),
+              );
+              const mine =
+                candidates.find((e) => moduleKey && e.moduleKey === moduleKey) ??
+                candidates.find((e) => sameModule(e.moduleKey, moduleKey));
               if (mine) {
+                claimed.add(mine.taskId);
                 patchTask(mine.testerId, mine.taskId, {title, ...wording});
                 mine.titleKey = titleKey;
+                mine.moduleKey = moduleKey;
                 updated++;
                 continue;
               }
@@ -3989,6 +4026,7 @@ export function createApiApp(): Express {
               importId,
               baseId: idKey,
               titleKey,
+              moduleKey,
               displayId: caseIdOut.toLowerCase(),
             });
             if (caseIdOut) takenIds.add(caseIdOut.toLowerCase());
