@@ -1,6 +1,6 @@
 import type {Campaign, CampaignSummary} from '../types/testpool.ts';
 import {addDaysToDateStr, formatCurrencyExact, getLocalDateString, isLogCounted} from './calculate.ts';
-import {LOG_STAGE_LABEL, logStage, makeKeyOfLog, qatLogDay, qatRowsForDay} from './qat.ts';
+import {LOG_STAGE_LABEL, isLogSubmitted, logStage, makeKeyOfLog, qatLogDay, qatRowsForDay} from './qat.ts';
 
 /** Header of the QAT tab (and the QAT CSV in the campaign bundle). One canonical order everywhere. */
 export const QAT_SHEET_HEADER = [
@@ -72,20 +72,19 @@ export function buildCaseRows(campaign: Campaign): (string | number)[][] {
       const waiting = logs.find((l) => l.reviewStatus === 'pending');
       const sent = logs.find((l) => l.reviewStatus === 'changes');
       // Status follows the campaign's QAT counting setting: with
-      // qatDoneWhenLogged a logged case is already Done (approval shown
-      // alongside); otherwise Done means approved, as before.
-      const firstLogged = logs.find((l) => l.reviewStatus !== 'rejected');
+      // qatDoneWhenLogged a submitted case is already Done (approval shown
+      // alongside) unless it was sent back for a fix; otherwise Done means
+      // approved, as before.
+      const firstSubmitted = logs.find(isLogSubmitted);
       const whenLogged = campaign.qatDoneWhenLogged === true;
       const status = whenLogged
-        ? !firstLogged
-          ? 'To do'
-          : done
-            ? 'Done — approved'
-            : waiting
-              ? 'Done — in review'
-              : sent
-                ? 'Done — sent back'
-                : 'Done'
+        ? done
+          ? 'Done — approved'
+          : waiting
+            ? 'Done — in review'
+            : sent
+              ? 'Sent back'
+              : 'To do'
         : done
           ? 'Done'
           : waiting
@@ -93,7 +92,7 @@ export function buildCaseRows(campaign: Campaign): (string | number)[][] {
             : sent
               ? 'Sent back'
               : 'To do';
-      const doneLog = whenLogged ? firstLogged : done;
+      const doneLog = whenLogged ? firstSubmitted : done;
       rows.push([
         task.caseId || '',
         task.title,

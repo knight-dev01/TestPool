@@ -275,7 +275,7 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
       )}
       <p className="text-[11px] text-slate-500">
         {campaign.qatDoneWhenLogged === true
-          ? 'Worked out for you from assigned cases and logged work: QAT Done counts each assigned case once, on the day the tester did it, as soon as it is logged (approval is separate); “+N own” are cases testers logged themselves — they don\'t move Carried Forward or %. Additions come from imported or assigned cases.'
+          ? 'Worked out for you from assigned cases and logged work: QAT Done counts each assigned case once, on the day the tester did it, as soon as it is logged (approval is separate; a log sent back for a fix drops out until it is resubmitted); “+N own” are cases testers logged themselves — they don\'t move Carried Forward or %. Additions come from imported or assigned cases.'
           : 'Worked out for you from assigned cases and approved logs: QAT Done counts each assigned case once, on the day the tester did it, as soon as you approve it; “+N own” are cases testers logged themselves — they earn points but do not move Carried Forward or %. Additions come from imported or assigned cases.'}
       </p>
 

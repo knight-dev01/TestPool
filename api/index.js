@@ -747,6 +747,9 @@ var LOG_STAGE_LABEL = {
 function logCountDay(l) {
   return l.date;
 }
+function isLogSubmitted(l) {
+  return l.reviewStatus === "pending" || isLogCounted(l);
+}
 function assignedDay(c, assignedOn) {
   return assignedOn && assignedOn > c.startDate ? assignedOn : c.startDate;
 }
@@ -812,9 +815,9 @@ function qatRowsForDay(c, day) {
     const assignedUpTo = (d) => tasks.filter((x) => assignedDay(c, x.assignedOn) <= d).length + extraUpTo(d);
     const myLogs = c.logs.filter((l) => l.testerId === t.id);
     const approved = myLogs.filter((l) => isLogCounted(l));
-    const loggedLogs = myLogs.filter((l) => l.reviewStatus !== "rejected");
-    const doneSource = c.qatDoneWhenLogged === true ? loggedLogs : approved;
-    const pointsSource = c.qatPointsWhenSubmitted === true ? loggedLogs : approved;
+    const submitted = myLogs.filter(isLogSubmitted);
+    const doneSource = c.qatDoneWhenLogged === true ? submitted : approved;
+    const pointsSource = c.qatPointsWhenSubmitted === true ? submitted : approved;
     const keyOfLog = makeKeyOfLog(tasks);
     const firsts = firstDoneByCase(doneSource, tasks, keyOfLog);
     const approvedFirsts = firstDoneByCase(approved, tasks, keyOfLog);
@@ -2026,10 +2029,10 @@ function buildCaseRows(campaign) {
       const done = logs.find((l) => isLogCounted(l));
       const waiting = logs.find((l) => l.reviewStatus === "pending");
       const sent = logs.find((l) => l.reviewStatus === "changes");
-      const firstLogged = logs.find((l) => l.reviewStatus !== "rejected");
+      const firstSubmitted = logs.find(isLogSubmitted);
       const whenLogged = campaign.qatDoneWhenLogged === true;
-      const status = whenLogged ? !firstLogged ? "To do" : done ? "Done \u2014 approved" : waiting ? "Done \u2014 in review" : sent ? "Done \u2014 sent back" : "Done" : done ? "Done" : waiting ? "Waiting review" : sent ? "Sent back" : "To do";
-      const doneLog = whenLogged ? firstLogged : done;
+      const status = whenLogged ? done ? "Done \u2014 approved" : waiting ? "Done \u2014 in review" : sent ? "Sent back" : "To do" : done ? "Done" : waiting ? "Waiting review" : sent ? "Sent back" : "To do";
+      const doneLog = whenLogged ? firstSubmitted : done;
       rows.push([
         task.caseId || "",
         task.title,

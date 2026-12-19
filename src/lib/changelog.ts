@@ -10,6 +10,13 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.45.3',
+    title: 'Sent-Back Logs No Longer Count as Done',
+    highlights: [
+      'With “Done counts when logged” or “Points count when submitted” on, a log sent back for a fix now drops out of QAT Done, Pass/Fail, % Completion and provisional points until the tester replies and it’s back in review. Before, only rejected logs dropped out. The Google Sheet’s Test cases tab shows these cases as “Sent back”. Campaigns with both settings off are unchanged.',
+    ],
+  },
+  {
     version: 'v1.45.2',
     title: 'QAT Counting Is Now a Setting: Done and Points at Submission',
     highlights: [

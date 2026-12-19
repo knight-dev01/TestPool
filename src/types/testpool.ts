@@ -361,11 +361,13 @@ export interface Campaign {
   requireEvidenceForPass?: boolean;
   /**
    * QAT Done (and Pass/Fail counts) count a case when its log is submitted,
-   * not only once approved. Unset/false = legacy (approved/finalized only).
+   * not only once approved; a log sent back for a fix drops out until it's
+   * resubmitted. Unset/false = legacy (approved/finalized only).
    */
   qatDoneWhenLogged?: boolean;
   /**
-   * QAT Pts Earned counts points at submission (provisional, not final).
+   * QAT Pts Earned counts points at submission (provisional, not final; logs
+   * sent back for a fix don't count until resubmitted).
    * Unset/false = approved logs only. Standings/payouts are always
    * approved-only either way.
    */

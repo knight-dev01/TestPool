@@ -225,7 +225,7 @@ export function MyQatSheet({campaign, testerId}: {campaign: Campaign; testerId: 
               : ''}
             {row.extras ? `Plus ${row.extras} of your own ${row.extras === 1 ? 'case' : 'cases'} this day. ` : ''}
             {campaign.qatDoneWhenLogged === true
-              ? 'QAT Done counts each assigned case once, as soon as you log it.'
+              ? 'QAT Done counts each assigned case once, as soon as you log it. A log sent back for a fix stops counting until you reply to it.'
               : 'QAT Done counts each assigned case once, when your admin approves it.'}
           </p>
         </>

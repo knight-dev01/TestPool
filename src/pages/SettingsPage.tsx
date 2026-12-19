@@ -655,7 +655,8 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
                 QAT Done, Pass/Fail counts, % Completion and Carried Forward follow this basis.
                 Off (default): a case counts as done only once its log is approved. On: being
                 logged counts as done right away — approval stays separate and still releases
-                the points into standings and payouts.
+                the points into standings and payouts. A log you send back for a fix drops
+                out until the tester replies.
               </p>
             </div>
 
@@ -676,7 +677,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
                 QAT Pts Earned only. Off (default): only approved logs’ points count. On: a log’s
                 points count in the QAT sheet as soon as it’s submitted — provisional, not final:
                 they become final points (standings and payouts) only once approved, and drop
-                out if the log is rejected.
+                out if the log is rejected or sent back for a fix.
               </p>
             </div>
 
