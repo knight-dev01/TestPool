@@ -178,6 +178,9 @@ html {
   z-index: 2;
 }
 
+/* Gradient stops: Tailwind v4 registers --tw-gradient-from/via/to as <color>,
+   so set a colour only (a colour plus a position is invalid and turns the
+   gradient transparent). */
 /* Accent colour themes: the emerald brand surfaces (primary buttons declare
    slate-900, heroes and Workpool use emerald) take the chosen accent. Semantic
    colours (amber pending/warning, rose errors, sky info) are untouched. */
@@ -209,15 +212,18 @@ html {
 .theme-ocean .border-emerald-700, .theme-violet .border-emerald-700, .theme-rose .border-emerald-700 { border-color: var(--acc700); }
 .theme-ocean .accent-emerald-600, .theme-violet .accent-emerald-600, .theme-rose .accent-emerald-600 { accent-color: var(--acc600); }
 .theme-ocean .focus\:border-emerald-600:focus, .theme-violet .focus\:border-emerald-600:focus, .theme-rose .focus\:border-emerald-600:focus { border-color: var(--acc600); }
-.theme-ocean .from-emerald-500, .theme-violet .from-emerald-500, .theme-rose .from-emerald-500 { --tw-gradient-from: var(--acc500) var(--tw-gradient-via-position, 0%); }
-.theme-ocean .from-emerald-600, .theme-violet .from-emerald-600, .theme-rose .from-emerald-600 { --tw-gradient-from: var(--acc600) var(--tw-gradient-via-position, 0%); }
-.theme-ocean .from-emerald-700, .theme-violet .from-emerald-700, .theme-rose .from-emerald-700 { --tw-gradient-from: var(--acc700) var(--tw-gradient-via-position, 0%); }
-.theme-ocean .via-emerald-600, .theme-violet .via-emerald-600, .theme-rose .via-emerald-600 { --tw-gradient-via: var(--acc600) var(--tw-gradient-to-position, 50%); }
-.theme-ocean .via-emerald-700, .theme-violet .via-emerald-700, .theme-rose .via-emerald-700 { --tw-gradient-via: var(--acc700) var(--tw-gradient-to-position, 50%); }
-.theme-ocean .via-emerald-800, .theme-violet .via-emerald-800, .theme-rose .via-emerald-800 { --tw-gradient-via: var(--acc800) var(--tw-gradient-to-position, 50%); }
-.theme-ocean .to-teal-700, .theme-violet .to-teal-700, .theme-rose .to-teal-700 { --tw-gradient-to: var(--acc700) var(--tw-gradient-position, 100%); }
-.theme-ocean .to-emerald-800, .theme-violet .to-emerald-800, .theme-rose .to-emerald-800 { --tw-gradient-to: var(--acc800) var(--tw-gradient-position, 100%); }
-.theme-ocean .to-emerald-900, .theme-violet .to-emerald-900, .theme-rose .to-emerald-900 { --tw-gradient-to: var(--acc900) var(--tw-gradient-position, 100%); }
+.theme-ocean .from-emerald-500, .theme-violet .from-emerald-500, .theme-rose .from-emerald-500 { --tw-gradient-from: var(--acc500); }
+.theme-ocean .from-emerald-600, .theme-violet .from-emerald-600, .theme-rose .from-emerald-600 { --tw-gradient-from: var(--acc600); }
+.theme-ocean .from-emerald-700, .theme-violet .from-emerald-700, .theme-rose .from-emerald-700 { --tw-gradient-from: var(--acc700); }
+.theme-ocean .via-emerald-600, .theme-violet .via-emerald-600, .theme-rose .via-emerald-600 { --tw-gradient-via: var(--acc600); }
+.theme-ocean .via-emerald-700, .theme-violet .via-emerald-700, .theme-rose .via-emerald-700 { --tw-gradient-via: var(--acc700); }
+.theme-ocean .via-emerald-800, .theme-violet .via-emerald-800, .theme-rose .via-emerald-800 { --tw-gradient-via: var(--acc800); }
+.theme-ocean .to-teal-700, .theme-violet .to-teal-700, .theme-rose .to-teal-700 { --tw-gradient-to: var(--acc700); }
+.theme-ocean .to-emerald-800, .theme-violet .to-emerald-800, .theme-rose .to-emerald-800 { --tw-gradient-to: var(--acc800); }
+.theme-ocean .to-emerald-900, .theme-violet .to-emerald-900, .theme-rose .to-emerald-900 { --tw-gradient-to: var(--acc900); }
+.theme-ocean .from-emerald-50, .theme-violet .from-emerald-50, .theme-rose .from-emerald-50 { --tw-gradient-from: var(--acc50); }
+.theme-ocean .to-emerald-50, .theme-violet .to-emerald-50, .theme-rose .to-emerald-50 { --tw-gradient-to: var(--acc50); }
+.theme-ocean .to-teal-50, .theme-violet .to-teal-50, .theme-rose .to-teal-50 { --tw-gradient-to: var(--acc100); }
 .theme-ocean .tp-pool, .theme-violet .tp-pool, .theme-rose .tp-pool { background: linear-gradient(180deg, var(--acc50) 0%, var(--acc100) 100%); border-color: var(--acc200); }
 .theme-ocean .tp-b1, .theme-violet .tp-b1, .theme-rose .tp-b1 { background: var(--acc500); }
 .theme-ocean .tp-wave, .theme-violet .tp-wave, .theme-rose .tp-wave { background-image: radial-gradient(circle at 12px -6px, transparent 13px, var(--acc200) 14px); }
@@ -272,15 +278,18 @@ html.dark.theme-ocean .border-emerald-600, html.dark.theme-violet .border-emeral
 html.dark.theme-ocean .border-emerald-700, html.dark.theme-violet .border-emerald-700, html.dark.theme-rose .border-emerald-700 { border-color: var(--acc700); }
 html.dark.theme-ocean .accent-emerald-600, html.dark.theme-violet .accent-emerald-600, html.dark.theme-rose .accent-emerald-600 { accent-color: var(--acc600); }
 html.dark.theme-ocean .focus\:border-emerald-600:focus, html.dark.theme-violet .focus\:border-emerald-600:focus, html.dark.theme-rose .focus\:border-emerald-600:focus { border-color: var(--acc600); }
-html.dark.theme-ocean .from-emerald-500, html.dark.theme-violet .from-emerald-500, html.dark.theme-rose .from-emerald-500 { --tw-gradient-from: var(--acc500) var(--tw-gradient-via-position, 0%); }
-html.dark.theme-ocean .from-emerald-600, html.dark.theme-violet .from-emerald-600, html.dark.theme-rose .from-emerald-600 { --tw-gradient-from: var(--acc600) var(--tw-gradient-via-position, 0%); }
-html.dark.theme-ocean .from-emerald-700, html.dark.theme-violet .from-emerald-700, html.dark.theme-rose .from-emerald-700 { --tw-gradient-from: var(--acc700) var(--tw-gradient-via-position, 0%); }
-html.dark.theme-ocean .via-emerald-600, html.dark.theme-violet .via-emerald-600, html.dark.theme-rose .via-emerald-600 { --tw-gradient-via: var(--acc600) var(--tw-gradient-to-position, 50%); }
-html.dark.theme-ocean .via-emerald-700, html.dark.theme-violet .via-emerald-700, html.dark.theme-rose .via-emerald-700 { --tw-gradient-via: var(--acc700) var(--tw-gradient-to-position, 50%); }
-html.dark.theme-ocean .via-emerald-800, html.dark.theme-violet .via-emerald-800, html.dark.theme-rose .via-emerald-800 { --tw-gradient-via: var(--acc800) var(--tw-gradient-to-position, 50%); }
-html.dark.theme-ocean .to-teal-700, html.dark.theme-violet .to-teal-700, html.dark.theme-rose .to-teal-700 { --tw-gradient-to: var(--acc700) var(--tw-gradient-position, 100%); }
-html.dark.theme-ocean .to-emerald-800, html.dark.theme-violet .to-emerald-800, html.dark.theme-rose .to-emerald-800 { --tw-gradient-to: var(--acc800) var(--tw-gradient-position, 100%); }
-html.dark.theme-ocean .to-emerald-900, html.dark.theme-violet .to-emerald-900, html.dark.theme-rose .to-emerald-900 { --tw-gradient-to: var(--acc900) var(--tw-gradient-position, 100%); }
+html.dark.theme-ocean .from-emerald-500, html.dark.theme-violet .from-emerald-500, html.dark.theme-rose .from-emerald-500 { --tw-gradient-from: var(--acc500); }
+html.dark.theme-ocean .from-emerald-600, html.dark.theme-violet .from-emerald-600, html.dark.theme-rose .from-emerald-600 { --tw-gradient-from: var(--acc600); }
+html.dark.theme-ocean .from-emerald-700, html.dark.theme-violet .from-emerald-700, html.dark.theme-rose .from-emerald-700 { --tw-gradient-from: var(--acc700); }
+html.dark.theme-ocean .via-emerald-600, html.dark.theme-violet .via-emerald-600, html.dark.theme-rose .via-emerald-600 { --tw-gradient-via: var(--acc600); }
+html.dark.theme-ocean .via-emerald-700, html.dark.theme-violet .via-emerald-700, html.dark.theme-rose .via-emerald-700 { --tw-gradient-via: var(--acc700); }
+html.dark.theme-ocean .via-emerald-800, html.dark.theme-violet .via-emerald-800, html.dark.theme-rose .via-emerald-800 { --tw-gradient-via: var(--acc800); }
+html.dark.theme-ocean .to-teal-700, html.dark.theme-violet .to-teal-700, html.dark.theme-rose .to-teal-700 { --tw-gradient-to: var(--acc700); }
+html.dark.theme-ocean .to-emerald-800, html.dark.theme-violet .to-emerald-800, html.dark.theme-rose .to-emerald-800 { --tw-gradient-to: var(--acc800); }
+html.dark.theme-ocean .to-emerald-900, html.dark.theme-violet .to-emerald-900, html.dark.theme-rose .to-emerald-900 { --tw-gradient-to: var(--acc900); }
+html.dark.theme-ocean .from-emerald-50, html.dark.theme-violet .from-emerald-50, html.dark.theme-rose .from-emerald-50 { --tw-gradient-from: var(--acc50); }
+html.dark.theme-ocean .to-emerald-50, html.dark.theme-violet .to-emerald-50, html.dark.theme-rose .to-emerald-50 { --tw-gradient-to: var(--acc50); }
+html.dark.theme-ocean .to-teal-50, html.dark.theme-violet .to-teal-50, html.dark.theme-rose .to-teal-50 { --tw-gradient-to: var(--acc100); }
 html.dark.theme-ocean .tp-pool, html.dark.theme-violet .tp-pool, html.dark.theme-rose .tp-pool { background: linear-gradient(180deg, var(--acc50) 0%, var(--acc100) 100%); border-color: var(--acc200); }
 html.dark.theme-ocean .tp-b1, html.dark.theme-violet .tp-b1, html.dark.theme-rose .tp-b1 { background: var(--acc500); }
 html.dark.theme-ocean .tp-wave, html.dark.theme-violet .tp-wave, html.dark.theme-rose .tp-wave { background-image: radial-gradient(circle at 12px -6px, transparent 13px, var(--acc200) 14px); }

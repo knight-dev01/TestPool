@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.43.6',
+    title: 'Themed Points Card Shows Again',
+    highlights: [
+      'Fixed: with the Ocean, Violet or Rose theme, the points card testers see first (and the “Added” screen after logging) lost its background, leaving white text on a blank card, in light and dark mode. It now takes the theme’s colours.',
+      'Pale gradient panels (the rules slides) also follow the chosen theme.',
+    ],
+  },
+  {
     version: 'v1.43.5',
     title: 'Same ID, Different Test',
     highlights: [
