@@ -812,11 +812,18 @@ function qatRowsForDay(c, day) {
     const assignedUpTo = (d) => tasks.filter((x) => assignedDay(c, x.assignedOn) <= d).length + extraUpTo(d);
     const myLogs = c.logs.filter((l) => l.testerId === t.id);
     const approved = myLogs.filter((l) => isLogCounted(l));
+    const loggedLogs = myLogs.filter((l) => l.reviewStatus !== "rejected");
+    const doneSource = c.qatDoneWhenLogged === true ? loggedLogs : approved;
+    const pointsSource = c.qatPointsWhenSubmitted === true ? loggedLogs : approved;
     const keyOfLog = makeKeyOfLog(tasks);
-    const firsts = firstDoneByCase(approved, tasks, keyOfLog);
+    const firsts = firstDoneByCase(doneSource, tasks, keyOfLog);
+    const approvedFirsts = firstDoneByCase(approved, tasks, keyOfLog);
     const isAssigned = (k) => k.startsWith("task:");
     const effFirsts = new Map(
       [...firsts.entries()].map(([k, f]) => [k, { ...f, date: effectiveDoneDate(k, f, tasks, c) }])
+    );
+    const effApprovedFirsts = new Map(
+      [...approvedFirsts.entries()].map(([k, f]) => [k, { ...f, date: effectiveDoneDate(k, f, tasks, c) }])
     );
     const doneUpTo = (d) => [...effFirsts.entries()].filter(([k, f]) => f.date <= d && isAssigned(k)).length;
     const doneOn = [...effFirsts.entries()].filter(([, f]) => f.date === day);
@@ -827,7 +834,7 @@ function qatRowsForDay(c, day) {
         if (!isAssigned(k)) return false;
         const task = tasks.find((x) => x.id === k.slice(5));
         if (task && assignedDay(c, task.assignedOn) > day) return false;
-        const f = effFirsts.get(k);
+        const f = effApprovedFirsts.get(k);
         return !(f && f.date <= day);
       })
     );
@@ -836,7 +843,8 @@ function qatRowsForDay(c, day) {
     const additions = assignedUpTo(day) - (day <= c.startDate ? 0 : assignedUpTo(prev));
     const available = broughtForward + additions;
     const done = doneAssignedOn;
-    const dayLogs = approved.filter((l) => countDayOf(l) === day);
+    const dayLogs = doneSource.filter((l) => countDayOf(l) === day);
+    const pointsDayLogs = pointsSource.filter((l) => countDayOf(l) === day);
     const qatCount = assignedUpTo(day);
     return {
       testerId: t.id,
@@ -850,7 +858,7 @@ function qatRowsForDay(c, day) {
       pass: dayLogs.filter((l) => l.testResult === "Pass" && !l.isDuplicate).length,
       fail: dayLogs.filter((l) => l.testResult === "Fail" && !l.isDuplicate && l.severity !== "Improvement").length,
       remark: notes[day]?.remark ?? "",
-      points: dayLogs.reduce(
+      points: pointsDayLogs.reduce(
         (n, l) => n + calculateLogXp(l.testResult, l.severity, l.isDuplicate, c.pointsConfig, l.manualXp),
         0
       ),
@@ -2018,6 +2026,10 @@ function buildCaseRows(campaign) {
       const done = logs.find((l) => isLogCounted(l));
       const waiting = logs.find((l) => l.reviewStatus === "pending");
       const sent = logs.find((l) => l.reviewStatus === "changes");
+      const firstLogged = logs.find((l) => l.reviewStatus !== "rejected");
+      const whenLogged = campaign.qatDoneWhenLogged === true;
+      const status = whenLogged ? !firstLogged ? "To do" : done ? "Done \u2014 approved" : waiting ? "Done \u2014 in review" : sent ? "Done \u2014 sent back" : "Done" : done ? "Done" : waiting ? "Waiting review" : sent ? "Sent back" : "To do";
+      const doneLog = whenLogged ? firstLogged : done;
       rows.push([
         task.caseId || "",
         task.title,
@@ -2032,9 +2044,9 @@ function buildCaseRows(campaign) {
           return r ? r.verified ? "Yes" : "No" : "";
         })(),
         task.quote ?? "",
-        done ? "Done" : waiting ? "Waiting review" : sent ? "Sent back" : "To do",
-        done ? qatLogDay(campaign, tasks, keyOf, done) : "",
-        (done ?? waiting ?? sent)?.testCaseId || ""
+        status,
+        doneLog ? qatLogDay(campaign, tasks, keyOf, doneLog) : "",
+        (doneLog ?? waiting ?? sent)?.testCaseId || ""
       ]);
     }
   }
@@ -2214,7 +2226,10 @@ function buildSheetValues(campaign, summary) {
     ["Major (Full / Dup)", `${p.majorFull} / ${p.majorDup}`],
     ["Improvement (Full / Dup)", `${p.improvementFull} / ${p.improvementDup}`],
     ["Minor (Full / Dup)", `${p.minorFull} / ${p.minorDup}`],
-    ["Pass Pts", p.pass]
+    ["Pass Pts", p.pass],
+    ["Evidence required for Pass cases", campaign.requireEvidenceForPass === false ? "No (optional for Pass)" : "Yes"],
+    ["QAT Done counts", campaign.qatDoneWhenLogged === true ? "When logged" : "When approved"],
+    ["QAT Pts Earned counts", campaign.qatPointsWhenSubmitted === true ? "When submitted (not final)" : "When approved"]
   ];
   return { payoutsRows, logRows, rulesRows, qatRows: buildQatRows(campaign), caseRows: buildCaseRows(campaign) };
 }
@@ -5952,6 +5967,9 @@ function createApiApp() {
           if (typeof body.requireEvidenceForPass === "boolean" && body.requireEvidenceForPass !== (existing.requireEvidenceForPass !== false)) {
             changedParts.push("evidence for Pass cases");
           }
+          if (typeof body.qatDoneWhenLogged === "boolean" && body.qatDoneWhenLogged !== (existing.qatDoneWhenLogged === true) || typeof body.qatPointsWhenSubmitted === "boolean" && body.qatPointsWhenSubmitted !== (existing.qatPointsWhenSubmitted === true)) {
+            changedParts.push("QAT counting");
+          }
           const shouldBumpVersion = changedParts.length > 0;
           const prevVersion = existing.version ?? 1;
           const nextVersion = shouldBumpVersion ? prevVersion + 1 : prevVersion;
@@ -6031,6 +6049,8 @@ function createApiApp() {
             allowEarlyTesting: typeof body.allowEarlyTesting === "boolean" ? body.allowEarlyTesting : existing.allowEarlyTesting,
             strictLogs: typeof body.strictLogs === "boolean" ? body.strictLogs : existing.strictLogs,
             requireEvidenceForPass: typeof body.requireEvidenceForPass === "boolean" ? body.requireEvidenceForPass : existing.requireEvidenceForPass,
+            qatDoneWhenLogged: typeof body.qatDoneWhenLogged === "boolean" ? body.qatDoneWhenLogged : existing.qatDoneWhenLogged,
+            qatPointsWhenSubmitted: typeof body.qatPointsWhenSubmitted === "boolean" ? body.qatPointsWhenSubmitted : existing.qatPointsWhenSubmitted,
             // Manual start can only be switched before the campaign starts.
             manualStart: typeof body.manualStart === "boolean" && !existing.startedAt ? body.manualStart : existing.manualStart,
             testerInfo: "testerInfo" in body ? sanitizeTesterInfo(body.testerInfo) : existing.testerInfo,
@@ -6127,6 +6147,8 @@ function createApiApp() {
           roundingStep: sanitizeNumber(body.roundingStep, 500, 1),
           isLocked: false,
           ...typeof body.requireEvidenceForPass === "boolean" ? { requireEvidenceForPass: body.requireEvidenceForPass } : {},
+          ...typeof body.qatDoneWhenLogged === "boolean" ? { qatDoneWhenLogged: body.qatDoneWhenLogged } : {},
+          ...typeof body.qatPointsWhenSubmitted === "boolean" ? { qatPointsWhenSubmitted: body.qatPointsWhenSubmitted } : {},
           allowEarlyTesting: Boolean(body.allowEarlyTesting),
           manualStart: body.manualStart === true,
           ...sanitizeTesterInfo(body.testerInfo) ? { testerInfo: sanitizeTesterInfo(body.testerInfo) } : {},

@@ -356,7 +356,7 @@ export function LeaderboardPage({
                         </span>
                         <span aria-hidden="true">·</span>
                         <span className="font-mono-num">
-                          {entry.casesCount} logs
+                          {entry.casesCount} approved logs
                         </span>
                       </div>
                     </div>

@@ -71,6 +71,29 @@ export function buildCaseRows(campaign: Campaign): (string | number)[][] {
       const done = logs.find((l) => isLogCounted(l));
       const waiting = logs.find((l) => l.reviewStatus === 'pending');
       const sent = logs.find((l) => l.reviewStatus === 'changes');
+      // Status follows the campaign's QAT counting setting: with
+      // qatDoneWhenLogged a logged case is already Done (approval shown
+      // alongside); otherwise Done means approved, as before.
+      const firstLogged = logs.find((l) => l.reviewStatus !== 'rejected');
+      const whenLogged = campaign.qatDoneWhenLogged === true;
+      const status = whenLogged
+        ? !firstLogged
+          ? 'To do'
+          : done
+            ? 'Done — approved'
+            : waiting
+              ? 'Done — in review'
+              : sent
+                ? 'Done — sent back'
+                : 'Done'
+        : done
+          ? 'Done'
+          : waiting
+            ? 'Waiting review'
+            : sent
+              ? 'Sent back'
+              : 'To do';
+      const doneLog = whenLogged ? firstLogged : done;
       rows.push([
         task.caseId || '',
         task.title,
@@ -85,9 +108,9 @@ export function buildCaseRows(campaign: Campaign): (string | number)[][] {
           return r ? (r.verified ? 'Yes' : 'No') : '';
         })(),
         task.quote ?? '',
-        done ? 'Done' : waiting ? 'Waiting review' : sent ? 'Sent back' : 'To do',
-        done ? qatLogDay(campaign, tasks, keyOf, done) : '',
-        (done ?? waiting ?? sent)?.testCaseId || '',
+        status,
+        doneLog ? qatLogDay(campaign, tasks, keyOf, doneLog) : '',
+        (doneLog ?? waiting ?? sent)?.testCaseId || '',
       ]);
     }
   }
@@ -290,6 +313,9 @@ export function buildSheetValues(campaign: Campaign, summary: CampaignSummary) {
     ['Improvement (Full / Dup)', `${p.improvementFull} / ${p.improvementDup}`],
     ['Minor (Full / Dup)', `${p.minorFull} / ${p.minorDup}`],
     ['Pass Pts', p.pass],
+    ['Evidence required for Pass cases', campaign.requireEvidenceForPass === false ? 'No (optional for Pass)' : 'Yes'],
+    ['QAT Done counts', campaign.qatDoneWhenLogged === true ? 'When logged' : 'When approved'],
+    ['QAT Pts Earned counts', campaign.qatPointsWhenSubmitted === true ? 'When submitted (not final)' : 'When approved'],
   ];
 
   return {payoutsRows, logRows, rulesRows, qatRows: buildQatRows(campaign), caseRows: buildCaseRows(campaign)};

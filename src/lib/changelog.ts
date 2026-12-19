@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.45.2',
+    title: 'QAT Counting Is Now a Setting: Done and Points at Submission',
+    highlights: [
+      'Two new campaign settings (both off by default, so existing campaigns keep the old approved-only numbers until an admin changes them): “Done counts when logged” — QAT Done, Pass/Fail, % Completion and Carried Forward count a case as soon as it’s logged, not only once approved; and “Points count when submitted” — QAT Pts Earned counts a log’s points at submission (provisional, not final). Approval stays separate either way: it makes points final in standings and payouts, which are always approved-only.',
+      'Applied in every view: the admin QAT sheet, testers’ own QAT sheets, the Google Sheet (QAT, Test cases and Rules tabs now record the basis), CSV and campaign-bundle exports, the Assigned-to-you card and admin per-tester badges. Standings surfaces (leaderboard, payouts, PDFs) now label their case counts “approved” so final numbers can’t be mistaken for submitted ones.',
+    ],
+  },
+  {
     version: 'v1.45.1',
     title: 'QAT Sheet and Logs Sheet Now Reconcile',
     highlights: [

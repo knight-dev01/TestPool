@@ -291,7 +291,7 @@ function writeTesterGroup(
       {label: 'Rank', value: `#${standing.rank}`},
       {label: 'Points', value: `${standing.totalXp} pts`},
       {label: 'Days logged', value: `${standing.daysLogged}`},
-      {label: 'Cases', value: `${standing.casesCount}`},
+      {label: 'Approved cases', value: `${standing.casesCount}`},
       {label: 'Daily pot', value: fmtMoney(campaign, standing.participationMoney)},
       {label: 'Bonus share', value: fmtMoney(campaign, standing.performanceShare)},
       {label: 'Exact total', value: fmtMoney(campaign, standing.totalEarnings)},
@@ -374,7 +374,7 @@ function buildReport(
       w.table(
         summary.standings.map((s, i) => ({
           label: `#${s.rank} ${s.tester.name}`,
-          value: `${s.totalXp} pts · ${s.daysLogged} days · ${s.casesCount} logs · Daily ${money(s.participationMoney)} + Bonus ${money(s.performanceShare)} = ${money(s.roundedPayout)}`,
+          value: `${s.totalXp} pts · ${s.daysLogged} days · ${s.casesCount} approved logs · Daily ${money(s.participationMoney)} + Bonus ${money(s.performanceShare)} = ${money(s.roundedPayout)}`,
           tint: (i % 2 === 0
             ? [255, 255, 255]
             : [248, 250, 252]) as [number, number, number],

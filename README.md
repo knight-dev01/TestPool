@@ -139,6 +139,10 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
 - **Evidence for Pass cases.** Settings → *Require evidence for Pass cases* (on by default).
   Turn it off and Pass logs may be sent with no Drive file/link (and no "what the evidence
   shows" note); Fail/Bug logs always need evidence.
+- **QAT counting basis.** Settings → *Done counts when logged* and *Points count when
+  submitted* (both off by default = approved only). On, QAT Done/Pass/Fail/% count a case at
+  submission and QAT Pts counts submitted points (provisional); approval still makes points
+  final, and standings/payouts always count approved logs only.
 - **Time taken.** Each log records the time from opening the form to submitting. Testers can't see
   or control it; it shows in the opened log, the CSV and the PDF.
 - **Archive.** A campaign becomes read-only a set number of days after it ends (7 at least, the

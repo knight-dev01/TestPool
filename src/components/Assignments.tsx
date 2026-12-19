@@ -118,12 +118,14 @@ export function MyAssignmentCard({
   // Same capture as QAT: a case counts as added when a log for it exists,
   // whether linked by "Log this" or matched by document ID / title — so
   // work logged before QAT assignments shows here too, not as still-to-log.
-  // Added (a log exists) is not completed: only finalized logs count as done.
+  // Done follows the campaign setting (caseProgress): logged counts as done
+  // only with qatDoneWhenLogged on; otherwise done means finalized/approved.
   // Same lookup as the QAT sheet (caseProgress), so this card and the sheet agree.
-  const progress = testerId ? caseProgress(campaign, testerId) : new Map<string, {log: TestLog; done: boolean}>();
+  const progress = testerId ? caseProgress(campaign, testerId) : new Map<string, {log: TestLog; done: boolean; approved: boolean}>();
   const matchedLogByTaskId = (task: AssignedTask) => progress.get(task.id)?.log;
   const added = a.tasks.filter((t) => progress.has(t.id)).length;
-  const finalized = a.tasks.filter((t) => progress.get(t.id)?.done).length;
+  const doneCount = a.tasks.filter((t) => progress.get(t.id)?.done).length;
+  const approvedCount = a.tasks.filter((t) => progress.get(t.id)?.approved).length;
   // Still-to-log cases first, then a page at a time so long imports stay short.
   const filteredTasks =
     taskFilter === 'all'
@@ -141,7 +143,9 @@ export function MyAssignmentCard({
         </div>
         {a.tasks.length > 0 && (
           <span className="text-xs font-semibold text-slate-600">
-            {added}/{a.tasks.length} added · {finalized} finalized
+            {campaign.qatDoneWhenLogged === true
+              ? `${doneCount}/${a.tasks.length} done · ${approvedCount} approved`
+              : `${added}/${a.tasks.length} added · ${approvedCount} finalized`}
           </span>
         )}
       </div>
@@ -510,9 +514,12 @@ export function AssignmentsAdminPanel({
           {testers.map((t) => {
             const a = campaign.assignments?.[t.id];
             const count = a?.tasks.length ?? 0;
-            // Done = finalized, the same count as the QAT sheet's "Done so far".
+            // Done follows the campaign's QAT counting setting (caseProgress):
+            // logged when qatDoneWhenLogged is on, else finalized/approved —
+            // the same count as the QAT sheet's "Done so far" either way.
             const prog = caseProgress(campaign, t.id);
             const done = a?.tasks.filter((x) => prog.get(x.id)?.done).length ?? 0;
+            const approvedCount = a?.tasks.filter((x) => prog.get(x.id)?.approved).length ?? 0;
             const addedCount = a?.tasks.filter((x) => prog.has(x.id)).length ?? 0;
             const isOpen = openId === t.id;
             return (
@@ -532,7 +539,11 @@ export function AssignmentsAdminPanel({
                         className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
                           done === count ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'
                         }`}
-                        title={`${done} done (finalized) · ${addedCount} added`}
+                        title={
+                          campaign.qatDoneWhenLogged === true
+                            ? `${done} done (logged) · ${approvedCount} approved`
+                            : `${done} done (finalized) · ${addedCount} added`
+                        }
                       >
                         {done}/{count}
                       </span>
@@ -775,7 +786,9 @@ function LinkEarlierLog({
             ))}
           </select>
           <p className="text-[10px] text-slate-500">
-            Your admin confirms it. Once they do, the case counts as added (and done once finalized) on that log’s day, and the log keeps its points.
+            {campaign.qatDoneWhenLogged === true
+              ? 'Your admin confirms it. Once they do, the case counts as done on that log’s day (logged, approved or still waiting — approval only finalizes its points), and the log keeps its points.'
+              : 'Your admin confirms it. Once they do, the case counts as added (and done once finalized) on that log’s day, and the log keeps its points.'}
           </p>
           {error && <p className="text-[11px] font-semibold text-rose-700">{error}</p>}
           <div className="flex gap-2">

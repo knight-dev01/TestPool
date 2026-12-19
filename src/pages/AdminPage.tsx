@@ -1647,7 +1647,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
                   <th className="py-3 px-4">Tester</th>
-                  <th className="py-3 px-4 text-right">Days / Logs</th>
+                  <th className="py-3 px-4 text-right">Days / Approved logs</th>
                   <th className="py-3 px-4 text-right">
                     {sharingMode === 'auto' ? 'Points' : 'Points (yours)'}
                   </th>

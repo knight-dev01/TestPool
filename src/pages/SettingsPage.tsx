@@ -77,6 +77,8 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
   const [manualStart, setManualStart] = useState(false);
   const [strictLogs, setStrictLogs] = useState(true);
   const [requireEvidenceForPass, setRequireEvidenceForPass] = useState(true);
+  const [qatDoneWhenLogged, setQatDoneWhenLogged] = useState(false);
+  const [qatPointsWhenSubmitted, setQatPointsWhenSubmitted] = useState(false);
   const [testerInfo, setTesterInfo] = useState<TesterInfo>({notes: '', links: []});
   const [visibleFields, setVisibleFields] =
     useState<VisibleFieldsConfig | null>(null);
@@ -105,6 +107,8 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
     setManualStart(Boolean(c.manualStart));
     setStrictLogs(c.strictLogs !== false);
     setRequireEvidenceForPass(c.requireEvidenceForPass !== false);
+    setQatDoneWhenLogged(c.qatDoneWhenLogged === true);
+    setQatPointsWhenSubmitted(c.qatPointsWhenSubmitted === true);
     setTesterInfo(c.testerInfo ?? {notes: '', links: []});
     setVisibleFields(c.visibleFields);
     setCustomFields(c.customFields ?? []);
@@ -181,6 +185,8 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
         ...(campaign.startedAt ? {} : {manualStart}),
         strictLogs,
         requireEvidenceForPass,
+        qatDoneWhenLogged,
+        qatPointsWhenSubmitted,
         testerInfo: {
           notes: testerInfo.notes,
           links: testerInfo.links.filter((l) => l.url.trim()),
@@ -629,6 +635,48 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
                 When on, a Pass log needs a Drive file or link, just like a Fail log. When off,
                 testers can submit a Pass with no evidence attached — Fail/Bug logs always need
                 evidence either way.
+              </p>
+            </div>
+
+            <div className="pt-5 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setQatDoneWhenLogged(!qatDoneWhenLogged)}
+                className={`w-full min-h-[44px] px-4 py-2.5 rounded-xl border font-semibold text-sm flex items-center justify-between gap-4 cursor-pointer transition-colors ${
+                  qatDoneWhenLogged
+                    ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                    : 'bg-white border-slate-300 text-slate-700 hover:border-slate-400'
+                }`}
+              >
+                <span>Done counts when logged</span>
+                <span className="text-xs">{qatDoneWhenLogged ? 'When logged' : 'When approved'}</span>
+              </button>
+              <p className="text-[11px] text-slate-500 mt-1.5">
+                QAT Done, Pass/Fail counts, % Completion and Carried Forward follow this basis.
+                Off (default): a case counts as done only once its log is approved. On: being
+                logged counts as done right away — approval stays separate and still releases
+                the points into standings and payouts.
+              </p>
+            </div>
+
+            <div className="pt-5 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setQatPointsWhenSubmitted(!qatPointsWhenSubmitted)}
+                className={`w-full min-h-[44px] px-4 py-2.5 rounded-xl border font-semibold text-sm flex items-center justify-between gap-4 cursor-pointer transition-colors ${
+                  qatPointsWhenSubmitted
+                    ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                    : 'bg-white border-slate-300 text-slate-700 hover:border-slate-400'
+                }`}
+              >
+                <span>Points count when submitted</span>
+                <span className="text-xs">{qatPointsWhenSubmitted ? 'On submission' : 'On approval'}</span>
+              </button>
+              <p className="text-[11px] text-slate-500 mt-1.5">
+                QAT Pts Earned only. Off (default): only approved logs’ points count. On: a log’s
+                points count in the QAT sheet as soon as it’s submitted — provisional, not final:
+                they become final points (standings and payouts) only once approved, and drop
+                out if the log is rejected.
               </p>
             </div>
 

@@ -624,7 +624,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                       <th className="py-3 px-4">Rank</th>
                       <th className="py-3 px-4">User</th>
                       <th className="py-3 px-4 text-right">Days</th>
-                      <th className="py-3 px-4 text-right">Cases</th>
+                      <th className="py-3 px-4 text-right">Approved cases</th>
                       <th className="py-3 px-4 text-right">Points</th>
                       <th className="py-3 px-4 text-right">Est. Split</th>
                     </tr>

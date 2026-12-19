@@ -146,8 +146,8 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
             <tr>
               <th className="py-2.5 px-3 text-left">Tester</th>
               <th className={th} title="All cases assigned to this tester up to this day">Total cases</th>
-              <th className={th} title="Assigned cases finalized (approved) up to this day">Done so far</th>
-              <th className={th} title="Assigned cases finalized today (own cases shown underneath)">Done today</th>
+              <th className={th} title={campaign.qatDoneWhenLogged === true ? 'Assigned cases logged (done) up to this day' : 'Assigned cases finalized (approved) up to this day'}>Done so far</th>
+              <th className={th} title={campaign.qatDoneWhenLogged === true ? 'Assigned cases logged today (own cases shown underneath)' : 'Assigned cases finalized today (own cases shown underneath)'}>Done today</th>
               <th className={th} title="Total − Done so far: simply what is left to do">What left</th>
               {showPF && <th className={th}>Pass / Fail</th>}
               <th className="py-2.5 px-3 text-left">Remark</th>
@@ -172,7 +172,7 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
                 </td>
                 <td className={`${td} ${r.leftToDo ? 'text-amber-700 font-semibold' : ''}`}>{r.leftToDo}</td>
                 {showPF && (
-                  <td className={td} title={`${r.pass} passes · ${r.fail} fails (approved today)`}>
+                  <td className={td} title={`${r.pass} passes · ${r.fail} fails (${campaign.qatDoneWhenLogged === true ? 'logged' : 'approved'} today)`}>
                     <span className="text-emerald-700">{r.pass}</span>
                     <span className="text-slate-400"> / </span>
                     <span className="text-rose-700">{r.fail}</span>
@@ -263,7 +263,9 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
       <QatHelp />
       {rows.some((r) => r.waiting > 0) && (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          Waiting logs don’t count toward Done, Pass, Fail or Pts until approved — review them under Test Cases &amp; Points → Waiting.
+          {campaign.qatDoneWhenLogged === true
+            ? `Waiting logs already count as Done${campaign.qatPointsWhenSubmitted === true ? ' and their submitted points count in Pts (not final)' : ''} — approving them finalizes their points. Review them under Test Cases & Points → Waiting.`
+            : 'Waiting logs don’t count toward Done, Pass, Fail or Pts until approved — review them under Test Cases & Points → Waiting.'}
         </p>
       )}
       {rows.some((r) => r.extras > 0) && (
@@ -272,7 +274,9 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
         </p>
       )}
       <p className="text-[11px] text-slate-500">
-        Worked out for you from assigned cases and approved logs: QAT Done counts each assigned case once, on the day the tester did it, as soon as you approve it; “+N own” are cases testers logged themselves — they earn points but don't move Carried Forward or %. Additions come from imported or assigned cases.
+        {campaign.qatDoneWhenLogged === true
+          ? 'Worked out for you from assigned cases and logged work: QAT Done counts each assigned case once, on the day the tester did it, as soon as it is logged (approval is separate); “+N own” are cases testers logged themselves — they don\'t move Carried Forward or %. Additions come from imported or assigned cases.'
+          : 'Worked out for you from assigned cases and approved logs: QAT Done counts each assigned case once, on the day the tester did it, as soon as you approve it; “+N own” are cases testers logged themselves — they earn points but do not move Carried Forward or %. Additions come from imported or assigned cases.'}
       </p>
 
       {importing && (

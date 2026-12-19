@@ -301,7 +301,7 @@ export function PayoutBars({campaign, summary, myId}: {campaign: Campaign; summa
                   className="flex h-3.5 gap-[2px] group"
                   title={
                     pointsMode
-                      ? `${s.tester.name}: ${s.totalXp} pts · ${s.casesCount} logs · ${s.daysLogged} days`
+                      ? `${s.tester.name}: ${s.totalXp} pts · ${s.casesCount} approved logs · ${s.daysLogged} days`
                       : `${s.tester.name}: daily pot ${fmt(s.participationMoney)} + bonus ${fmt(s.performanceShare)} = ${fmt(s.roundedPayout)}`
                   }
                 >

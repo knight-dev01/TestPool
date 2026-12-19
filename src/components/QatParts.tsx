@@ -127,7 +127,7 @@ export function QatHelp() {
       </dl>
       <p className="mt-3 text-xs text-slate-500">
         Status compares % Completion with how much of the campaign has gone by: within 10 points is on track, more is behind.
-        Everything is worked out from imported or assigned cases and finalized logs; nobody types the numbers in.
+        Everything is worked out from imported or assigned cases, on the counting basis chosen in Settings (approved, or logged/submitted when those options are on); nobody types the numbers in.
         The screen shows the essentials; the CSV and Google Sheet export every column (QAT Count, Logged, Own Cases included).
       </p>
     </details>
@@ -218,9 +218,15 @@ export function MyQatSheet({campaign, testerId}: {campaign: Campaign; testerId: 
           )}
           <MyCaseSources campaign={campaign} testerId={testerId} />
           <p className="mt-2 text-[11px] text-slate-500">
-            {row.waiting ? `${row.waiting} of your cases are waiting for review; they count once approved. ` : ''}
+            {row.waiting
+              ? campaign.qatDoneWhenLogged === true
+                ? `${row.waiting} of your cases are waiting for review; they already count as done — approval finalizes their points. `
+                : `${row.waiting} of your cases are waiting for review; they count once approved. `
+              : ''}
             {row.extras ? `Plus ${row.extras} of your own ${row.extras === 1 ? 'case' : 'cases'} this day. ` : ''}
-            QAT Done counts each assigned case once, when your admin approves it.
+            {campaign.qatDoneWhenLogged === true
+              ? 'QAT Done counts each assigned case once, as soon as you log it.'
+              : 'QAT Done counts each assigned case once, when your admin approves it.'}
           </p>
         </>
       )}
@@ -439,8 +445,10 @@ export function MatchOlderLogsCard({campaign, onChange}: {campaign: Campaign; on
       </summary>
       <p className="mt-2 mb-3 text-xs text-slate-600">
         These logs aren’t tied to an assigned case, so the QAT sheet counts them as own cases. Pick the case each one covers
-        (the likeliest is pre-selected when it’s a clear match) and press Link. Finalized logs then count as Done on the
-        day the work was done; logs in review show as Waiting.
+        (the likeliest is pre-selected when it’s a clear match) and press Link.{' '}
+        {campaign.qatDoneWhenLogged === true
+          ? 'Linked logs then count as Done on the day the work was done (logged — approval only finalizes points); logs in review show as Waiting.'
+          : 'Finalized logs then count as Done on the day the work was done; logs in review show as Waiting.'}
       </p>
       {error && <p className="mb-2 text-xs font-semibold text-rose-700">{error}</p>}
       {notice && <p className="mb-2 text-xs font-semibold text-emerald-800">{notice}</p>}

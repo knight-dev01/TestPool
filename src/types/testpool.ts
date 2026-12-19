@@ -359,6 +359,17 @@ export interface Campaign {
    * Pass cases only — Fail/Bug logs always need evidence.
    */
   requireEvidenceForPass?: boolean;
+  /**
+   * QAT Done (and Pass/Fail counts) count a case when its log is submitted,
+   * not only once approved. Unset/false = legacy (approved/finalized only).
+   */
+  qatDoneWhenLogged?: boolean;
+  /**
+   * QAT Pts Earned counts points at submission (provisional, not final).
+   * Unset/false = approved logs only. Standings/payouts are always
+   * approved-only either way.
+   */
+  qatPointsWhenSubmitted?: boolean;
   /** Keyed by tester id. Testers only receive their own. */
   assignments?: Record<string, Assignment>;
   /** QAT sheet: optional admin remarks / extra additions, by tester then day. */

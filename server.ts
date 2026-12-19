@@ -3268,6 +3268,14 @@ export function createApiApp(): Express {
           ) {
             changedParts.push('evidence for Pass cases');
           }
+          if (
+            (typeof body.qatDoneWhenLogged === 'boolean' &&
+              body.qatDoneWhenLogged !== (existing.qatDoneWhenLogged === true)) ||
+            (typeof body.qatPointsWhenSubmitted === 'boolean' &&
+              body.qatPointsWhenSubmitted !== (existing.qatPointsWhenSubmitted === true))
+          ) {
+            changedParts.push('QAT counting');
+          }
 
           const shouldBumpVersion = changedParts.length > 0;
           const prevVersion = existing.version ?? 1;
@@ -3404,6 +3412,14 @@ export function createApiApp(): Express {
               typeof body.requireEvidenceForPass === 'boolean'
                 ? body.requireEvidenceForPass
                 : existing.requireEvidenceForPass,
+            qatDoneWhenLogged:
+              typeof body.qatDoneWhenLogged === 'boolean'
+                ? body.qatDoneWhenLogged
+                : existing.qatDoneWhenLogged,
+            qatPointsWhenSubmitted:
+              typeof body.qatPointsWhenSubmitted === 'boolean'
+                ? body.qatPointsWhenSubmitted
+                : existing.qatPointsWhenSubmitted,
             // Manual start can only be switched before the campaign starts.
             manualStart:
               typeof body.manualStart === 'boolean' && !existing.startedAt
@@ -3568,6 +3584,12 @@ export function createApiApp(): Express {
           isLocked: false,
           ...(typeof body.requireEvidenceForPass === 'boolean'
             ? {requireEvidenceForPass: body.requireEvidenceForPass}
+            : {}),
+          ...(typeof body.qatDoneWhenLogged === 'boolean'
+            ? {qatDoneWhenLogged: body.qatDoneWhenLogged}
+            : {}),
+          ...(typeof body.qatPointsWhenSubmitted === 'boolean'
+            ? {qatPointsWhenSubmitted: body.qatPointsWhenSubmitted}
             : {}),
           allowEarlyTesting: Boolean(body.allowEarlyTesting),
           manualStart: body.manualStart === true,

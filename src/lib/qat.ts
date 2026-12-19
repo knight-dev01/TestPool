@@ -9,11 +9,16 @@
  *                    so old days don't change, but can't be added any more)
  *   Available        Brought Forward + Additions
  *   Done             assigned cases done that day (the tester's work day),
- *                    counted once finalized; each case counts once;
- *                    the tester's own extra cases are counted in `extras`
+ *                    counted once per case. What counts as done is an admin
+ *                    setting: by default only finalized (approved) logs count;
+ *                    with qatDoneWhenLogged, being logged counts as done
+ *                    whether approved yet or not. Own cases are in `extras`
  *   Carried Forward  Available - assigned cases done (never below 0)
- *   Pass / Fail      finalized, non-duplicate passes / bugs that day
- *   Points           finalized points that day
+ *   Pass / Fail      non-duplicate passes / bugs that day, on the same basis
+ *                    as Done (logged when qatDoneWhenLogged, else approved)
+ *   Points           that day's points: approved logs by default, or submitted
+ *                    logs (provisional, not final) with qatPointsWhenSubmitted.
+ *                    Standings/payouts are always approved-only
  *   % Completion     assigned cases done so far / cases assigned so far
  *
  * One lifecycle for a QA log: Logged → In review → Finalized, with
@@ -72,9 +77,9 @@ export interface QatRow {
   points: number;
   /** 0–100, or null when nothing is assigned. */
   completion: number | null;
-  /** Approved cases done that day that weren't assigned (testers' own extras). */
+  /** Cases logged that day that weren't assigned (testers' own extras). */
   extras: number;
-  /** Assigned cases approved up to and including this day. */
+  /** Assigned cases logged up to and including this day. */
   doneToDate: number;
   /** Assigned so far minus done so far: simply what is left to do. */
   leftToDo: number;
@@ -90,7 +95,7 @@ export interface QatRow {
 
 type QatCampaign = Pick<
   Campaign,
-  'testers' | 'logs' | 'assignments' | 'startDate' | 'endDate' | 'pointsConfig' | 'qatNotes'
+  'testers' | 'logs' | 'assignments' | 'startDate' | 'endDate' | 'pointsConfig' | 'qatNotes' | 'qatDoneWhenLogged' | 'qatPointsWhenSubmitted'
 >;
 
 /** The day a task counts as assigned. */
@@ -167,15 +172,18 @@ export function makeKeyOfLog(tasks: Pick<AssignedTask, 'id' | 'title' | 'caseId'
 
 /**
  * Each assigned case's log for one tester (rejected logs ignored): the
- * finalized one if any, else the newest. `done` = finalized, as QAT Done.
+ * finalized one if any, else the newest. `approved` = a finalized log exists
+ * (points released). `done` follows the campaign's QAT counting setting: with
+ * qatDoneWhenLogged it is true as soon as a log exists (logged = done, approval
+ * separate); otherwise done = approved, as before.
  */
 export function caseProgress(
-  c: Pick<Campaign, 'logs' | 'assignments'>,
+  c: Pick<Campaign, 'logs' | 'assignments' | 'qatDoneWhenLogged'>,
   testerId: string,
-): Map<string, {log: TestLog; done: boolean}> {
+): Map<string, {log: TestLog; done: boolean; approved: boolean}> {
   const tasks = c.assignments?.[testerId]?.tasks ?? [];
   const keyOf = makeKeyOfLog(tasks);
-  const out = new Map<string, {log: TestLog; done: boolean}>();
+  const out = new Map<string, {log: TestLog; done: boolean; approved: boolean}>();
   const mine = c.logs
     .filter((l) => l.testerId === testerId && l.reviewStatus !== 'rejected')
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -183,9 +191,11 @@ export function caseProgress(
     const k = keyOf(l);
     if (!k.startsWith('task:')) continue;
     const id = k.slice(5);
-    const done = isLogCounted(l);
+    const counted = isLogCounted(l);
     const cur = out.get(id);
-    if (!cur || (done && !cur.done)) out.set(id, {log: l, done});
+    if (!cur || (counted && !cur.approved)) {
+      out.set(id, {log: l, done: c.qatDoneWhenLogged === true || counted, approved: counted});
+    }
   }
   return out;
 }
@@ -237,7 +247,7 @@ export function suggestLogLinks(
     .sort((a, b) => a.log.date.localeCompare(b.log.date));
 }
 
-/** First finalize date of each test case (repeat logs don't count twice). */
+/** First log date of each test case among the logs passed in (repeats don't count twice). */
 function firstDoneByCase(
   logs: TestLog[],
   tasks: CaseTask[],
@@ -300,17 +310,28 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
 
       const myLogs = c.logs.filter((l) => l.testerId === t.id);
       const approved = myLogs.filter((l) => isLogCounted(l));
+      // Counting basis (admin settings, both default to approved-only):
+      // qatDoneWhenLogged counts a case as done when submitted, instead of
+      // waiting for approval; qatPointsWhenSubmitted counts submitted points
+      // in QAT Pts (provisional — approval makes them final in standings).
+      const loggedLogs = myLogs.filter((l) => l.reviewStatus !== 'rejected');
+      const doneSource = c.qatDoneWhenLogged === true ? loggedLogs : approved;
+      const pointsSource = c.qatPointsWhenSubmitted === true ? loggedLogs : approved;
       // A task's logId pointer is the link "Log this" (and a new normal-form
       // match) records; honour it even if the log itself no longer carries
       // assignmentTaskId, so old links keep counting.
       const keyOfLog = makeKeyOfLog(tasks);
-      const firsts = firstDoneByCase(approved, tasks, keyOfLog);
+      const firsts = firstDoneByCase(doneSource, tasks, keyOfLog);
+      const approvedFirsts = firstDoneByCase(approved, tasks, keyOfLog);
       // Only assigned cases move Brought/Carried Forward and % Completion;
       // the tester's own extra cases still show in Done.
       const isAssigned = (k: string) => k.startsWith('task:');
-      // First approvals, with pre-assignment logs floored at their assignedOn day.
+      // First logs, with pre-assignment logs floored at their assignedOn day.
       const effFirsts = new Map(
         [...firsts.entries()].map(([k, f]) => [k, {...f, date: effectiveDoneDate(k, f, tasks, c)}]),
+      );
+      const effApprovedFirsts = new Map(
+        [...approvedFirsts.entries()].map(([k, f]) => [k, {...f, date: effectiveDoneDate(k, f, tasks, c)}]),
       );
       const doneUpTo = (d: string) =>
         [...effFirsts.entries()].filter(([k, f]) => f.date <= d && isAssigned(k)).length;
@@ -320,8 +341,9 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
       // The QAT day every column of this row counts on (see qatLogDay).
       const countDayOf = (l: TestLog) => qatLogDay(c, tasks, keyOfLog, l);
 
-      // Assigned cases with a log waiting for review (not yet approved), up to this day.
-      // A pending log only "waits" once its case is in QAT Count (assignedOn reached).
+      // Assigned cases logged but not yet approved, up to this day. A pending
+      // log only "waits" once its case is in QAT Count (assignedOn reached),
+      // and stops waiting once an approval lands.
       const waitingKeys = new Set(
         myLogs
           .filter((l) => l.reviewStatus === 'pending' && countDayOf(l) <= day)
@@ -330,7 +352,7 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
             if (!isAssigned(k)) return false;
             const task = tasks.find((x) => x.id === k.slice(5));
             if (task && assignedDay(c, task.assignedOn) > day) return false;
-            const f = effFirsts.get(k);
+            const f = effApprovedFirsts.get(k);
             return !(f && f.date <= day);
           }),
       );
@@ -339,8 +361,10 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
       const additions = assignedUpTo(day) - (day <= c.startDate ? 0 : assignedUpTo(prev));
       const available = broughtForward + additions;
       const done = doneAssignedOn;
-      // Points/Pass-Fail sit on the same QAT day as Done (countDayOf above).
-      const dayLogs = approved.filter((l) => countDayOf(l) === day);
+      // Pass/Fail sit on the same QAT day as Done, on Done's counting basis;
+      // Pts sit on the same day on the points basis (see above).
+      const dayLogs = doneSource.filter((l) => countDayOf(l) === day);
+      const pointsDayLogs = pointsSource.filter((l) => countDayOf(l) === day);
       const qatCount = assignedUpTo(day);
       return {
         testerId: t.id,
@@ -354,7 +378,7 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
         pass: dayLogs.filter((l) => l.testResult === 'Pass' && !l.isDuplicate).length,
         fail: dayLogs.filter((l) => l.testResult === 'Fail' && !l.isDuplicate && l.severity !== 'Improvement').length,
         remark: notes[day]?.remark ?? '',
-        points: dayLogs.reduce(
+        points: pointsDayLogs.reduce(
           (n, l) => n + calculateLogXp(l.testResult, l.severity, l.isDuplicate, c.pointsConfig, l.manualXp),
           0,
         ),
@@ -474,13 +498,13 @@ export const QAT_COLUMN_HELP: [string, string][] = [
   ['Additions', 'New cases assigned that day (imported or added per tester).'],
   ['Available', 'Brought Forward + Additions: what there is to do that day.'],
   ['Logged', 'Everything the tester logged for that day, approved or still waiting (rejected excluded). Counted on the same QAT day as QAT Done (work done before a case was assigned counts on the assignment day). Logged counts logs, while QAT Done/Waiting count distinct assigned cases, so Logged can be higher: own cases, repeat logs of a case and sent-back logs sit in Logged but not in Done.'],
-  ['Waiting Review', 'Assigned cases the tester logged but an admin has not approved yet. They join QAT Done and % Completion once approved.'],
-  ['QAT Done', 'Assigned cases done that day, counted once you approve them. They stay on the day the tester did the work (or the day the case was assigned, if done earlier). Each case counts once.'],
-  ['Own Cases', 'Cases the tester logged that were not assigned to them. They earn points but never count toward QAT Done, Carried Forward or %.'],
+  ['Waiting Review', 'Assigned cases the tester logged but an admin has not approved yet. By default they join QAT Done, Pass/Fail and % Completion once approved; with “Done counts when logged” on in Settings they are already in Done, and approval only finalizes their points.'],
+  ['QAT Done', 'Assigned cases done that day, counted once per case, on the day the tester did the work (or the day the case was assigned, if done earlier). By default a case counts as done only once its log is approved. With “Done counts when logged” on in Settings, being logged counts as done right away — approved or still waiting — and approval stays separate.'],
+  ['Own Cases', 'Cases the tester logged that were not assigned to them, counted on the same basis as QAT Done. They show here but never count toward QAT Done, Carried Forward or %.'],
   ['Carried Forward', 'Available − QAT Done: moves to the next day as Brought Forward.'],
-  ['Pass Count', 'Approved passes done that day (repeat passes of the same case don’t count).'],
-  ['Fail Count', 'Approved bugs found that day (the work day).'],
+  ['Pass Count', 'Passes that count as done that day, on the same basis as QAT Done (approved, or logged when “Done counts when logged” is on). Repeat passes of the same case don’t count.'],
+  ['Fail Count', 'Bugs that count as done that day, on the same basis as QAT Done.'],
   ['Remark', 'The admin’s note for that tester and day (optional).'],
-  ['Pts Earned', 'Points from approved logs done that day: the same day as QAT Done.'],
-  ['Percentage Completion', 'Assigned cases done so far ÷ QAT Count. Waiting-for-review cases count once approved.'],
+  ['Pts Earned', 'Points for that day. By default only approved logs count. With “Points count when submitted” on in Settings, submitted logs’ points count here right away — provisional, not final: they become final points (standings and payouts) only once approved.'],
+  ['Percentage Completion', 'Assigned cases counted as done so far ÷ QAT Count, on the same basis as QAT Done (approved, or logged when “Done counts when logged” is on).'],
 ];
