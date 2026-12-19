@@ -722,10 +722,6 @@ function findMissingLogField(rules, values) {
 
 // src/lib/qat.ts
 function logCountDay(l) {
-  if (l.reviewedAt) {
-    const d = new Date(l.reviewedAt);
-    if (!Number.isNaN(d.getTime())) return getLocalDateString(d);
-  }
   return l.date;
 }
 function assignedDay(c, assignedOn) {
@@ -748,10 +744,6 @@ function matchAssignedTask(log, tasks, claimedTaskIds = /* @__PURE__ */ new Set(
   if (byCaseIdTitle.length === 1) return byCaseIdTitle[0];
   const byTitle = tasks.filter((t) => norm(t.title) === title);
   if (byTitle.length === 1 && !claimedTaskIds.has(byTitle[0].id)) return byTitle[0];
-  const contained = tasks.filter(
-    (t) => !claimedTaskIds.has(t.id) && norm(t.title) && title.includes(norm(t.title))
-  );
-  if (contained.length === 1) return contained[0];
   return void 0;
 }
 function caseKeyOf(log, tasks) {
@@ -760,12 +752,7 @@ function caseKeyOf(log, tasks) {
   }
   const matched = matchAssignedTask(log, tasks);
   if (matched) return `task:${matched.id}`;
-  const title = norm(log.testTitle || "");
-  if (title) {
-    const fb = tasks.find((t) => norm(t.title) === title || t.caseId && norm(t.caseId) === title);
-    if (fb) return `task:${fb.id}`;
-  }
-  return `title:${title}`;
+  return `title:${norm(log.testTitle || "")}`;
 }
 function firstDoneByCase(logs, tasks, keyOf = (l) => caseKeyOf(l, tasks)) {
   const byCase = /* @__PURE__ */ new Map();
@@ -817,6 +804,8 @@ function qatRowsForDay(c, day) {
     const available = broughtForward + additions;
     const done = doneAssignedOn;
     const countDayOf = (l) => {
+      const k = keyOfLog(l);
+      if (isAssigned(k)) return effectiveDoneDate(k, { date: logCountDay(l) }, tasks, c);
       const d = logCountDay(l);
       return c.endDate && d > c.endDate ? c.endDate : d;
     };
@@ -6550,6 +6539,27 @@ function createApiApp() {
             testCaseId: log?.testCaseId,
             message: body.decision === "approve" ? `${authUser.name} confirmed ${log?.testCaseId} covers ${task.caseId || task.title} for ${tester?.name ?? "the tester"}.` : `${authUser.name} didn\u2019t link ${task.caseId || task.title} for ${tester?.name ?? "the tester"}: ${task.claim?.note ?? ""}`
           });
+        } else if (body.action === "link_logs") {
+          const links = Array.isArray(body.links) ? body.links.slice(0, 500) : [];
+          let linked = 0;
+          for (const raw of links) {
+            const lk = raw || {};
+            const log = record.logs.find((l) => l.id === String(lk.logId || ""));
+            if (!log) continue;
+            const task = record.assignments?.[log.testerId]?.tasks.find((t) => t.id === String(lk.taskId || ""));
+            if (!task) continue;
+            log.assignmentTaskId = task.id;
+            log.updatedAt = nowIsoAction;
+            if (!task.logId) {
+              task.logId = log.id;
+              task.testCaseId = log.testCaseId;
+            }
+            linked++;
+          }
+          if (!linked) {
+            res.status(400).json({ error: "Nothing linked: those logs or cases were not found" });
+            return;
+          }
         } else if (body.action === "toggle_own_cases") {
           record.allowOwnCases = record.allowOwnCases === false;
         } else if (body.action === "toggle_auto_approve_imported") {

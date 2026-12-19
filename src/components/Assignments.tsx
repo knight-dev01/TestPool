@@ -2,7 +2,7 @@ import {Avatar} from './Avatar.tsx';
 import {Check, ChevronDown, ChevronUp, ClipboardList, Copy, ExternalLink, Paperclip, Plus, Trash2, X} from 'lucide-react';
 import {useState} from 'react';
 import {removeTesterApi, saveAssignmentApi, uploadAssignmentFileApi, claimCaseApi, confirmCaseApi} from '../lib/api.ts';
-import {caseKeyOf} from '../lib/qat.ts';
+import {caseKeyOf, likeness} from '../lib/qat.ts';
 import type {AssignedTask, Assignment, AssignmentFile, Campaign} from '../types/testpool.ts';
 
 /** Public Drive link for a file stored in the company Drive. */
@@ -710,15 +710,6 @@ export function AssignmentsAdminPanel({
   );
 }
 
-/** Words two titles share (for suggesting which earlier log matches a case). */
-function likeness(a: string, b: string): number {
-  const words = (x: string) => new Set(x.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2));
-  const A = words(a);
-  const B = words(b);
-  let n = 0;
-  for (const w of A) if (B.has(w)) n++;
-  return n / Math.max(1, Math.min(A.size, B.size));
-}
 
 /**
  * Tester: "I already did this case in an earlier log". Sends the link to the

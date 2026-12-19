@@ -3672,6 +3672,7 @@ export function createApiApp(): Express {
           testerId?: string;
           date?: string;
           additions?: number;
+          links?: unknown;
         };
 
         const nowIsoAction = new Date().toISOString();
@@ -4131,6 +4132,30 @@ export function createApiApp(): Express {
                 ? `${authUser.name} confirmed ${log?.testCaseId} covers ${task.caseId || task.title} for ${tester?.name ?? 'the tester'}.`
                 : `${authUser.name} didn’t link ${task.caseId || task.title} for ${tester?.name ?? 'the tester'}: ${task.claim?.note ?? ''}`,
           });
+        } else if (body.action === 'link_logs') {
+          // Admin ties older logs (finalized or in review) to the assigned
+          // cases they cover, so QAT counts them. Each log must belong to the
+          // tester the case is assigned to.
+          const links = Array.isArray(body.links) ? body.links.slice(0, 500) : [];
+          let linked = 0;
+          for (const raw of links) {
+            const lk = (raw || {}) as {logId?: unknown; taskId?: unknown};
+            const log = record.logs.find((l) => l.id === String(lk.logId || ''));
+            if (!log) continue;
+            const task = record.assignments?.[log.testerId]?.tasks.find((t) => t.id === String(lk.taskId || ''));
+            if (!task) continue;
+            log.assignmentTaskId = task.id;
+            log.updatedAt = nowIsoAction;
+            if (!task.logId) {
+              task.logId = log.id;
+              task.testCaseId = log.testCaseId;
+            }
+            linked++;
+          }
+          if (!linked) {
+            res.status(400).json({error: 'Nothing linked: those logs or cases were not found'});
+            return;
+          }
         } else if (body.action === 'toggle_own_cases') {
           record.allowOwnCases = record.allowOwnCases === false;
         } else if (body.action === 'toggle_auto_approve_imported') {

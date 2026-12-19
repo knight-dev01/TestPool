@@ -7,7 +7,7 @@ import {useEffect, useMemo, useState} from 'react';
 import {runAdminActionApi} from '../lib/api.ts';
 import {addDaysToDateStr, getLocalDateString} from '../lib/calculate.ts';
 import {qatOverview, qatRowsForDay} from '../lib/qat.ts';
-import {ImportHistoryCard, LinkRequestsCard, QatHelp, QatOverviewCard} from './QatParts.tsx';
+import {ImportHistoryCard, LinkRequestsCard, MatchOlderLogsCard, QatHelp, QatOverviewCard} from './QatParts.tsx';
 import type {Campaign} from '../types/testpool.ts';
 import {ImportCasesModal} from './ImportCasesModal.tsx';
 import {useToast} from './Toasts.tsx';
@@ -130,6 +130,7 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
       </div>
 
       <LinkRequestsCard campaign={campaign} onChange={onChange} />
+      <MatchOlderLogsCard campaign={campaign} onChange={onChange} />
       <QatOverviewCard overview={overview} day={day} />
       {notice && <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">{notice}</p>}
       {error && <p role="alert" className="text-sm font-semibold text-rose-600">{error}</p>}
@@ -271,7 +272,7 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
         </p>
       )}
       <p className="text-[11px] text-slate-500">
-        Worked out for you from assigned cases and approved logs: QAT Done counts each assigned case once, on the day it was first approved; “+N own” are cases testers logged themselves — they earn points but don't move Carried Forward or %. Additions come from imported or assigned cases.
+        Worked out for you from assigned cases and approved logs: QAT Done counts each assigned case once, on the day the tester did it, as soon as you approve it; “+N own” are cases testers logged themselves — they earn points but don't move Carried Forward or %. Additions come from imported or assigned cases.
       </p>
 
       {importing && (

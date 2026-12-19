@@ -170,6 +170,7 @@ export async function runAdminActionApi(
       | 'toggle_own_cases'
       | 'toggle_auto_approve_imported'
       | 'review_claim'
+      | 'link_logs'
       | 'set_retention';
     logId?: string;
     logIds?: string[];
@@ -185,6 +186,7 @@ export async function runAdminActionApi(
     testerId?: string;
     date?: string;
     additions?: number;
+    links?: {logId: string; taskId: string}[];
   },
 ): Promise<Campaign> {
   const res = await fetch(

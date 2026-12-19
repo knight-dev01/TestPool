@@ -8,7 +8,8 @@
  *                    legacy manual "+ cases" numbers stay frozen and counted
  *                    so old days don't change, but can't be added any more)
  *   Available        Brought Forward + Additions
- *   Done             assigned cases finalized that day (first approval only);
+ *   Done             assigned cases done that day (the tester's work day),
+ *                    counted once finalized; each case counts once;
  *                    the tester's own extra cases are counted in `extras`
  *   Carried Forward  Available - assigned cases done (never below 0)
  *   Pass / Fail      finalized, non-duplicate passes / bugs that day
@@ -20,7 +21,7 @@
  * approved→Finalized, pending→In review, changes/rejected→Fix needed
  * (rejected logs stay out of every count, as before).
  */
-import {addDaysToDateStr, calculateLogXp, getLocalDateString, isLogCounted} from './calculate.ts';
+import {addDaysToDateStr, calculateLogXp, isLogCounted} from './calculate.ts';
 import type {AssignedTask, Campaign, TestLog} from '../types/testpool.ts';
 
 /** One lifecycle for a QA log. Old stored values map onto it (see below). */
@@ -48,15 +49,11 @@ export const LOG_STAGE_LABEL: Record<LogStage, string> = {
 };
 
 /**
- * The day a log counts for QAT Done / Pts / Pass-Fail: the day it was
- * finalized when we know it (reviewedAt), else its execution date — so
- * approving today shows today, even for work entered as yesterday's.
+ * The day a log counts for QAT Done / Pts / Pass-Fail: the day the tester did
+ * the work (its date). Approval only decides whether it counts, never when, so
+ * a late approval fills in the work day instead of moving it.
  */
-export function logCountDay(l: Pick<TestLog, 'date' | 'reviewedAt'>): string {
-  if (l.reviewedAt) {
-    const d = new Date(l.reviewedAt);
-    if (!Number.isNaN(d.getTime())) return getLocalDateString(d);
-  }
+export function logCountDay(l: Pick<TestLog, 'date'>): string {
   return l.date;
 }
 
@@ -129,13 +126,8 @@ export function matchAssignedTask<T extends CaseTask>(
   if (byCaseIdTitle.length === 1) return byCaseIdTitle[0];
   const byTitle = tasks.filter((t) => norm(t.title) === title);
   if (byTitle.length === 1 && !claimedTaskIds.has(byTitle[0].id)) return byTitle[0];
-  // Older logs often carry a lightly edited title ("Case A - retry"). Accept
-  // it only when exactly one unclaimed task title is contained in it, so the
-  // match stays unambiguous and never steals another case's log.
-  const contained = tasks.filter(
-    (t) => !claimedTaskIds.has(t.id) && norm(t.title) && title.includes(norm(t.title)),
-  );
-  if (contained.length === 1) return contained[0];
+  // No partial-title guessing: "Login page typo" is not the "Login" case.
+  // Older logs with edited titles are tied by the admin (suggestLogLinks).
   return undefined;
 }
 
@@ -151,19 +143,61 @@ export function caseKeyOf(
   if (log.assignmentTaskId && tasks.some((t) => t.id === log.assignmentTaskId)) {
     return `task:${log.assignmentTaskId}`;
   }
-  // Document ID first: it disambiguates tasks that share a title.
+  // Document ID first: it disambiguates tasks that share a title. Exact
+  // matches only; anything else stays the tester's own case until linked.
   const matched = matchAssignedTask(log, tasks);
   if (matched) return `task:${matched.id}`;
-  // Last resort: first task carrying this exact title or case ID. Two cases
-  // can share a title, which a title-only log cannot disambiguate — counting
-  // it for the first of them still reflects the approved work in Done (once,
-  // via firstDoneByCase) instead of vanishing into "own cases".
-  const title = norm(log.testTitle || '');
-  if (title) {
-    const fb = tasks.find((t) => norm(t.title) === title || (t.caseId && norm(t.caseId) === title));
-    if (fb) return `task:${fb.id}`;
-  }
-  return `title:${title}`;
+  return `title:${norm(log.testTitle || '')}`;
+}
+
+/** Share of words two texts have in common (0–1), for suggesting links. */
+export function likeness(a: string, b: string): number {
+  const words = (x: string) => new Set(x.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2));
+  const A = words(a);
+  const B = words(b);
+  let n = 0;
+  for (const w of A) if (B.has(w)) n++;
+  return n / Math.max(1, Math.min(A.size, B.size));
+}
+
+export interface LogLinkSuggestion {
+  log: TestLog;
+  /** Assigned cases this log could be, best first (cases already done last). */
+  candidates: {task: AssignedTask; score: number; taken: boolean}[];
+}
+
+/**
+ * Logs (finalized or in review) that aren't tied to any assigned case, with
+ * the cases they most likely are: the admin confirms, nothing is guessed.
+ */
+export function suggestLogLinks(
+  c: Pick<Campaign, 'logs' | 'assignments'>,
+  testerId: string,
+): LogLinkSuggestion[] {
+  const tasks = c.assignments?.[testerId]?.tasks ?? [];
+  if (!tasks.length) return [];
+  const mine = c.logs.filter((l) => l.testerId === testerId && l.reviewStatus !== 'rejected');
+  const linkedTask = new Map<string, string>();
+  for (const t of tasks) if (t.logId) linkedTask.set(t.logId, t.id);
+  const keyOf = (l: TestLog) =>
+    linkedTask.has(l.id) ? `task:${linkedTask.get(l.id)}` : caseKeyOf(l, tasks);
+  const takenTasks = new Set(mine.map(keyOf).filter((k) => k.startsWith('task:')).map((k) => k.slice(5)));
+  return mine
+    .filter((l) => !keyOf(l).startsWith('task:'))
+    .map((log) => {
+      const text = `${log.testCaseId} ${log.testTitle ?? ''} ${log.description ?? ''}`;
+      const candidates = tasks
+        .map((task) => ({
+          task,
+          score: likeness(`${task.caseId ?? ''} ${task.sourceCaseId ?? ''} ${task.title}`, text),
+          taken: takenTasks.has(task.id),
+        }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => Number(a.taken) - Number(b.taken) || b.score - a.score);
+      return {log, candidates};
+    })
+    .filter((s) => s.candidates.length > 0)
+    .sort((a, b) => a.log.date.localeCompare(b.log.date));
 }
 
 /** First finalize date of each test case (repeat logs don't count twice). */
@@ -248,9 +282,12 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
       const additions = assignedUpTo(day) - (day <= c.startDate ? 0 : assignedUpTo(prev));
       const available = broughtForward + additions;
       const done = doneAssignedOn;
-      // Points/Pass-Fail follow the same clamped day as Done, so a late
-      // approval past the campaign end still shows on the final day.
+      // Points/Pass-Fail sit on the same day as Done: the work day, moved up
+      // to the assignment day for work done before the case was assigned,
+      // and never past the campaign end.
       const countDayOf = (l: TestLog) => {
+        const k = keyOfLog(l);
+        if (isAssigned(k)) return effectiveDoneDate(k, {date: logCountDay(l)}, tasks, c);
         const d = logCountDay(l);
         return c.endDate && d > c.endDate ? c.endDate : d;
       };
@@ -389,12 +426,12 @@ export const QAT_COLUMN_HELP: [string, string][] = [
   ['Available', 'Brought Forward + Additions: what there is to do that day.'],
   ['Logged', 'Everything the tester logged for that day, approved or still waiting (not counted until approved).'],
   ['Waiting Review', 'Assigned cases the tester logged but an admin has not approved yet. They join QAT Done and % Completion once approved.'],
-  ['QAT Done', 'Assigned cases approved that day. Each case counts once, on the day it is first approved.'],
+  ['QAT Done', 'Assigned cases done that day, counted once you approve them. They stay on the day the tester did the work (or the day the case was assigned, if done earlier). Each case counts once.'],
   ['Own Cases', 'Cases the tester logged that were not assigned to them. They earn points but never count toward QAT Done, Carried Forward or %.'],
   ['Carried Forward', 'Available − QAT Done: moves to the next day as Brought Forward.'],
-  ['Pass Count', 'Approved passes that day (repeat passes of the same case don’t count).'],
-  ['Fail Count', 'Approved bugs found that day.'],
+  ['Pass Count', 'Approved passes done that day (repeat passes of the same case don’t count).'],
+  ['Fail Count', 'Approved bugs found that day (the work day).'],
   ['Remark', 'The admin’s note for that tester and day (optional).'],
-  ['Pts Earned', 'Points from that day’s approved logs.'],
+  ['Pts Earned', 'Points from approved logs done that day: the same day as QAT Done.'],
   ['Percentage Completion', 'Assigned cases done so far ÷ QAT Count. Waiting-for-review cases count once approved.'],
 ];

@@ -7,7 +7,7 @@ import {useEffect, useMemo, useState} from 'react';
 import {readParam, setParams} from '../lib/urlState.ts';
 import {runAdminActionApi} from '../lib/api.ts';
 import {addDaysToDateStr, getLocalDateString} from '../lib/calculate.ts';
-import {QAT_COLUMN_HELP, type QatOverview, type QatRow, qatRowsForDay} from '../lib/qat.ts';
+import {QAT_COLUMN_HELP, type QatOverview, type QatRow, qatRowsForDay, suggestLogLinks} from '../lib/qat.ts';
 import type {Campaign} from '../types/testpool.ts';
 
 /**
@@ -366,5 +366,129 @@ export function LinkRequestsCard({campaign, onChange}: {campaign: Campaign; onCh
         ))}
       </ul>
     </section>
+  );
+}
+
+const MATCH_PER_PAGE = 10;
+
+/**
+ * Admin: older logs (finalized or in review) that aren't tied to an assigned
+ * case, with the case each most likely covers. Nothing counts until linked,
+ * so the QAT sheet never guesses; once linked the case counts on the log's day.
+ */
+export function MatchOlderLogsCard({campaign, onChange}: {campaign: Campaign; onChange: (c: Campaign) => void}) {
+  const rows = useMemo(
+    () =>
+      campaign.testers
+        .filter((t) => t.role !== 'admin')
+        .flatMap((t) => suggestLogLinks(campaign, t.id).map((sug) => ({tester: t, ...sug}))),
+    [campaign],
+  );
+  // Picked case per log: the best untaken suggestion when it's a strong one.
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [page, setPage] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    // Never pre-pick the same case twice (two "Login" logs → Web, then Mobile).
+    const next: Record<string, string> = {};
+    const used = new Set<string>();
+    for (const r of rows) {
+      const best = r.candidates.find((x) => !x.taken && !used.has(x.task.id) && x.score >= 0.5);
+      next[r.log.id] = best ? best.task.id : '';
+      if (best) used.add(best.task.id);
+    }
+    setPicked(next);
+  }, [rows]);
+  if (rows.length === 0) return null;
+  const chosen = rows.filter((r) => picked[r.log.id]);
+  const pages = Math.max(1, Math.ceil(rows.length / MATCH_PER_PAGE));
+  const current = Math.min(page, pages - 1);
+  const visible = rows.slice(current * MATCH_PER_PAGE, (current + 1) * MATCH_PER_PAGE);
+  async function linkChosen() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const updated = await runAdminActionApi(campaign.id, {
+        action: 'link_logs',
+        links: chosen.map((r) => ({logId: r.log.id, taskId: picked[r.log.id]})),
+      });
+      onChange(updated);
+      setNotice(`Linked ${chosen.length} log${chosen.length === 1 ? '' : 's'}. The QAT sheet now counts them on their own days.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not link');
+    } finally {
+      setBusy(false);
+    }
+  }
+  const stage = (s?: string) => (s === 'pending' ? 'In review' : s === 'changes' ? 'Fix needed' : 'Finalized');
+  return (
+    <details className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
+      <summary className="cursor-pointer text-sm font-bold text-slate-900">
+        Match older logs ({rows.length} not tied to a case)
+      </summary>
+      <p className="mt-2 mb-3 text-xs text-slate-600">
+        These logs aren’t tied to an assigned case, so the QAT sheet counts them as own cases. Pick the case each one covers
+        (the likeliest is pre-selected when it’s a clear match) and press Link. Finalized logs then count as Done on the
+        day the work was done; logs in review show as Waiting.
+      </p>
+      {error && <p className="mb-2 text-xs font-semibold text-rose-700">{error}</p>}
+      {notice && <p className="mb-2 text-xs font-semibold text-emerald-800">{notice}</p>}
+      <ul className="space-y-2">
+        {visible.map(({tester, log, candidates}) => (
+          <li key={log.id} className="rounded-xl border border-slate-200 bg-white p-3 text-xs">
+            <p className="font-semibold text-slate-900">
+              {tester.name} · {log.date} · {log.testCaseId}
+              {log.testTitle ? ` · ${log.testTitle}` : ''}
+            </p>
+            <p className="mt-0.5 line-clamp-2 text-slate-600">
+              {stage(log.reviewStatus)} · {log.testResult}
+              {log.description ? ` · ${log.description}` : ''}
+            </p>
+            <label className="mt-2 flex items-center gap-2">
+              <span className="shrink-0 font-semibold text-slate-700">Covers</span>
+              <select
+                value={picked[log.id] ?? ''}
+                onChange={(e) => setPicked((p) => ({...p, [log.id]: e.target.value}))}
+                className="min-h-[36px] w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 text-xs"
+              >
+                <option value="">Leave as own case</option>
+                {candidates.map(({task, taken}) => (
+                  <option key={task.id} value={task.id}>
+                    {task.caseId ? `${task.caseId} · ` : ''}
+                    {task.title}
+                    {task.module ? ` (${task.module})` : ''}
+                    {taken ? ' — already has a log' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </li>
+        ))}
+      </ul>
+      {pages > 1 && (
+        <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+          <button type="button" disabled={current === 0} onClick={() => setPage(current - 1)} className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-3 font-semibold text-slate-700 cursor-pointer disabled:opacity-40">
+            Previous
+          </button>
+          <span className="font-mono-num text-slate-600">
+            {current * MATCH_PER_PAGE + 1}–{Math.min((current + 1) * MATCH_PER_PAGE, rows.length)} of {rows.length}
+          </span>
+          <button type="button" disabled={current >= pages - 1} onClick={() => setPage(current + 1)} className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-3 font-semibold text-slate-700 cursor-pointer disabled:opacity-40">
+            Next
+          </button>
+        </div>
+      )}
+      <button
+        type="button"
+        disabled={busy || chosen.length === 0}
+        onClick={() => void linkChosen()}
+        className="mt-3 min-h-[40px] rounded-xl bg-slate-900 px-4 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+      >
+        {busy ? 'Linking…' : `Link ${chosen.length} log${chosen.length === 1 ? '' : 's'}`}
+      </button>
+    </details>
   );
 }

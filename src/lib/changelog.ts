@@ -10,6 +10,15 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.44.0',
+    title: 'Simpler, Exact QAT Numbers',
+    highlights: [
+      'A finished case now counts on the day the tester did the work: Done, Pass/Fail, Pts and Logged all sit on that day. Approving later fills in that day instead of moving the work. Work done before a case was assigned counts on the assignment day.',
+      'No more guessing from partial titles: a log counts for a case only if it came from “Log this”, its case ID matches, or its title matches exactly one case. This stops unrelated logs (e.g. “Login page typo”) marking a case done.',
+      'New “Match older logs” on the QAT sheet: older logs (finalized or in review) not tied to a case are listed with the case each most likely covers. Link them in one go and the sheet updates; the link is saved, so every view counts it the same way.',
+    ],
+  },
+  {
     version: 'v1.43.6',
     title: 'Themed Points Card Shows Again',
     highlights: [
