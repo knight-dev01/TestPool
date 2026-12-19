@@ -10,6 +10,15 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.45.1',
+    title: 'QAT Sheet and Logs Sheet Now Reconcile',
+    highlights: [
+      'One QAT day for every column: Logged and Waiting now sit on the same day as QAT Done/Pts (work logged before its case was assigned counts on the assignment day), so a day’s row lines up instead of Done appearing on a day with Logged 0.',
+      'The Google Sheet’s Test cases tab uses the same case lookup as the QAT sheet (saved log links included) and shows the QAT Done day — it no longer calls a case “To do” that QAT counts as done. The Logs tab gains a Review Status column (Finalized / In review / Fix needed), so pending logs’ provisional points are visibly not yet earned.',
+      'By design Logged can still exceed QAT Done: Done counts approved assigned cases once, while Logged counts every log sent (own cases, repeats and sent-back logs included; pending own-case logs appear in Logged until approved, then under Own Cases).',
+    ],
+  },
+  {
     version: 'v1.45.0',
     title: 'Evidence for Pass Cases Is Now Optional (Admin Choice)',
     highlights: [

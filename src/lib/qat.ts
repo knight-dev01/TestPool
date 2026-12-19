@@ -80,7 +80,11 @@ export interface QatRow {
   leftToDo: number;
   /** Assigned cases logged but still waiting for the admin's review. */
   waiting: number;
-  /** Everything the tester logged for that day, approved or not (rejected excluded). */
+  /**
+   * Everything the tester logged for that QAT day, approved or not (rejected
+   * excluded). Counted on the same day as Done/Pts (assignment day when the
+   * work predates the assignment), so the day's columns line up.
+   */
   logged: number;
 }
 
@@ -90,7 +94,7 @@ type QatCampaign = Pick<
 >;
 
 /** The day a task counts as assigned. */
-function assignedDay(c: QatCampaign, assignedOn?: string): string {
+function assignedDay(c: Pick<QatCampaign, 'startDate'>, assignedOn?: string): string {
   return assignedOn && assignedOn > c.startDate ? assignedOn : c.startDate;
 }
 
@@ -254,12 +258,32 @@ function firstDoneByCase(
  * - clamped at the campaign end day (an approval recorded after the campaign
  *   ended still counts on the final day, instead of vanishing past the sheet).
  */
-function effectiveDoneDate(key: string, f: {date: string}, tasks: CaseTask[], c: QatCampaign): string {
+function effectiveDoneDate(key: string, f: {date: string}, tasks: CaseTask[], c: Pick<QatCampaign, 'startDate' | 'endDate'>): string {
   if (!key.startsWith('task:')) return f.date;
   const task = tasks.find((t) => t.id === key.slice(5));
   if (!task) return f.date;
   const floor = assignedDay(c, task.assignedOn);
   const d = f.date < floor ? floor : f.date;
+  return c.endDate && d > c.endDate ? c.endDate : d;
+}
+
+/**
+ * The QAT day a log counts on, for every column and sheet: assigned-case logs
+ * sit on their effective done day (floored at assignment, clamped at the
+ * campaign end), own-case logs on their work day (clamped at the end). Done,
+ * Pass/Fail, Pts, Logged, Waiting and the sheet tabs all use this one day, so
+ * a day's row reconciles with the Logs tab's execution dates modulo the
+ * pre-assignment floor.
+ */
+export function qatLogDay(
+  c: Pick<QatCampaign, 'startDate' | 'endDate'>,
+  tasks: CaseTask[],
+  keyOf: (l: TestLog) => string,
+  l: TestLog,
+): string {
+  const k = keyOf(l);
+  if (k.startsWith('task:')) return effectiveDoneDate(k, {date: logCountDay(l)}, tasks, c);
+  const d = logCountDay(l);
   return c.endDate && d > c.endDate ? c.endDate : d;
 }
 
@@ -293,11 +317,14 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
       const doneOn = [...effFirsts.entries()].filter(([, f]) => f.date === day);
       const doneAssignedOn = doneOn.filter(([k]) => isAssigned(k)).length;
 
+      // The QAT day every column of this row counts on (see qatLogDay).
+      const countDayOf = (l: TestLog) => qatLogDay(c, tasks, keyOfLog, l);
+
       // Assigned cases with a log waiting for review (not yet approved), up to this day.
       // A pending log only "waits" once its case is in QAT Count (assignedOn reached).
       const waitingKeys = new Set(
         myLogs
-          .filter((l) => l.reviewStatus === 'pending' && l.date <= day)
+          .filter((l) => l.reviewStatus === 'pending' && countDayOf(l) <= day)
           .map((l) => keyOfLog(l))
           .filter((k) => {
             if (!isAssigned(k)) return false;
@@ -312,15 +339,7 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
       const additions = assignedUpTo(day) - (day <= c.startDate ? 0 : assignedUpTo(prev));
       const available = broughtForward + additions;
       const done = doneAssignedOn;
-      // Points/Pass-Fail sit on the same day as Done: the work day, moved up
-      // to the assignment day for work done before the case was assigned,
-      // and never past the campaign end.
-      const countDayOf = (l: TestLog) => {
-        const k = keyOfLog(l);
-        if (isAssigned(k)) return effectiveDoneDate(k, {date: logCountDay(l)}, tasks, c);
-        const d = logCountDay(l);
-        return c.endDate && d > c.endDate ? c.endDate : d;
-      };
+      // Points/Pass-Fail sit on the same QAT day as Done (countDayOf above).
       const dayLogs = approved.filter((l) => countDayOf(l) === day);
       const qatCount = assignedUpTo(day);
       return {
@@ -345,7 +364,7 @@ export function qatRowsForDay(c: QatCampaign, day: string): QatRow[] {
         /** Cases still to do: assigned so far minus done so far (never below 0). */
         leftToDo: Math.max(0, qatCount - doneUpTo(day)),
         waiting: waitingKeys.size,
-        logged: c.logs.filter((l) => l.testerId === t.id && l.date === day && l.reviewStatus !== 'rejected').length,
+        logged: myLogs.filter((l) => l.reviewStatus !== 'rejected' && countDayOf(l) === day).length,
       };
     });
 }
@@ -454,7 +473,7 @@ export const QAT_COLUMN_HELP: [string, string][] = [
   ['QAT Brought Forward', 'Assigned cases still not done at the end of the day before.'],
   ['Additions', 'New cases assigned that day (imported or added per tester).'],
   ['Available', 'Brought Forward + Additions: what there is to do that day.'],
-  ['Logged', 'Everything the tester logged for that day, approved or still waiting (not counted until approved).'],
+  ['Logged', 'Everything the tester logged for that day, approved or still waiting (rejected excluded). Counted on the same QAT day as QAT Done (work done before a case was assigned counts on the assignment day). Logged counts logs, while QAT Done/Waiting count distinct assigned cases, so Logged can be higher: own cases, repeat logs of a case and sent-back logs sit in Logged but not in Done.'],
   ['Waiting Review', 'Assigned cases the tester logged but an admin has not approved yet. They join QAT Done and % Completion once approved.'],
   ['QAT Done', 'Assigned cases done that day, counted once you approve them. They stay on the day the tester did the work (or the day the case was assigned, if done earlier). Each case counts once.'],
   ['Own Cases', 'Cases the tester logged that were not assigned to them. They earn points but never count toward QAT Done, Carried Forward or %.'],

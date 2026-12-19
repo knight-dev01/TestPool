@@ -1,6 +1,6 @@
 import type {Campaign, CampaignSummary} from '../types/testpool.ts';
 import {addDaysToDateStr, formatCurrencyExact, getLocalDateString, isLogCounted} from './calculate.ts';
-import {caseKeyOf, qatRowsForDay} from './qat.ts';
+import {LOG_STAGE_LABEL, logStage, makeKeyOfLog, qatLogDay, qatRowsForDay} from './qat.ts';
 
 /** Header of the QAT tab (and the QAT CSV in the campaign bundle). One canonical order everywhere. */
 export const QAT_SHEET_HEADER = [
@@ -62,9 +62,12 @@ export function buildCaseRows(campaign: Campaign): (string | number)[][] {
     const mine = campaign.logs
       .filter((l) => l.testerId === t.id)
       .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+    // Same lookup as the QAT sheet, saved task.logId links included, so this
+    // tab and the QAT tab never disagree on whether a case is done.
+    const keyOf = makeKeyOfLog(tasks);
     for (const task of tasks) {
       const key = `task:${task.id}`;
-      const logs = mine.filter((l) => caseKeyOf(l, tasks) === key);
+      const logs = mine.filter((l) => keyOf(l) === key);
       const done = logs.find((l) => isLogCounted(l));
       const waiting = logs.find((l) => l.reviewStatus === 'pending');
       const sent = logs.find((l) => l.reviewStatus === 'changes');
@@ -83,7 +86,7 @@ export function buildCaseRows(campaign: Campaign): (string | number)[][] {
         })(),
         task.quote ?? '',
         done ? 'Done' : waiting ? 'Waiting review' : sent ? 'Sent back' : 'To do',
-        done ? done.date : '',
+        done ? qatLogDay(campaign, tasks, keyOf, done) : '',
         (done ?? waiting ?? sent)?.testCaseId || '',
       ]);
     }
@@ -196,6 +199,7 @@ export function buildSheetValues(campaign: Campaign, summary: CampaignSummary) {
       'Post-condition',
       'Actual Result',
       'Status',
+      'Review Status',
       'Module Name',
       'Release Version',
       'Test Designed by',
@@ -224,6 +228,7 @@ export function buildSheetValues(campaign: Campaign, summary: CampaignSummary) {
       l.postCondition || '',
       l.actualOutput,
       l.testResult,
+      LOG_STAGE_LABEL[logStage(l)],
       l.moduleName || campaign.moduleName || '',
       l.releaseVersion || campaign.releaseVersion || '',
       l.testDesignedBy || l.testerName,

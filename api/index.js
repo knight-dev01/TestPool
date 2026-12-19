@@ -726,6 +726,24 @@ function findMissingLogField(rules, values) {
 }
 
 // src/lib/qat.ts
+function logStage(l) {
+  switch (l.reviewStatus) {
+    case "pending":
+      return "review";
+    case "changes":
+    case "rejected":
+      return "fix";
+    case "approved":
+    default:
+      return "finalized";
+  }
+}
+var LOG_STAGE_LABEL = {
+  logged: "Logged",
+  review: "In review",
+  finalized: "Finalized",
+  fix: "Fix needed"
+};
 function logCountDay(l) {
   return l.date;
 }
@@ -780,6 +798,12 @@ function effectiveDoneDate(key, f, tasks, c) {
   const d = f.date < floor ? floor : f.date;
   return c.endDate && d > c.endDate ? c.endDate : d;
 }
+function qatLogDay(c, tasks, keyOf, l) {
+  const k = keyOf(l);
+  if (k.startsWith("task:")) return effectiveDoneDate(k, { date: logCountDay(l) }, tasks, c);
+  const d = logCountDay(l);
+  return c.endDate && d > c.endDate ? c.endDate : d;
+}
 function qatRowsForDay(c, day) {
   return c.testers.filter((t) => t.role !== "admin").map((t) => {
     const tasks = c.assignments?.[t.id]?.tasks ?? [];
@@ -797,8 +821,9 @@ function qatRowsForDay(c, day) {
     const doneUpTo = (d) => [...effFirsts.entries()].filter(([k, f]) => f.date <= d && isAssigned(k)).length;
     const doneOn = [...effFirsts.entries()].filter(([, f]) => f.date === day);
     const doneAssignedOn = doneOn.filter(([k]) => isAssigned(k)).length;
+    const countDayOf = (l) => qatLogDay(c, tasks, keyOfLog, l);
     const waitingKeys = new Set(
-      myLogs.filter((l) => l.reviewStatus === "pending" && l.date <= day).map((l) => keyOfLog(l)).filter((k) => {
+      myLogs.filter((l) => l.reviewStatus === "pending" && countDayOf(l) <= day).map((l) => keyOfLog(l)).filter((k) => {
         if (!isAssigned(k)) return false;
         const task = tasks.find((x) => x.id === k.slice(5));
         if (task && assignedDay(c, task.assignedOn) > day) return false;
@@ -811,12 +836,6 @@ function qatRowsForDay(c, day) {
     const additions = assignedUpTo(day) - (day <= c.startDate ? 0 : assignedUpTo(prev));
     const available = broughtForward + additions;
     const done = doneAssignedOn;
-    const countDayOf = (l) => {
-      const k = keyOfLog(l);
-      if (isAssigned(k)) return effectiveDoneDate(k, { date: logCountDay(l) }, tasks, c);
-      const d = logCountDay(l);
-      return c.endDate && d > c.endDate ? c.endDate : d;
-    };
     const dayLogs = approved.filter((l) => countDayOf(l) === day);
     const qatCount = assignedUpTo(day);
     return {
@@ -841,7 +860,7 @@ function qatRowsForDay(c, day) {
       /** Cases still to do: assigned so far minus done so far (never below 0). */
       leftToDo: Math.max(0, qatCount - doneUpTo(day)),
       waiting: waitingKeys.size,
-      logged: c.logs.filter((l) => l.testerId === t.id && l.date === day && l.reviewStatus !== "rejected").length
+      logged: myLogs.filter((l) => l.reviewStatus !== "rejected" && countDayOf(l) === day).length
     };
   });
 }
@@ -1992,9 +2011,10 @@ function buildCaseRows(campaign) {
     const tasks = campaign.assignments?.[t.id]?.tasks ?? [];
     if (!tasks.length) continue;
     const mine = campaign.logs.filter((l) => l.testerId === t.id).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+    const keyOf = makeKeyOfLog(tasks);
     for (const task of tasks) {
       const key = `task:${task.id}`;
-      const logs = mine.filter((l) => caseKeyOf(l, tasks) === key);
+      const logs = mine.filter((l) => keyOf(l) === key);
       const done = logs.find((l) => isLogCounted(l));
       const waiting = logs.find((l) => l.reviewStatus === "pending");
       const sent = logs.find((l) => l.reviewStatus === "changes");
@@ -2013,7 +2033,7 @@ function buildCaseRows(campaign) {
         })(),
         task.quote ?? "",
         done ? "Done" : waiting ? "Waiting review" : sent ? "Sent back" : "To do",
-        done ? done.date : "",
+        done ? qatLogDay(campaign, tasks, keyOf, done) : "",
         (done ?? waiting ?? sent)?.testCaseId || ""
       ]);
     }
@@ -2111,6 +2131,7 @@ function buildSheetValues(campaign, summary) {
       "Post-condition",
       "Actual Result",
       "Status",
+      "Review Status",
       "Module Name",
       "Release Version",
       "Test Designed by",
@@ -2139,6 +2160,7 @@ function buildSheetValues(campaign, summary) {
       l.postCondition || "",
       l.actualOutput,
       l.testResult,
+      LOG_STAGE_LABEL[logStage(l)],
       l.moduleName || campaign.moduleName || "",
       l.releaseVersion || campaign.releaseVersion || "",
       l.testDesignedBy || l.testerName,
