@@ -293,6 +293,11 @@ export interface AssignedTask {
   module?: string;
   steps?: string;
   expected?: string;
+  /** From the case document: they prefill the log form, and the tester can edit them. */
+  prerequisite?: string;
+  inputs?: string;
+  postCondition?: string;
+  dependencies?: string;
   /** Legacy: Priority was removed (v1.46.0); older imported cases may carry it, never shown. */
   priority?: string;
   /** The import this case came from (Campaign.importHistory). */

@@ -10,7 +10,13 @@ export interface ImportedCase {
   module?: string;
   steps?: string;
   expected?: string;
+  /** Test summary (what the case checks). */
   details?: string;
+  /** Pre-condition, Test Data, Post-condition and Dependencies: the log form's own fields. */
+  prerequisite?: string;
+  inputs?: string;
+  postCondition?: string;
+  dependencies?: string;
   /** Tester's name, from a file that says who tests each case. */
   assignee?: string;
   /** Exact words from the source document that show this case is in it. */
@@ -216,7 +222,9 @@ export function parseCsv(text: string): ParsedDoc {
  * that contains it); a file must follow it exactly or nothing is imported,
  * and every problem is listed by case so it can be fixed in one go.
  */
-export const QAT_JSON_FORMAT = 'testpool-qat-v2';
+export const QAT_JSON_FORMAT = 'testpool-qat-v3';
+/** Older formats still read: v1 (cases only), v2 (+ document details). */
+const QAT_JSON_FORMATS = [QAT_JSON_FORMAT, 'testpool-qat-v2', 'testpool-qat-v1'];
 
 export const QAT_JSON_EXAMPLE = `{
   "format": "${QAT_JSON_FORMAT}",
@@ -228,23 +236,40 @@ export const QAT_JSON_EXAMPLE = `{
       "title": "Log in with a valid email and password",
       "quote": "TC-001 Log in with a valid email and password",
       "module": "Login",
+      "summary": "A registered user can sign in with the right email and password",
+      "precondition": "A registered user account exists",
+      "testData": "Email: kemi@example.com, password: from the test sheet",
       "steps": ["Open the app", "Enter a valid email and password", "Tap Sign in"],
       "expected": "The home screen opens",
+      "postcondition": "The user stays signed in",
+      "dependencies": "Auth service online",
       "assignee": "Kemi Adeyemi"
     }
   ]
 }`;
 
-// "priority" is still accepted so older AI outputs import, but ignored: Priority was removed (v1.46.0).
-const CASE_KEYS = ['caseId', 'title', 'quote', 'module', 'steps', 'expected', 'priority', 'assignee'] as const;
-
-
+// JSON key → case field (and its length limit). "priority" is still accepted
+// so older AI outputs import, but ignored: Priority was removed (v1.46.0).
+const TEXT_KEYS: [string, keyof ImportedCase, number][] = [
+  ['module', 'module', 80],
+  ['summary', 'details', 600],
+  ['precondition', 'prerequisite', 400],
+  ['testData', 'inputs', 600],
+  ['expected', 'expected', 600],
+  ['postcondition', 'postCondition', 400],
+  ['dependencies', 'dependencies', 200],
+  ['assignee', 'assignee', 80],
+];
+const CASE_KEYS = ['caseId', 'title', 'quote', 'steps', 'priority', ...TEXT_KEYS.map(([k]) => k)];
+const TOP_KEYS = ['format', 'document', 'totalCases', 'cases', 'part', 'parts'];
 
 /** Parsed AI JSON: the cases plus what the AI said about the document. */
 export interface ParsedCasesJson {
   cases: ImportedCase[];
   document: string;
   totalCases: number;
+  /** How many parts were joined (1 for a single JSON). */
+  parts: number;
 }
 
 export class CasesJsonError extends Error {
@@ -254,110 +279,184 @@ export class CasesJsonError extends Error {
 }
 
 /**
+ * Splits text holding one or more JSON objects pasted one after another (a
+ * long document comes from the AI in parts) into the separate objects' text.
+ * Code fences around each part are ignored; anything else between parts is
+ * reported, never guessed at.
+ */
+export function splitJsonObjects(text: string): {objects: string[]; stray: string} {
+  const t = text.replace(/```(?:json)?/gi, ' ');
+  const objects: string[] = [];
+  let stray = '';
+  let depth = 0;
+  let start = -1;
+  let inStr = false;
+  let esc = false;
+  for (let k = 0; k < t.length; k++) {
+    const ch = t[k];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"' && depth > 0) inStr = true;
+    else if (ch === '{') {
+      if (depth === 0) start = k;
+      depth++;
+    } else if (ch === '}' && depth > 0) {
+      depth--;
+      if (depth === 0) {
+        objects.push(t.slice(start, k + 1));
+        start = -1;
+      }
+    } else if (depth === 0 && ch.trim()) stray += ch;
+  }
+  if (depth > 0 && start >= 0) objects.push(t.slice(start)); // unfinished: JSON.parse reports it
+  return {objects, stray: stray.trim()};
+}
+
+/**
  * Reads JSON in the TestPool QAT format, strictly. Throws CasesJsonError
  * listing every problem (wrong top level, unknown keys, missing or wrong
- * values, exact duplicate cases) so nothing half-imports.
+ * values, exact duplicate cases, missing parts) so nothing half-imports.
+ * A long document may come as several parts pasted one after another; they
+ * are checked to be complete and joined in order.
  */
 export function parseCasesJsonFull(text: string): ParsedCasesJson {
-  // AIs often wrap JSON in ``` fences; that's the only thing forgiven.
-  const cleaned = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
-  let data: unknown;
-  try {
-    data = JSON.parse(cleaned);
-  } catch (e) {
-    throw new CasesJsonError([`Not valid JSON: ${e instanceof Error ? e.message : 'could not read it'}. Paste exactly what the AI returned.`]);
-  }
-  const top = data as {format?: unknown; cases?: unknown; document?: unknown; totalCases?: unknown};
-  if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    throw new CasesJsonError([`The JSON must be an object: { "format": "${QAT_JSON_FORMAT}", "document": …, "totalCases": …, "cases": [ … ] }.`]);
+  const {objects, stray} = splitJsonObjects(text.trim());
+  if (!objects.length) {
+    throw new CasesJsonError(['No JSON found. Paste exactly what the AI returned (every part, one after another, for a long document).']);
   }
   const problems: string[] = [];
-  for (const k of Object.keys(top)) {
-    if (!['format', 'document', 'totalCases', 'cases'].includes(k)) {
-      problems.push(`Unknown top-level key "${k}". Only "format", "document", "totalCases" and "cases" are allowed.`);
+  if (stray) problems.push(`Text outside the JSON: "${stray.slice(0, 60)}${stray.length > 60 ? '…' : ''}". Paste only what the AI returned between the braces.`);
+  const many = objects.length > 1;
+  const tops: {top: Record<string, unknown>; label: string}[] = [];
+  objects.forEach((o, n) => {
+    const label = many ? `Part ${n + 1} (as pasted)` : 'The JSON';
+    let data: unknown;
+    try {
+      data = JSON.parse(o);
+    } catch (e) {
+      problems.push(`${label} is not valid JSON: ${e instanceof Error ? e.message : 'could not read it'}. If the AI stopped mid-way, ask it to send that part again.`);
+      return;
     }
-  }
-  // v2 adds optional document details; v1 files still work.
-  if (top.format !== QAT_JSON_FORMAT && top.format !== 'testpool-qat-v1') problems.push(`"format" must be "${QAT_JSON_FORMAT}".`);
-  const document = typeof top.document === 'string' ? top.document.trim().slice(0, 200) : '';
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      problems.push(`${label} must be an object: { "format": "${QAT_JSON_FORMAT}", "document": …, "totalCases": …, "cases": [ … ] }.`);
+      return;
+    }
+    tops.push({top: data as Record<string, unknown>, label});
+  });
+  if (problems.length && !tops.length) throw new CasesJsonError(problems);
+
+  // Parts: each says "part" and "parts"; all must agree and none may be missing.
+  let document = '';
   let totalCases = -1;
-  if (top.totalCases !== undefined) {
-    if (typeof top.totalCases === 'number' && Number.isInteger(top.totalCases) && top.totalCases >= 0) totalCases = top.totalCases;
-    else problems.push('"totalCases" must be a whole number (or left out).');
+  let parts = 1;
+  const partNo = (t: Record<string, unknown>) => (typeof t.part === 'number' && Number.isInteger(t.part) && t.part >= 1 ? t.part : 0);
+  if (tops.length > 1 || tops.some(({top}) => top.parts !== undefined || top.part !== undefined)) {
+    const declared = tops.map(({top}) => top.parts);
+    const n = typeof declared[0] === 'number' && Number.isInteger(declared[0]) && declared[0] >= 1 ? (declared[0] as number) : 0;
+    if (!n || declared.some((d) => d !== n)) problems.push('Every part must say the same "parts" (how many parts there are in all).');
+    else {
+      parts = n;
+      const nums = tops.map(({top}) => partNo(top));
+      if (nums.some((x) => !x || x > n)) problems.push(`Every part must say its "part" number, from 1 to ${n}.`);
+      const missing = Array.from({length: n}, (_, k) => k + 1).filter((k) => !nums.includes(k));
+      if (missing.length) problems.push(`Part ${missing.join(', ')} of ${n} is missing. Ask the AI for ${missing.length === 1 ? 'it' : 'them'} and paste every part here, one after another.`);
+      const twice = nums.filter((x, k) => x && nums.indexOf(x) !== k);
+      if (twice.length) problems.push(`Part ${[...new Set(twice)].join(', ')} was pasted twice.`);
+    }
+    tops.sort((a, b) => partNo(a.top) - partNo(b.top));
   }
-  if (!Array.isArray(top.cases)) {
-    problems.push('"cases" must be a list.');
-    throw new CasesJsonError(problems);
-  }
-  if (top.cases.length === 0) problems.push('"cases" is empty.');
-  if (top.cases.length > 2000) problems.push('At most 2000 cases per import.');
 
   const seen = new Map<string, number>();
   const out: ImportedCase[] = [];
-  top.cases.slice(0, 2000).forEach((raw, i) => {
-    const where = `Case ${i + 1}`;
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-      problems.push(`${where}: must be an object.`);
-      return;
+  for (const {top, label} of tops) {
+    const where0 = many ? `${label.replace(' (as pasted)', '')}` : '';
+    for (const k of Object.keys(top)) {
+      if (!TOP_KEYS.includes(k)) problems.push(`${where0 ? where0 + ': ' : ''}unknown top-level key "${k}". Only ${TOP_KEYS.map((x) => `"${x}"`).join(', ')} are allowed.`);
     }
-    const o = raw as Record<string, unknown>;
-    const name = typeof o.caseId === 'string' && o.caseId.trim() ? `${where} (${o.caseId.trim()})` : where;
-    for (const k of Object.keys(o)) {
-      if (!(CASE_KEYS as readonly string[]).includes(k)) problems.push(`${name}: unknown key "${k}".`);
+    if (!QAT_JSON_FORMATS.includes(top.format as string)) problems.push(`${where0 ? where0 + ': ' : ''}"format" must be "${QAT_JSON_FORMAT}".`);
+    const doc = typeof top.document === 'string' ? top.document.trim().slice(0, 200) : '';
+    if (doc && document && doc !== document) problems.push(`The parts name different documents ("${document}" and "${doc}").`);
+    if (doc && !document) document = doc;
+    if (top.totalCases !== undefined) {
+      if (typeof top.totalCases === 'number' && Number.isInteger(top.totalCases) && top.totalCases >= 0) {
+        if (totalCases >= 0 && totalCases !== top.totalCases) problems.push('Every part must give the same "totalCases" (all the cases in the document).');
+        totalCases = top.totalCases;
+      } else problems.push('"totalCases" must be a whole number (or left out).');
     }
-    const text = (k: string, max: number, required: boolean): string => {
-      const v = o[k];
-      if (v === undefined || v === null) {
-        if (required) problems.push(`${name}: "${k}" is missing.`);
-        return '';
+    if (!Array.isArray(top.cases)) {
+      problems.push(`${where0 ? where0 + ': ' : ''}"cases" must be a list.`);
+      continue;
+    }
+    if (top.cases.length === 0) problems.push(`${where0 ? where0 + ': ' : ''}"cases" is empty.`);
+    top.cases.forEach((raw) => {
+      const i = out.length;
+      const where = `Case ${i + 1}`;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        problems.push(`${where}: must be an object.`);
+        out.push({title: ''});
+        return;
       }
-      if (typeof v !== 'string') {
-        problems.push(`${name}: "${k}" must be text.`);
-        return '';
+      const o = raw as Record<string, unknown>;
+      const name = typeof o.caseId === 'string' && o.caseId.trim() ? `${where} (${o.caseId.trim()})` : where;
+      for (const k of Object.keys(o)) {
+        if (!CASE_KEYS.includes(k)) problems.push(`${name}: unknown key "${k}".`);
       }
-      const t = v.trim();
-      if (required && !t) problems.push(`${name}: "${k}" is empty.`);
-      if (t.length > max) problems.push(`${name}: "${k}" is longer than ${max} characters.`);
-      return t;
-    };
-    const caseId = text('caseId', 60, true);
-    const title = text('title', 120, true);
-    const quote = text('quote', 300, false);
-    const module = text('module', 80, false);
-    const expected = text('expected', 600, false);
-    const assignee = text('assignee', 80, false);
-    let steps = '';
-    if (o.steps !== undefined && o.steps !== null) {
-      if (typeof o.steps === 'string') steps = o.steps.trim();
-      else if (Array.isArray(o.steps) && o.steps.every((x) => typeof x === 'string')) {
-        steps = (o.steps as string[]).map((x, n) => `${n + 1}. ${x.trim()}`).join('\n');
-      } else problems.push(`${name}: "steps" must be text or a list of text.`);
-      if (steps.length > 1200) problems.push(`${name}: "steps" is longer than 1200 characters.`);
-    }
-    if (caseId) {
-      // A case is its ID + title + module: a document may reuse one ID (even
-      // one title) for different tests, e.g. Login under Web and under Mobile.
-      // Only the same ID, title and module twice is a duplicate.
-      const key = `${caseId.toLowerCase()}|${normCaseTitle(title)}|${normCaseTitle(module)}`;
-      if (seen.has(key))
-        problems.push(`${name}: same caseId, title and module as case ${seen.get(key)! + 1}.`);
-      else seen.set(key, i);
-    }
-    out.push({
-      caseId,
-      title,
-      ...(module ? {module} : {}),
-      ...(steps ? {steps} : {}),
-      ...(expected ? {expected} : {}),
-      ...(assignee ? {assignee} : {}),
-      ...(quote ? {quote} : {}),
+      const text = (k: string, max: number, required: boolean): string => {
+        const v = o[k];
+        if (v === undefined || v === null) {
+          if (required) problems.push(`${name}: "${k}" is missing.`);
+          return '';
+        }
+        if (typeof v !== 'string') {
+          problems.push(`${name}: "${k}" must be text.`);
+          return '';
+        }
+        const t = v.trim();
+        if (required && !t) problems.push(`${name}: "${k}" is empty.`);
+        if (t.length > max) problems.push(`${name}: "${k}" is longer than ${max} characters.`);
+        return t;
+      };
+      const caseId = text('caseId', 60, true);
+      const title = text('title', 120, true);
+      const quote = text('quote', 300, false);
+      const fields: Partial<ImportedCase> = {};
+      for (const [key, field, max] of TEXT_KEYS) {
+        const v = text(key, max, false);
+        if (v) (fields as Record<string, string>)[field] = v;
+      }
+      let steps = '';
+      if (o.steps !== undefined && o.steps !== null) {
+        if (typeof o.steps === 'string') steps = o.steps.trim();
+        else if (Array.isArray(o.steps) && o.steps.every((x) => typeof x === 'string')) {
+          steps = (o.steps as string[]).map((x, n) => `${n + 1}. ${x.trim()}`).join('\n');
+        } else problems.push(`${name}: "steps" must be text or a list of text.`);
+        if (steps.length > 1200) problems.push(`${name}: "steps" is longer than 1200 characters.`);
+      }
+      if (caseId) {
+        // A case is its ID + title + module: a document may reuse one ID (even
+        // one title) for different tests, e.g. Login under Web and under Mobile.
+        // Only the same ID, title and module twice is a duplicate.
+        const key = `${caseId.toLowerCase()}|${normCaseTitle(title)}|${normCaseTitle(fields.module ?? '')}`;
+        if (seen.has(key)) problems.push(`${name}: same caseId, title and module as case ${seen.get(key)! + 1}.`);
+        else seen.set(key, i);
+      }
+      out.push({caseId, title, ...fields, ...(steps ? {steps} : {}), ...(quote ? {quote} : {})});
     });
-  });
-  if (totalCases >= 0 && Array.isArray(top.cases) && totalCases !== top.cases.length) {
-    problems.push(`"totalCases" says ${totalCases} but "cases" has ${top.cases.length}. Every test case in the document must be listed, once.`);
+  }
+  if (out.length > 2000) problems.push('At most 2000 cases per import.');
+  if (totalCases >= 0 && totalCases !== out.length) {
+    problems.push(
+      parts > 1
+        ? `"totalCases" says ${totalCases} but the ${parts} parts hold ${out.length}. Every test case in the document must be listed, once.`
+        : `"totalCases" says ${totalCases} but "cases" has ${out.length}. Every test case in the document must be listed, once.`,
+    );
   }
   if (problems.length) throw new CasesJsonError(problems);
-  return {cases: out, document, totalCases: totalCases >= 0 ? totalCases : out.length};
+  return {cases: out, document, totalCases: totalCases >= 0 ? totalCases : out.length, parts};
 }
 
 /** Just the cases (older callers). */
@@ -435,6 +534,70 @@ export function casesNotInDocument(cases: ImportedCase[], text: string): {index:
   return missing;
 }
 
+/**
+ * Test case IDs written in the document that no case carries: what the AI
+ * skipped. Only IDs shaped like the ones the cases use are looked for (e.g.
+ * TC-001 → TC-<number>, QAT-SCRIPT-B-9-3 → QAT-SCRIPT-<letter>-<n>-<n>), so
+ * codes such as GL-1130 or R-INV-09 in the text aren't mistaken for cases.
+ */
+export function idsMissingFromCases(text: string, cases: ImportedCase[]): string[] {
+  const have = new Set(cases.map((c) => (c.caseId || '').trim().toUpperCase()).filter(Boolean));
+  const shapes = new Set<string>();
+  for (const id of have) {
+    const parts = id.split(/([-_./])/);
+    if (!parts.some((p) => /\d/.test(p)) || !/^[A-Z]/.test(id)) continue;
+    shapes.add(
+      parts
+        .map((p) => (/^[-_./]$/.test(p) ? '\\' + p : /^\d+$/.test(p) ? '\\d+' : /^[A-Z]$/.test(p) ? '[A-Z]' : /^[A-Z]+$/.test(p) ? p : p.replace(/\d+/g, '\\d+')))
+        .join(''),
+    );
+  }
+  const found = new Set<string>();
+  for (const shape of shapes) {
+    const re = new RegExp(`(?<![\\w-])${shape}(?![\\w-])`, 'gi');
+    for (const m of text.matchAll(re)) found.add(m[0].toUpperCase());
+  }
+  return [...found].filter((id) => !have.has(id)).sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
+}
+
+const CHECK_WORDS = /\b(verify|check|ensure|confirm|validate|should|must|make sure|test that|expected)\b/i;
+const LIST_ITEM = /^(\(?\d+(\.\d+)*[.)]|\(?[a-z][.)]|[-–•*●▪◦])\s+/i;
+
+/**
+ * Lines of the document that look like a check (a numbered or bulleted item,
+ * or a "verify / ensure / should …" sentence) but that no case seems to cover:
+ * likely skipped cases, for the admin to look at. A line counts as covered when
+ * a case's quote is in it, or most of its words are in one case's text.
+ */
+export function uncoveredLines(text: string, cases: ImportedCase[]): string[] {
+  const words = (x: string) => new Set(normalizeForMatch(x).split(/[^a-z0-9]+/).filter((w) => w.length > 2));
+  const caseWords = cases.map((c) =>
+    words([c.caseId, c.title, c.quote, c.details, c.prerequisite, c.inputs, c.steps, c.expected, c.postCondition].filter(Boolean).join(' ')),
+  );
+  const quotes = cases.map((c) => normalizeForMatch(c.quote || '')).filter((q) => q.length > 8);
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of text.split(/\n/).slice(0, 5000)) {
+    const line = raw.trim();
+    const n = line.split(/\s+/).length;
+    if (n < 4 || n > 80) continue;
+    if (!LIST_ITEM.test(line) && !CHECK_WORDS.test(line)) continue;
+    const norm = normalizeForMatch(line);
+    if (seen.has(norm)) continue;
+    seen.add(norm);
+    if (quotes.some((q) => norm.includes(q) || q.includes(norm))) continue;
+    const w = words(line);
+    if (w.size < 3) continue;
+    const covered = caseWords.some((cw) => {
+      let k = 0;
+      for (const x of w) if (cw.has(x)) k++;
+      return k / w.size >= 0.6;
+    });
+    if (!covered) out.push(line.length > 200 ? `${line.slice(0, 200)}…` : line);
+  }
+  return out;
+}
+
 /* -------------------------------------------------------------- mapping */
 
 const GUESS: [CaseField, RegExp][] = [
@@ -443,6 +606,11 @@ const GUESS: [CaseField, RegExp][] = [
   ['module', /module|feature|area|component|screen/i],
   ['steps', /step|procedure|action/i],
   ['expected', /expect/i],
+  ['details', /summary|description|objective|purpose/i],
+  ['prerequisite', /pre-?\s?condition|prerequisite|set ?up/i],
+  ['inputs', /test ?data|input/i],
+  ['postCondition', /post-?\s?condition/i],
+  ['dependencies', /dependenc/i],
 ];
 
 /** Best guess of which field each column is. */
@@ -480,26 +648,42 @@ export function rowsToCases(table: ParsedTable, mapping: CaseField[]): ImportedC
  * (no emails) are included so the AI can fill "assignee" if asked to.
  */
 export function buildAiImportPrompt(testerNames: string[] = []): string {
-  return `Read the attached test case document and turn it into JSON for TestPool.
-Return ONLY the JSON below, with no other text before or after it.
+  return `Read the attached document and turn every test case in it into JSON for TestPool.
+The document may be rough: a test case table, a test script, a checklist, bullet points, notes, user stories or
+acceptance criteria. Use what is there and normalise it into TestPool's format below.
+Return ONLY the JSON, with no other text before or after it.
 
 Use exactly this format (same key names, same spelling, nothing extra):
 ${QAT_JSON_EXAMPLE}
 
+What counts as one test case: one behaviour someone can check and mark Pass or Fail. That is a row of a test case
+table, a scenario in a test script, a numbered or bulleted check, a "verify / check / ensure / confirm / should /
+must" statement, or an acceptance criterion. If a paragraph describes several checks, make one case per check.
+Headings that only group cases are not cases: use them as "module".
+
 Rules:
-- "format" must be "${QAT_JSON_FORMAT}".
-- "document": the attached document's file name.
-- "totalCases": how many test cases the document contains. It must equal the number of items in "cases".
-- One object in "cases" per test case, in document order. Do not skip any, do not merge any, and do not invent any.
-- "caseId" (required): the document's test case ID exactly as written; if it has none, number them TC-001, TC-002, …
-  Keep IDs exactly as in the document even if the same ID appears for different tests — never renumber or invent IDs.
-- "title" (required): a short name for the case, at most 120 characters.
-- "quote" (required): 5 to 25 words copied EXACTLY, character for character, from the document where this case
-  appears (for example its ID and title line). Do not rephrase, translate, fix typos or join separate lines.
-  TestPool checks every quote against the document and refuses cases it can't find.
-- "module", "steps", "expected" (optional): keep the document's wording. "steps" is a list, one step per item.
-  If the same ID (or the same ID and title) appears more than once for different tests, give each its "module":
-  the section, screen, platform or feature heading it sits under, so TestPool can tell them apart.
+- Read the whole document, start to end, before writing. Do not skip any case, do not merge cases, and do not
+  invent any: every case must come from the document.
+- "format" must be "${QAT_JSON_FORMAT}". "document": the attached document's file name.
+- "totalCases": how many test cases you found in the whole document. It must equal the number of cases you return.
+- Long documents: if there are more than 100 cases, answer in parts. Each part is a complete JSON object like the
+  one above, with the same "document" and "totalCases", plus "part" (1, 2, 3 …) and "parts" (how many parts in all).
+  Part 1 holds cases 1–100, part 2 cases 101–200, and so on. Send part 1, then wait until you are asked for the next.
+- "caseId" (required): the document's test case ID exactly as written. If cases have none, number them TC-001,
+  TC-002, … in document order, continuing across parts. Never renumber or change IDs the document gives, even if the
+  same ID appears for different tests.
+- "title" (required): a short name for the case that you write, at most 120 characters.
+- "quote" (required): 5 to 25 words copied EXACTLY, character for character, from the place in the document this case
+  comes from (for example its ID and title line, or the sentence that describes the check). Do not rephrase,
+  translate, fix typos or join separate lines. TestPool looks up every quote in the document and refuses cases it
+  can't find.
+- "module": the section, screen, platform or feature heading the case sits under. If the same ID appears more than
+  once for different tests, "module" is what tells them apart.
+- "summary", "precondition", "testData", "steps", "expected", "postcondition", "dependencies": fill each one from the
+  document whenever it says so, even if the information is scattered or written informally. Normalise the wording:
+  "steps" is a list with one action per item; "expected" is what should happen; "testData" is the values to use.
+  Use only facts from the document: never invent data, values, screens or results. Leave a key out when the
+  document doesn't say.
 - "assignee" (optional): ${
     testerNames.length
       ? `only if the document says who tests the case, or you are asked to share the cases out. Use one of these exact names: ${testerNames.map((n) => `"${n}"`).join(', ')}.`

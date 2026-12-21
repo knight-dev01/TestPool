@@ -122,6 +122,15 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     if (task.steps || fresh) setSteps(task.steps || '');
     if (task.expected || fresh) setExpectedOutput(task.expected || '');
     if (task.module) setModuleName(task.module);
+    // Set-up and data from the document: prefilled, still editable.
+    const fill = (v: string | undefined, set: (f: (p: string) => string) => void) => {
+      if (v) set((p) => (fresh || !p ? v : p));
+      else if (fresh) set(() => '');
+    };
+    fill(task.prerequisite, setPrerequisite);
+    fill(task.inputs, setInputs);
+    fill(task.postCondition, setPostCondition);
+    fill(task.dependencies, setDependencies);
   }
   const [steps, setSteps] = useState('');
   const [inputs, setInputs] = useState('');
@@ -990,6 +999,10 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                 setTestCaseId((v) => (t.caseId && v === t.caseId ? '' : v));
                 setSteps((v) => (t.steps && v === t.steps ? '' : v));
                 setExpectedOutput((v) => (t.expected && v === t.expected ? '' : v));
+                setPrerequisite((v) => (t.prerequisite && v === t.prerequisite ? '' : v));
+                setInputs((v) => (t.inputs && v === t.inputs ? '' : v));
+                setPostCondition((v) => (t.postCondition && v === t.postCondition ? '' : v));
+                setDependencies((v) => (t.dependencies && v === t.dependencies ? '' : v));
                 setAssignedTask(null);
               }}
               className="text-xs font-semibold text-sky-800 hover:underline cursor-pointer shrink-0"

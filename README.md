@@ -83,7 +83,8 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
   cases and approved logs: QAT count, brought forward, additions, available, done, carried forward,
   pass, fail, improvement (per case), remark, points and % completion, with totals and CSV export. Admins can add a
   remark or extra cases, and hide the pass/fail/improvement columns. Testers see their own numbers.
-  The screen shows running totals up to the chosen day (with "+N today" underneath) and a Waiting
+  Done so far counts every case done (Assigned done from the test list + Own cases); What left and
+  % Complete use Assigned done. The screen shows running totals up to the chosen day (with "+N today" underneath) and a Waiting
   column, so a new day never resets it to zeros; the CSV and Google Sheet also carry each day's numbers.
 - **Import.** Upload a Word (.docx), Excel (.xlsx) or CSV file with a test case table, match the
   columns, and share the cases out evenly, all to one tester, or per case. For documents without a
@@ -97,10 +98,13 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
   the admin approved, so it can't be self-reported.
 - **Adding cases: three ways.** Upload a table (Word, Excel, CSV), let an AI read any document, or add
   them one by one (Overview → Assignments); the import window shows what each is best for, its
-  trade-off and how it's tracked. The AI returns JSON in the `testpool-qat-v2` format (from the copied
-  instruction) with the document's name, its total and an exact quote per case; uploading the same
-  document (.docx, .xlsx, .txt) checks every quote, and a case that can't be found, or a total that
-  doesn't match, blocks the import. Unchecked AI imports (PDFs, scans) are recorded as "From AI, not
+  trade-off and how it's tracked. The AI reads any document, even rough (scripts, checklists, notes,
+  acceptance criteria), turns each check into a case and fills in its details from the document. It
+  returns JSON in the `testpool-qat-v3` format (from the copied instruction) with the document's
+  name, its total and an exact quote per case; over 100 cases it answers in parts (`part`/`parts`),
+  pasted one after another and joined. Uploading the same document (.docx, .xlsx, .txt) checks every
+  quote: a case that can't be found, a total that doesn't match, or a case ID in the document that
+  the JSON leaves out blocks the import, and checks no case covers are listed. Unchecked AI imports (PDFs, scans) are recorded as "From AI, not
   checked". Every import is recorded (document,
   SHA-256 fingerprint, cases added, who, when, checked or not), case IDs already in the campaign are
   skipped, logs of assigned cases keep the document's case ID with their wording locked, and testers'
@@ -110,21 +114,23 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
 
   ```json
   {
-    "format": "testpool-qat-v2",
+    "format": "testpool-qat-v3",
     "document": "Sprint 12 test cases.docx",
     "totalCases": 1,
     "cases": [
       {"caseId": "TC-001", "title": "Log in with a valid email",
        "quote": "TC-001 Log in with a valid email and password", "module": "Login",
-       "steps": ["Open the app", "Enter email and password", "Tap Sign in"],
-       "expected": "The home screen opens", "assignee": "Kemi Adeyemi"}
+       "summary": "A registered user can sign in", "precondition": "A registered account exists",
+       "testData": "Email: kemi@example.com", "steps": ["Open the app", "Enter email and password", "Tap Sign in"],
+       "expected": "The home screen opens", "postcondition": "The user stays signed in",
+       "dependencies": "Auth service online", "assignee": "Kemi Adeyemi"}
     ]
   }
   ```
 
   Per case only `caseId` (unique) and `title` are required; `document`, `totalCases` and `quote` are
   optional (for the document check). Unknown keys are refused, and every problem is shown by case so
-  nothing half-imports. `assignee` must be a tester's exact name. Older `testpool-qat-v1` JSON still works.
+  nothing half-imports. `assignee` must be a tester's exact name. Older `testpool-qat-v1` and `-v2` JSON still works.
 - **Linking earlier logs.** When cases are imported mid-campaign, testers can link a log they made
   before ("Already done? Link my log"); the admin approves it under *Link requests* on the QAT Sheet,
   and the case then counts as done on that log's day, keeping the log's points and ID.

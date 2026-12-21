@@ -3973,6 +3973,10 @@ export function createApiApp(): Express {
               ...(clip(r.steps, 1200) ? {steps: clip(r.steps, 1200)} : {}),
               ...(clip(r.expected, 600) ? {expected: clip(r.expected, 600)} : {}),
               ...(clip(r.details, 600) ? {details: clip(r.details, 600)} : {}),
+              ...(clip(r.prerequisite, 400) ? {prerequisite: clip(r.prerequisite, 400)} : {}),
+              ...(clip(r.inputs, 600) ? {inputs: clip(r.inputs, 600)} : {}),
+              ...(clip(r.postCondition, 400) ? {postCondition: clip(r.postCondition, 400)} : {}),
+              ...(clip(r.dependencies, 200) ? {dependencies: clip(r.dependencies, 200)} : {}),
               ...(clip(r.quote, 300) ? {quote: clip(r.quote, 300)} : {}),
             };
             const differs = (t: AssignedTask) =>
@@ -3980,6 +3984,10 @@ export function createApiApp(): Express {
               (t.steps || '') !== (wording.steps || '') ||
               (t.expected || '') !== (wording.expected || '') ||
               (t.details || '') !== (wording.details || '') ||
+              (t.prerequisite || '') !== (wording.prerequisite || '') ||
+              (t.inputs || '') !== (wording.inputs || '') ||
+              (t.postCondition || '') !== (wording.postCondition || '') ||
+              (t.dependencies || '') !== (wording.dependencies || '') ||
               (t.quote || '') !== (wording.quote || '');
 
             // Exact same case (ID + title) already here.
@@ -4433,6 +4441,11 @@ export function createApiApp(): Express {
           if (linkedCase.steps) body.steps = linkedCase.steps;
           if (linkedCase.expected) body.expectedOutput = linkedCase.expected;
           if (linkedCase.module) body.moduleName = linkedCase.module;
+          // The document's set-up and data fill only what the tester left empty.
+          if (linkedCase.prerequisite && !String(body.prerequisite || '').trim()) body.prerequisite = linkedCase.prerequisite;
+          if (linkedCase.inputs && !String(body.inputs || '').trim()) body.inputs = linkedCase.inputs;
+          if (linkedCase.postCondition && !String(body.postCondition || '').trim()) body.postCondition = linkedCase.postCondition;
+          if (linkedCase.dependencies && !String(body.dependencies || '').trim()) body.dependencies = linkedCase.dependencies;
         }
         // Campaigns with imported case IDs number testers' own cases separately (OWN-001…).
         const usesDocCaseIds = Object.values(record.assignments ?? {}).some((a) => (a?.tasks ?? []).some((t) => t.caseId));
@@ -5707,6 +5720,10 @@ export function createApiApp(): Express {
             ...(done?.module ? {module: done.module} : {}),
             ...(done?.steps ? {steps: done.steps} : {}),
             ...(done?.expected ? {expected: done.expected} : {}),
+            ...(done?.prerequisite ? {prerequisite: done.prerequisite} : {}),
+            ...(done?.inputs ? {inputs: done.inputs} : {}),
+            ...(done?.postCondition ? {postCondition: done.postCondition} : {}),
+            ...(done?.dependencies ? {dependencies: done.dependencies} : {}),
             // Keep where it came from and any "already done" request.
             ...(done?.importId ? {importId: done.importId} : {}),
             ...(done?.quote ? {quote: done.quote} : {}),

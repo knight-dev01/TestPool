@@ -80,9 +80,10 @@ export function QatOverviewCard({overview, day}: {overview: QatOverview; day: st
             <div className="h-full rounded-full bg-emerald-500" style={{width: `${overview.completion}%`}} />
             <div className="absolute top-0 h-full w-0.5 bg-slate-500" style={{left: `${overview.expected}%`}} title="Expected by this day" />
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
             {stat('Total cases', overview.assigned)}
-            {stat('Done so far', overview.done, 'text-emerald-700')}
+            {stat('Done so far', overview.allDone, 'text-emerald-700')}
+            {stat('Assigned done', overview.done, 'text-emerald-700')}
             {stat('Done today', overview.doneToday, 'text-emerald-700')}
             {stat('What left', overview.leftToDo, overview.leftToDo ? 'text-amber-700' : 'text-slate-900')}
           </div>
@@ -139,7 +140,9 @@ export function QatHelp() {
 function RowList({row}: {row: QatRow}) {
   const items: [string, string | number, string?][] = [
     ['Total cases', row.qatCount],
-    ['Done so far', row.doneToDate, 'text-emerald-700'],
+    ['Done so far', row.allDoneToDate, 'text-emerald-700'],
+    ['Assigned done', row.doneToDate, 'text-emerald-700'],
+    ['Own cases', row.extrasToDate],
     ['Done today', row.done, 'text-emerald-700'],
     ['What left', row.leftToDo, row.leftToDo ? 'text-amber-700' : undefined],
     ['Waiting', row.waiting, row.waiting ? 'text-amber-700' : undefined],
@@ -147,7 +150,7 @@ function RowList({row}: {row: QatRow}) {
     ['Pts so far', row.pointsToDate],
   ];
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 lg:grid-cols-9">
       {items.map(([k, v, cls]) => (
         <div key={k} className="rounded-xl bg-white px-3 py-2">
           <p className={`font-mono-num text-base font-bold ${cls ?? 'text-slate-900'}`}>{v}</p>

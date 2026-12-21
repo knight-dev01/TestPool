@@ -10,6 +10,19 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.47.0',
+    title: 'AI Import Reads Rough Documents and Shows What It Missed; Done So Far Counts Every Case',
+    highlights: [
+      'The AI instruction now works with any document, even rough: test scripts, checklists, bullet points, notes and acceptance criteria. Each check becomes a case, and the AI fills in its summary, pre-condition, test data, steps, expected result, post-condition and dependencies from what the document says, without inventing anything. The quote must still be copied exactly, so made-up cases are still refused.',
+      'Imported cases keep those details: testers see them under Steps & expected result, and the log form fills in the pre-condition, test data, post-condition and dependencies (still editable). Word, Excel and CSV tables can map those columns too.',
+      'Catching missed cases: when you check the JSON against the document, any case ID in the document that the JSON leaves out is listed and blocks the import (unless you tick that they aren’t test cases), and checks that no case covers are listed for you to look at.',
+      'Long documents: over 100 cases, the AI answers in parts. Paste every part one after another; TestPool joins them and refuses a missing, repeated or cut-off part.',
+
+      'On the QAT sheet, Done so far now counts every case done — cases from the test list plus testers’ own cases — so Pass + Fail + Improvement add up to it exactly. The new Assigned done column shows only cases from the test list (imported or assigned); it drives What left and % Complete. Own cases sits beside it.',
+      'The same split is in the QAT status card, testers’ own QAT view, the CSV and the Google Sheet (Done So Far and Assigned Done So Far).',
+    ],
+  },
+  {
     version: 'v1.46.2',
     title: 'QAT Sheet Shows Where Everyone Stands, Not Just Today',
     highlights: [

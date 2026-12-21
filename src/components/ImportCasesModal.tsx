@@ -15,7 +15,9 @@ import {
   type CaseImportSource,
   casesNotInDocument,
   documentText,
+  idsMissingFromCases,
   normCaseTitle,
+  uncoveredLines,
   parseCasesJsonFull,
   qualifiedCaseId,
   parseImportFile,
@@ -30,7 +32,11 @@ const FIELD_LABEL: Record<CaseField, string> = {
   module: 'Module',
   steps: 'Steps',
   expected: 'Expected result',
-  details: 'Notes',
+  details: 'Summary / notes',
+  prerequisite: 'Pre-condition',
+  inputs: 'Test data',
+  postCondition: 'Post-condition',
+  dependencies: 'Dependencies',
   assignee: 'Tester (name)',
   quote: 'Quote from document',
   ignore: '— skip —',
@@ -60,8 +66,17 @@ export function ImportCasesModal({
   const [mapping, setMapping] = useState<CaseField[]>([]);
   const [jsonCases, setJsonCases] = useState<ImportedCase[] | null>(null);
   // What the AI said about the document, and our check of it.
-  const [jsonMeta, setJsonMeta] = useState<{document: string; totalCases: number} | null>(null);
-  const [check, setCheck] = useState<{name: string; sha256: string; missing: {index: number; caseId?: string; quote: string}[]} | null>(null);
+  const [jsonMeta, setJsonMeta] = useState<{document: string; totalCases: number; parts?: number} | null>(null);
+  // missing: quotes not in the document (made up); missingIds / uncovered:
+  // what the document has that no case covers (skipped).
+  const [check, setCheck] = useState<{
+    name: string;
+    sha256: string;
+    missing: {index: number; caseId?: string; quote: string}[];
+    missingIds: string[];
+    uncovered: string[];
+  } | null>(null);
+  const [idsOk, setIdsOk] = useState(false);
   const [checking, setChecking] = useState(false);
   const [skipCheck, setSkipCheck] = useState(false);
   // A Word/Excel/CSV table file is its own source: fingerprinted when picked.
@@ -155,10 +170,11 @@ export function ImportCasesModal({
     });
   }, [cases, check, tableSource, jsonMeta, existingCases, knownShas]);
 
-  function applyJsonCases(list: ImportedCase[], meta: {document: string; totalCases: number}) {
+  function applyJsonCases(list: ImportedCase[], meta: {document: string; totalCases: number; parts?: number}) {
     setJsonCases(list);
     setJsonMeta(meta);
     setCheck(null);
+    setIdsOk(false);
     setSkipCheck(false);
     // A file that says who tests each case is used as it is.
     if (list.length && list.every((c) => c.assignee)) setSplit('file');
@@ -176,7 +192,7 @@ export function ImportCasesModal({
     try {
       if (file.name.toLowerCase().endsWith('.json')) {
         const full = parseCasesJsonFull(await file.text());
-        applyJsonCases(full.cases, {document: full.document, totalCases: full.totalCases});
+        applyJsonCases(full.cases, {document: full.document, totalCases: full.totalCases, parts: full.parts});
         return;
       }
       const parsed = await parseImportFile(file);
@@ -203,7 +219,14 @@ export function ImportCasesModal({
     setProblems([]);
     try {
       const [text, sha256] = await Promise.all([documentText(file), sha256Hex(file)]);
-      setCheck({name: file.name, sha256, missing: casesNotInDocument(jsonCases, text)});
+      setCheck({
+        name: file.name,
+        sha256,
+        missing: casesNotInDocument(jsonCases, text),
+        missingIds: idsMissingFromCases(text, jsonCases),
+        uncovered: uncoveredLines(text, jsonCases),
+      });
+      setIdsOk(false);
     } catch (e) {
       setCheck(null);
       setError(e instanceof Error ? e.message : 'Could not read the document');
@@ -220,6 +243,9 @@ export function ImportCasesModal({
     if (assignees.some((a) => !a)) return setError('Choose a tester for every case.');
     if (jsonCases && check && check.missing.length) {
       return setError(`${check.missing.length} ${check.missing.length === 1 ? 'case wasn’t' : 'cases weren’t'} found in ${check.name}, so nothing was imported. Ask the AI again or fix the quotes.`);
+    }
+    if (jsonCases && check && check.missingIds.length && !idsOk) {
+      return setError(`${check.name} has ${check.missingIds.length} case ${check.missingIds.length === 1 ? 'ID' : 'IDs'} the JSON leaves out, so nothing was imported. Ask the AI for the missing cases, or tick that they aren’t test cases.`);
     }
     const source: CaseImportSource = jsonCases
       ? {
@@ -279,8 +305,8 @@ export function ImportCasesModal({
               {
                 key: 'ai',
                 title: 'Let an AI read any document',
-                best: 'Cases written as text: paragraphs, lists, notes. Best results with Google Gemini — choose Gemini.',
-                trade: 'An AI can miss or invent cases. Check against the document to catch it. PDFs can’t be checked here.',
+                best: 'Any document, even rough: paragraphs, checklists, notes, acceptance criteria. Best results with Google Gemini — choose Gemini.',
+                trade: 'An AI can miss or invent cases. Checking against the document catches both. PDFs can’t be checked here.',
                 tracked: '“Checked against the document” when you upload it, otherwise “From AI, not checked”.',
               },
               {
@@ -346,6 +372,12 @@ export function ImportCasesModal({
               </li>
               <li>Paste the JSON it returns below (or upload it as a .json file), then check it against the document.</li>
             </ol>
+            <p className="rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-900">
+              Any document works: a test case table, a test script, a checklist, bullet points, notes or acceptance
+              criteria. The AI turns each check into a case and fills in the pre-condition, test data, steps, expected
+              result and post-condition from what the document says. Over 100 cases, it answers in parts: reply
+              “next part” until it has sent them all, then paste every part below, one after another.
+            </p>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -361,15 +393,17 @@ export function ImportCasesModal({
               <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap font-mono text-[11px]">{QAT_JSON_EXAMPLE}</pre>
               <p className="mt-2">
                 Required: <code>format</code>, and for each case <code>caseId</code> and <code>title</code>. Optional:{' '}
-                <code>module</code>, <code>steps</code> (a list), <code>expected</code>, <code>assignee</code> (a tester’s exact name), and for checking against a document{' '}
-                <code>document</code>, <code>totalCases</code> and a <code>quote</code> per case. Any other key is refused.
+                <code>module</code>, <code>summary</code>, <code>precondition</code>, <code>testData</code>, <code>steps</code> (a list),{' '}
+                <code>expected</code>, <code>postcondition</code>, <code>dependencies</code>, <code>assignee</code> (a tester’s exact name),
+                and for checking against a document <code>document</code>, <code>totalCases</code> and a <code>quote</code> per case.
+                A long document can come as several parts, each with <code>part</code> and <code>parts</code>. Any other key is refused.
               </p>
             </details>
             <textarea
               rows={6}
               value={jsonText}
               onChange={(e) => setJsonText(e.target.value)}
-              placeholder={'{ "format": "testpool-qat-v2", "cases": [ … ] }'}
+              placeholder={'{ "format": "testpool-qat-v3", "cases": [ … ] }   (paste every part, one after another)'}
               aria-label="JSON from the AI"
               className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
             />
@@ -382,7 +416,7 @@ export function ImportCasesModal({
                   setDoc(null);
                   try {
                     const full = parseCasesJsonFull(jsonText);
-                    applyJsonCases(full.cases, {document: full.document, totalCases: full.totalCases});
+                    applyJsonCases(full.cases, {document: full.document, totalCases: full.totalCases, parts: full.parts});
                   } catch (e) {
                     setJsonCases(null);
                     showError(e, 'Could not read the JSON');
@@ -469,10 +503,12 @@ export function ImportCasesModal({
             <p className="text-sm font-bold text-slate-900">
               {jsonCases.length} {jsonCases.length === 1 ? 'case' : 'cases'} ready
               {jsonMeta?.document ? ` from ${jsonMeta.document}` : ''}
+              {jsonMeta?.parts && jsonMeta.parts > 1 ? ` (${jsonMeta.parts} parts joined)` : ''}
             </p>
             <p className="text-xs text-slate-600">
               Upload the document you gave the AI (.docx, .xlsx or .txt): every case’s quote is looked up in it, so nothing
-              the AI missed or made up gets in, and the import is recorded as <strong>checked</strong> with the file’s
+              made up gets in; case IDs in the document that the JSON leaves out are listed, and so are checks no case
+              covers, so you can see what the AI skipped. The import is recorded as <strong>checked</strong> with the file’s
               fingerprint. For a PDF or scan you can import without it; it’s recorded as “From AI, not checked”.
             </p>
             <label className="mt-3 inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold">
@@ -509,6 +545,36 @@ export function ImportCasesModal({
                   </ul>
                 </div>
               ))}
+            {check && check.missingIds.length > 0 && (
+              <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                <p className="font-semibold">
+                  {check.name} has {check.missingIds.length} case {check.missingIds.length === 1 ? 'ID' : 'IDs'} the JSON leaves out:
+                </p>
+                <p className="mt-1 max-h-24 overflow-y-auto font-mono-num">{check.missingIds.join(', ')}</p>
+                <p className="mt-1">Ask the AI: “You missed these cases: … Add them in the same format.” Then paste the full JSON again.</p>
+                <label className="mt-2 flex cursor-pointer items-start gap-2">
+                  <input type="checkbox" className="mt-0.5 accent-rose-600" checked={idsOk} onChange={(e) => setIdsOk(e.target.checked)} />
+                  <span>I’ve looked: these aren’t test cases (for example, references to another document). Import without them.</span>
+                </label>
+              </div>
+            )}
+            {check && check.uncovered.length > 0 && (
+              <details className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                <summary className="cursor-pointer font-semibold">
+                  {check.uncovered.length} {check.uncovered.length === 1 ? 'line looks' : 'lines look'} like a check no case covers — have a look
+                </summary>
+                <p className="mt-1">
+                  Numbered or bulleted items and “verify / should / must …” lines that no case quotes or matches. Some may be
+                  notes rather than cases. If any are cases, ask the AI to add them.
+                </p>
+                <ul className="mt-1 max-h-40 list-disc space-y-0.5 overflow-y-auto pl-5">
+                  {check.uncovered.slice(0, 60).map((l, i) => (
+                    <li key={i}>{l}</li>
+                  ))}
+                  {check.uncovered.length > 60 && <li>…and {check.uncovered.length - 60} more</li>}
+                </ul>
+              </details>
+            )}
           </section>
         )}
 

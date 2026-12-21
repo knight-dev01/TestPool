@@ -51,6 +51,7 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
       fail: t.fail + r.failToDate,
       imp: t.imp + r.improvementToDate,
       dtd: t.dtd + r.doneToDate,
+      all: t.all + r.allDoneToDate,
       own: t.own + r.extrasToDate,
       ownToday: t.ownToday + r.extras,
       wait: t.wait + r.waiting,
@@ -58,7 +59,7 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
       ptsToday: t.ptsToday + r.points,
       pts: t.pts + r.pointsToDate,
     }),
-    {qat: 0, bf: 0, add: 0, av: 0, done: 0, cf: 0, pass: 0, fail: 0, imp: 0, pts: 0, dtd: 0, own: 0, ownToday: 0, wait: 0, left: 0, ptsToday: 0},
+    {qat: 0, bf: 0, add: 0, av: 0, done: 0, cf: 0, pass: 0, fail: 0, imp: 0, pts: 0, dtd: 0, all: 0, own: 0, ownToday: 0, wait: 0, left: 0, ptsToday: 0},
   );
   const assignedAll = rows.reduce((n, r) => n + r.qatCount, 0);
 
@@ -79,11 +80,11 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
   function exportCsv() {
     const head = ['QAT Name', 'QAT Count', 'Brought Forward', 'Additions', 'Available', 'Logged', 'Waiting', 'QAT Done', 'Own Cases', 'Carried Forward',
       ...(showPF ? ['Pass Count', 'Fail Count', 'Improvement Count'] : []), 'Remark', 'Pts Earned', 'Percentage Completion',
-      'Done So Far', ...(showPF ? ['Pass So Far', 'Fail So Far', 'Improvement So Far'] : []), 'Own Cases So Far', 'Pts So Far'];
+      'Done So Far', 'Assigned Done So Far', ...(showPF ? ['Pass So Far', 'Fail So Far', 'Improvement So Far'] : []), 'Own Cases So Far', 'Pts So Far'];
     const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
     const lines = [head, ...rows.map((r) => [r.name, r.qatCount, r.broughtForward, r.additions, r.available, r.logged, r.waiting, r.done, r.extras, r.carriedForward,
       ...(showPF ? [r.pass, r.fail, r.improvement] : []), r.remark, r.points, r.completion === null ? '' : `${r.completion}%`,
-      r.doneToDate, ...(showPF ? [r.passToDate, r.failToDate, r.improvementToDate] : []), r.extrasToDate, r.pointsToDate])];
+      r.allDoneToDate, r.doneToDate, ...(showPF ? [r.passToDate, r.failToDate, r.improvementToDate] : []), r.extrasToDate, r.pointsToDate])];
     const blob = new Blob([lines.map((l) => l.map(esc).join(',')).join('\n')], {type: 'text/csv'});
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -160,11 +161,12 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
             <tr>
               <th className="py-2.5 px-3 text-left">Tester</th>
               <th className={th} title="All cases assigned to this tester up to this day">Total cases</th>
-              <th className={th} title={campaign.qatDoneWhenLogged === true ? 'Assigned cases logged (done) up to this day; underneath, what this day added' : 'Assigned cases finalized up to this day; underneath, what this day added'}>Done so far</th>
-              <th className={th} title={campaign.qatDoneWhenLogged === true ? 'Assigned cases logged and not approved yet (already in Done so far)' : 'Assigned cases logged but not finalized yet: they join Done so far once finalized'}>Waiting</th>
-              <th className={th} title="Total − Done so far: simply what is left to do">What left</th>
-              {showPF && <th className={th} title="Every case counted so far (assigned + own) by its result: Pass / Fail / Improvement. They add up to Done so far + own so far.">Pass / Fail / Impr.</th>}
-              <th className={th} title="Cases the tester added themselves, counted so far. They don't move % Complete.">Own cases</th>
+              <th className={th} title={`Every case ${campaign.qatDoneWhenLogged === true ? 'logged' : 'finalized'} up to this day: Assigned done + Own cases. Underneath, what this day added.`}>Done so far</th>
+              <th className={th} title="Cases from the test list (imported or assigned) done so far. Drives What left and % Complete.">Assigned done</th>
+              <th className={th} title="Cases the tester added themselves, done so far. They don't move What left or % Complete.">Own cases</th>
+              <th className={th} title={campaign.qatDoneWhenLogged === true ? 'Assigned cases logged and not approved yet (already in Assigned done)' : 'Assigned cases logged but not finalized yet: they join Assigned done once finalized'}>Waiting</th>
+              <th className={th} title="Total cases − Assigned done: what is left on the test list">What left</th>
+              {showPF && <th className={th} title="Every case done so far by its result: Pass / Fail / Improvement. They add up to Done so far.">Pass / Fail / Impr.</th>}
               <th className="py-2.5 px-3 text-left">Remark</th>
               <th className={th} title={campaign.qatPointsWhenSubmitted === true ? 'Points so far, submitted logs included (not final)' : 'Points so far from finalized logs'}>Pts so far</th>
               <th className={th}>% Complete</th>
@@ -180,14 +182,22 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
                     {r.broughtForward} carried + {r.additions} new
                   </span>
                 </td>
-                <td className={`${td} text-emerald-700`}>
-                  <span className="font-bold">{r.doneToDate}</span>
+                <td className={`${td} text-emerald-700`} title={`${r.doneToDate} assigned + ${r.extrasToDate} own`}>
+                  <span className="font-bold">{r.allDoneToDate}</span>
+                  {(r.done + r.extras) > 0 && <span className="block text-[10px] font-normal text-slate-500">+{r.done + r.extras} {dayWord}</span>}
+                </td>
+                <td className={td}>
+                  <span className="font-semibold">{r.doneToDate}</span>
                   {r.done > 0 && <span className="block text-[10px] font-normal text-slate-500">+{r.done} {dayWord}</span>}
+                </td>
+                <td className={td}>
+                  <span className={r.extrasToDate ? '' : 'text-slate-400'}>{r.extrasToDate}</span>
+                  {r.extras > 0 && <span className="block text-[10px] font-normal text-slate-500">+{r.extras} {dayWord}</span>}
                 </td>
                 <td className={`${td} ${r.waiting ? 'font-semibold text-amber-700' : 'text-slate-400'}`}>{r.waiting}</td>
                 <td className={`${td} ${r.leftToDo ? 'text-amber-700 font-semibold' : ''}`}>{r.leftToDo}</td>
                 {showPF && (
-                  <td className={td} title={`So far: ${r.passToDate} passed · ${r.failToDate} failed · ${r.improvementToDate} improvements, of ${r.doneToDate + r.extrasToDate} cases counted. This day: ${r.pass} / ${r.fail} / ${r.improvement}.`}>
+                  <td className={td} title={`So far: ${r.passToDate} passed · ${r.failToDate} failed · ${r.improvementToDate} improvements, of ${r.allDoneToDate} cases done. This day: ${r.pass} / ${r.fail} / ${r.improvement}.`}>
                     <span className="text-emerald-700">{r.passToDate}</span>
                     <span className="text-slate-400"> / </span>
                     <span className="text-rose-700">{r.failToDate}</span>
@@ -200,10 +210,6 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
                     )}
                   </td>
                 )}
-                <td className={td}>
-                  <span className={r.extrasToDate ? '' : 'text-slate-400'}>{r.extrasToDate}</span>
-                  {r.extras > 0 && <span className="block text-[10px] font-normal text-slate-500">+{r.extras} {dayWord}</span>}
-                </td>
                 <td className="py-2.5 px-3 min-w-[130px]">
                   {editing === r.testerId ? (
                     <div className="flex flex-wrap items-center gap-1">
@@ -267,8 +273,16 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
               <td className="py-2.5 px-3">Total</td>
               <td className={td} title={`${total.bf} carried forward + ${total.add} new today`}>{total.qat}</td>
               <td className={td}>
+                {total.all}
+                {total.done + total.ownToday > 0 && <span className="block text-[10px] font-normal text-slate-500">+{total.done + total.ownToday} {dayWord}</span>}
+              </td>
+              <td className={td}>
                 {total.dtd}
                 {total.done > 0 && <span className="block text-[10px] font-normal text-slate-500">+{total.done} {dayWord}</span>}
+              </td>
+              <td className={td}>
+                {total.own}
+                {total.ownToday > 0 && <span className="block text-[10px] font-normal text-slate-500">+{total.ownToday} {dayWord}</span>}
               </td>
               <td className={td}>{total.wait}</td>
               <td className={td}>{total.left}</td>
@@ -281,10 +295,6 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
                     <span className="text-sky-700">{total.imp}</span>
                 </td>
               )}
-              <td className={td}>
-                {total.own}
-                {total.ownToday > 0 && <span className="block text-[10px] font-normal text-slate-500">+{total.ownToday} {dayWord}</span>}
-              </td>
               <td />
               <td className={td}>
                 {total.pts}
@@ -304,15 +314,15 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
             : 'Waiting logs don’t count toward Done, Pass/Fail/Improvement or Pts until approved — review them under Test Cases & Points → Waiting.'}
         </p>
       )}
-      {rows.some((r) => r.extras > 0) && (
+      {rows.some((r) => r.extrasToDate > 0) && (
         <p className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
-          “+N own” are approved logs that didn’t match an assigned case (typed title or ID differs). They earn points but don’t count as Done — ask the tester to use “Log this” from Assigned to you, or match the case ID/title exactly.
+          Own cases are logs that didn’t match a case on the test list (the typed title or ID differs, or the tester added the case). They count in Done so far but not in Assigned done, What left or % Complete. If one is really a listed case, link it under “Match older logs”, or ask the tester to use “Log this” from Assigned to you.
         </p>
       )}
       <p className="text-[11px] text-slate-500">
         {campaign.qatDoneWhenLogged === true
-          ? 'Worked out for you from assigned cases and logged work: QAT Done counts each assigned case once, on the day the tester did it, as soon as it is logged (approval is separate; a log sent back for a fix drops out until it is resubmitted); “+N own” are cases testers logged themselves — they don\'t move Carried Forward or %. Additions come from imported or assigned cases.'
-          : 'Worked out for you from assigned cases and approved logs: QAT Done counts each assigned case once, on the day the tester did it, as soon as you approve it; “+N own” are cases testers logged themselves — they earn points but do not move Carried Forward or %. Additions come from imported or assigned cases.'}
+          ? 'Worked out for you from assigned cases and logged work: QAT Done counts each assigned case once, on the day the tester did it, as soon as it is logged (approval is separate; a log sent back for a fix drops out until it is resubmitted); own cases count in Done so far but don\'t move Assigned done, Carried Forward or %. Additions come from imported or assigned cases.'
+          : 'Worked out for you from assigned cases and approved logs: QAT Done counts each assigned case once, on the day the tester did it, as soon as you approve it; own cases count in Done so far but do not move Assigned done, Carried Forward or %. Additions come from imported or assigned cases.'}
       </p>
 
       {importing && (

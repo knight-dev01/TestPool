@@ -219,11 +219,15 @@ export function MyAssignmentCard({
                   {t.module && <span className="ml-1.5 text-xs font-normal text-slate-500">· {t.module}</span>}
                 </div>
                 {t.details && <div className="text-xs text-slate-600 mt-0.5 whitespace-pre-wrap">{t.details}</div>}
-                {(t.steps || t.expected) && (
+                {(t.steps || t.expected || t.prerequisite || t.inputs || t.postCondition || t.dependencies) && (
                   <details className="mt-1 text-xs text-slate-600">
                     <summary className="cursor-pointer font-semibold text-slate-700">Steps &amp; expected result</summary>
+                    {t.prerequisite && <p className="mt-1 whitespace-pre-wrap"><strong>Pre-condition:</strong> {t.prerequisite}</p>}
+                    {t.dependencies && <p className="mt-1 whitespace-pre-wrap"><strong>Dependencies:</strong> {t.dependencies}</p>}
+                    {t.inputs && <p className="mt-1 whitespace-pre-wrap"><strong>Test data:</strong> {t.inputs}</p>}
                     {t.steps && <p className="mt-1 whitespace-pre-wrap">{t.steps}</p>}
                     {t.expected && <p className="mt-1 whitespace-pre-wrap"><strong>Expected:</strong> {t.expected}</p>}
+                    {t.postCondition && <p className="mt-1 whitespace-pre-wrap"><strong>Post-condition:</strong> {t.postCondition}</p>}
                   </details>
                 )}
                 {!matched && testerId && (

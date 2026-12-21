@@ -104,6 +104,8 @@ export interface QatRow {
   extrasToDate: number;
   /** QAT Pts up to this day, on the points basis. */
   pointsToDate: number;
+  /** Every case done so far: assigned (doneToDate) + own (extrasToDate). = Pass + Fail + Improvement so far. */
+  allDoneToDate: number;
   remark: string;
   points: number;
   /** 0–100, or null when nothing is assigned. */
@@ -451,6 +453,7 @@ function qatRowFromLedger(c: QatCampaign, t: QatCampaign['testers'][number], L: 
     improvementToDate: casesSoFar.filter((x) => x.result === 'Improvement').length,
     extrasToDate: casesSoFar.filter((x) => !x.assigned).length,
     pointsToDate: pointLogs.filter((e) => e.day <= day).reduce((n, e) => n + xpOf(e.log), 0),
+    allDoneToDate: casesSoFar.length,
     remark: notes[day]?.remark ?? '',
     points: pointLogs.filter((e) => e.day === day).reduce((n, e) => n + xpOf(e.log), 0),
     completion: qatCount > 0 ? Math.min(100, Math.round((doneToDate / qatCount) * 100)) : null,
@@ -520,7 +523,10 @@ export type QatStatus = 'no-cases' | 'complete' | 'on-track' | 'behind';
 
 export interface QatOverview {
   assigned: number;
+  /** Assigned cases done so far (drives % completion). */
   done: number;
+  /** Every case done so far: assigned + testers' own. */
+  allDone: number;
   waiting: number;
   carriedForward: number;
   /** Today's flow, for the visual summary: brought forward + additions = available. */
@@ -558,6 +564,7 @@ export function qatOverview(rows: QatRow[], c: {startDate: string; endDate?: str
     completion === null ? 'no-cases' : completion >= 100 ? 'complete' : completion >= expected - 10 ? 'on-track' : 'behind';
   return {
     assigned,
+    allDone: rows.reduce((n, r) => n + r.allDoneToDate, 0),
     done,
     waiting: rows.reduce((n, r) => n + r.waiting, 0),
     carriedForward: rows.reduce((n, r) => n + r.carriedForward, 0),
@@ -584,6 +591,8 @@ export const QAT_COLUMN_HELP: [string, string][] = [
   ['Logged', 'Every log the tester sent for that day except rejected ones: approved, waiting or sent back. Each log sits on one QAT day — the day the work was done, or the day its case was assigned if done earlier; work dated before the campaign start counts on day one, after the end on the last day. Logged counts logs, QAT Done and Own Cases count cases, so Logged = QAT Done + Own Cases + repeats + logs not counted yet (waiting or sent back). The Logs tab of the Google Sheet shows each log’s QAT Day and what it counts as.'],
   ['Waiting Review', 'Assigned cases the tester logged but an admin has not approved yet. By default they join QAT Done, Pass/Fail/Improvement and % Completion once approved; with “Done counts when logged” on in Settings they are already in Done, and approval only finalizes their points.'],
   ['QAT Done', 'Assigned cases done that day, counted once per case, on the day the tester did the work (or the day the case was assigned, if done earlier). By default a case counts as done only once its log is approved. With “Done counts when logged” on in Settings, being logged counts as done right away — approved or still waiting — and approval stays separate; a log sent back for a fix drops out until the tester replies and it’s back in review.'],
+  ['Done So Far', 'Every case done up to that day: Assigned Done So Far + Own Cases So Far. Pass + Fail + Improvement so far add up to it exactly.'],
+  ['Assigned Done So Far', 'Cases from the test list (imported or assigned) done up to that day: the running total of QAT Done. It drives What left and % Completion.'],
   ['Own Cases', 'Cases the tester logged that were not assigned to them, counted on the same basis as QAT Done. They show here but never count toward QAT Done, Carried Forward or %.'],
   ['Carried Forward', 'Available − QAT Done: moves to the next day as Brought Forward.'],
   ['Pass Count', 'Cases counted that day (QAT Done + Own Cases) whose counting log is a Pass. Pass + Fail + Improvement always equals QAT Done + Own Cases.'],

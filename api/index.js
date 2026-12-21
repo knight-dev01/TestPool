@@ -895,6 +895,7 @@ function qatRowFromLedger(c, t, L, day) {
     improvementToDate: casesSoFar.filter((x) => x.result === "Improvement").length,
     extrasToDate: casesSoFar.filter((x) => !x.assigned).length,
     pointsToDate: pointLogs.filter((e) => e.day <= day).reduce((n, e) => n + xpOf(e.log), 0),
+    allDoneToDate: casesSoFar.length,
     remark: notes[day]?.remark ?? "",
     points: pointLogs.filter((e) => e.day === day).reduce((n, e) => n + xpOf(e.log), 0),
     completion: qatCount > 0 ? Math.min(100, Math.round(doneToDate / qatCount * 100)) : null,
@@ -2028,6 +2029,7 @@ var QAT_SHEET_HEADER = [
   "Percentage Completion",
   // Running totals up to that day, so each tester's newest row is where they stand now.
   "Done So Far",
+  "Assigned Done So Far",
   "Pass So Far",
   "Fail So Far",
   "Improvement So Far",
@@ -2065,6 +2067,7 @@ function buildQatRows(campaign, today = getLocalDateString()) {
         r.remark,
         r.points,
         r.completion === null ? "" : `${r.completion}%`,
+        r.allDoneToDate,
         r.doneToDate,
         r.passToDate,
         r.failToDate,
@@ -6526,9 +6529,13 @@ function createApiApp() {
               ...clip(r.steps, 1200) ? { steps: clip(r.steps, 1200) } : {},
               ...clip(r.expected, 600) ? { expected: clip(r.expected, 600) } : {},
               ...clip(r.details, 600) ? { details: clip(r.details, 600) } : {},
+              ...clip(r.prerequisite, 400) ? { prerequisite: clip(r.prerequisite, 400) } : {},
+              ...clip(r.inputs, 600) ? { inputs: clip(r.inputs, 600) } : {},
+              ...clip(r.postCondition, 400) ? { postCondition: clip(r.postCondition, 400) } : {},
+              ...clip(r.dependencies, 200) ? { dependencies: clip(r.dependencies, 200) } : {},
               ...clip(r.quote, 300) ? { quote: clip(r.quote, 300) } : {}
             };
-            const differs = (t) => (t.module || "") !== (wording.module || "") || (t.steps || "") !== (wording.steps || "") || (t.expected || "") !== (wording.expected || "") || (t.details || "") !== (wording.details || "") || (t.quote || "") !== (wording.quote || "");
+            const differs = (t) => (t.module || "") !== (wording.module || "") || (t.steps || "") !== (wording.steps || "") || (t.expected || "") !== (wording.expected || "") || (t.details || "") !== (wording.details || "") || (t.prerequisite || "") !== (wording.prerequisite || "") || (t.inputs || "") !== (wording.inputs || "") || (t.postCondition || "") !== (wording.postCondition || "") || (t.dependencies || "") !== (wording.dependencies || "") || (t.quote || "") !== (wording.quote || "");
             const moduleKey = normTitle(clip(r.module, 80));
             const exact = idKey ? existing.find(
               (e) => e.baseId === idKey && e.titleKey === titleKey && sameModule(e.moduleKey, moduleKey)
@@ -6891,6 +6898,10 @@ function createApiApp() {
           if (linkedCase.steps) body.steps = linkedCase.steps;
           if (linkedCase.expected) body.expectedOutput = linkedCase.expected;
           if (linkedCase.module) body.moduleName = linkedCase.module;
+          if (linkedCase.prerequisite && !String(body.prerequisite || "").trim()) body.prerequisite = linkedCase.prerequisite;
+          if (linkedCase.inputs && !String(body.inputs || "").trim()) body.inputs = linkedCase.inputs;
+          if (linkedCase.postCondition && !String(body.postCondition || "").trim()) body.postCondition = linkedCase.postCondition;
+          if (linkedCase.dependencies && !String(body.dependencies || "").trim()) body.dependencies = linkedCase.dependencies;
         }
         const usesDocCaseIds = Object.values(record.assignments ?? {}).some((a) => (a?.tasks ?? []).some((t) => t.caseId));
         if (!linkedCase && usesDocCaseIds && record.allowOwnCases === false) {
@@ -7940,6 +7951,10 @@ function createApiApp() {
           ...done?.module ? { module: done.module } : {},
           ...done?.steps ? { steps: done.steps } : {},
           ...done?.expected ? { expected: done.expected } : {},
+          ...done?.prerequisite ? { prerequisite: done.prerequisite } : {},
+          ...done?.inputs ? { inputs: done.inputs } : {},
+          ...done?.postCondition ? { postCondition: done.postCondition } : {},
+          ...done?.dependencies ? { dependencies: done.dependencies } : {},
           // Keep where it came from and any "already done" request.
           ...done?.importId ? { importId: done.importId } : {},
           ...done?.quote ? { quote: done.quote } : {},

@@ -23,6 +23,7 @@ export const QAT_SHEET_HEADER = [
   'Percentage Completion',
   // Running totals up to that day, so each tester's newest row is where they stand now.
   'Done So Far',
+  'Assigned Done So Far',
   'Pass So Far',
   'Fail So Far',
   'Improvement So Far',
@@ -64,6 +65,7 @@ export function buildQatRows(campaign: Campaign, today: string = getLocalDateStr
         r.remark,
         r.points,
         r.completion === null ? '' : `${r.completion}%`,
+        r.allDoneToDate,
         r.doneToDate,
         r.passToDate,
         r.failToDate,
