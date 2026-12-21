@@ -10,6 +10,17 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.48.0',
+    title: 'Poolie, Fix Tracking and the Gap Register',
+    highlights: [
+      'Poolie, the admin assistant: ask about the campaign in plain words, or paste a list such as a gap register to match it to QAT IDs. Poolie can suggest any change, but each one is listed log by log and only happens when you tap Confirm. It runs on your own AI provider (any OpenAI-compatible API) and is for campaign admins only.',
+      'Fix status for failed issues: Correction in progress, Fixed – requires retesting, and Corrected and finalised. Logs can also be marked as in the gap register, with their row and phase.',
+      'New filters on Test Cases & Points: fix status, “In the gap register” and “Failed, not in the gap register”.',
+      'Select logs to approve them, remove their approval (back to In review, without asking the tester to change anything), or set their fix status. Bulk delete was removed; logs can still be deleted one at a time.',
+      'Every log keeps a History of reviews, fix status, gap register, severity, duplicate and response changes, with who made them and when. The Google Sheet’s Logs tab shows Fix Status and Gap Register.',
+    ],
+  },
+  {
     version: 'v1.47.0',
     title: 'AI Import Reads Rough Documents and Shows What It Missed; Done So Far Counts Every Case',
     highlights: [

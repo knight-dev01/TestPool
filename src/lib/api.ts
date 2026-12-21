@@ -1,6 +1,7 @@
 import {getAuthToken, refreshCurrentUser} from './auth.ts';
 import {removeCampaignFromStorage, saveCachedCampaign} from './storage.ts';
 import {trashSpreadsheet} from './googleWorkspace.ts';
+import type {AssistantChatMessage, AssistantReply} from './assistantTypes.ts';
 import type {
   AuthUser,
   Campaign,
@@ -137,6 +138,24 @@ export async function deleteLogApi(
 }
 
 /** Delete several logs at once; their evidence goes to the company Drive trash. */
+/** Whether Poolie (the admin assistant) has an AI provider set up. */
+export async function assistantStatusApi(): Promise<{enabled: boolean; name: string}> {
+  const res = await fetch('/api/assistant/status', {headers: await authHeaders()});
+  if (!res.ok) throw new Error(await parseError(res, 'Could not reach the assistant'));
+  return (await res.json()) as {enabled: boolean; name: string};
+}
+
+/** One chat turn with Poolie for a campaign. */
+export async function askAssistantApi(campaignId: string, messages: AssistantChatMessage[]): Promise<AssistantReply> {
+  const res = await fetch(`/api/campaign/${encodeURIComponent(campaignId)}/assistant`, {
+    method: 'POST',
+    headers: await authHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify({messages}),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'The assistant could not answer'));
+  return (await res.json()) as AssistantReply;
+}
+
 export async function deleteLogsApi(
   campaignId: string,
   logIds: string[],
@@ -171,7 +190,12 @@ export async function runAdminActionApi(
       | 'toggle_auto_approve_imported'
       | 'review_claim'
       | 'link_logs'
-      | 'set_retention';
+      | 'set_retention'
+      | 'approve_logs'
+      | 'unapprove_logs'
+      | 'set_fix_status'
+      | 'set_gap_register'
+      | 'clear_gap_register';
     logId?: string;
     logIds?: string[];
     severity?: TestSeverity;
@@ -187,6 +211,11 @@ export async function runAdminActionApi(
     date?: string;
     additions?: number;
     links?: {logId: string; taskId: string}[];
+    fixStatus?: string | null;
+    register?: string;
+    entries?: {logId: string; ref: string; phase?: string}[];
+    /** Set when the admin confirmed a change Poolie proposed (shown in each log's history). */
+    via?: 'assistant';
   },
 ): Promise<Campaign> {
   const res = await fetch(

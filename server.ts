@@ -29,6 +29,9 @@ import {registerWorkRoutes} from './server/workRoutes.ts';
 import {getWorkStorage} from './server/workStorage.ts';
 import {checkEmbeddable, fetchLinkPreview, normalizeAppUrl, type EmbedCheck} from './server/linkPreview.ts';
 import {cleanPastedUrl, normalizeAppLink} from './src/lib/url.ts';
+import {fixStatusLabel, isFixStatus} from './src/lib/fixStatus.ts';
+import {ASSISTANT_NAME, AssistantError, assistantConfig, runAssistant} from './server/assistant.ts';
+import type {AssistantChatMessage} from './src/lib/assistantTypes.ts';
 import {
   DriveAuthError,
   DriveClient,
@@ -1459,6 +1462,12 @@ function sanitizeCustomFields(
     });
   }
   return cleaned;
+}
+
+/** Adds one line to a log's history (kept to the last 50). */
+function withHistory(l: TestLog, by: string, what: string, via?: 'assistant'): TestLog {
+  const entry = {at: new Date().toISOString(), by, what, ...(via ? {via} : {})};
+  return {...l, history: [...(l.history ?? []), entry].slice(-50)};
 }
 
 function appendNotification(
@@ -3669,6 +3678,63 @@ export function createApiApp(): Express {
     },
   );
 
+  // Poolie, the admin's assistant: is it set up (AI provider env vars)?
+  app.get('/api/assistant/status', requireAuth, (_req: AuthenticatedRequest, res: Response) => {
+    res.json({enabled: Boolean(assistantConfig()), name: ASSISTANT_NAME});
+  });
+
+  // One chat turn with Poolie for a campaign. It only reads; changes come
+  // back as proposals the admin's panel runs through admin-action on Confirm.
+  app.post('/api/campaign/:id/assistant', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const authUser = req.authUser!;
+      const record = await getCampaignRecord(String(req.params.id || '').trim());
+      if (!record) {
+        res.status(404).json({error: 'Campaign not found'});
+        return;
+      }
+      if (!canManageCampaign(record, authUser)) {
+        res.status(403).json({error: `Only this campaign's admins can use ${ASSISTANT_NAME}`});
+        return;
+      }
+      const config = assistantConfig();
+      if (!config) {
+        res.status(503).json({
+          error: `${ASSISTANT_NAME} isn't set up yet. In Vercel, add AI_BASE_URL, AI_API_KEY and AI_MODEL for your AI provider, then redeploy.`,
+        });
+        return;
+      }
+      const raw = (req.body as {messages?: unknown})?.messages;
+      const messages = (Array.isArray(raw) ? raw : [])
+        .map((m) => (m || {}) as {role?: unknown; content?: unknown})
+        .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+        .map((m) => ({role: m.role, content: String(m.content).slice(0, 60_000)}) as AssistantChatMessage)
+        .slice(-30);
+      if (!messages.length || messages[messages.length - 1].role !== 'user') {
+        res.status(400).json({error: 'Ask a question first'});
+        return;
+      }
+      const out = await runAssistant({
+        config,
+        campaign: sanitizeCampaign(record, authUser),
+        messages,
+        adminName: authUser.name,
+        today: getLocalDateString(),
+      });
+      res.json(out);
+    } catch (err) {
+      if (err instanceof AssistantError) {
+        res.status(502).json({error: err.message});
+        return;
+      }
+      const timedOut = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      console.error('POST /api/campaign/:id/assistant error:', err);
+      res.status(timedOut ? 504 : 500).json({
+        error: timedOut ? 'The AI provider took too long. Try a narrower question.' : `${ASSISTANT_NAME} hit a problem: ${err instanceof Error ? err.message : 'unknown error'}`,
+      });
+    }
+  });
+
   // Admin Console actions (Owner Admin only)
   app.post(
     '/api/campaign/:id/admin-action',
@@ -3707,9 +3773,17 @@ export function createApiApp(): Express {
           date?: string;
           additions?: number;
           links?: unknown;
+          fixStatus?: unknown;
+          register?: unknown;
+          entries?: unknown;
+          via?: unknown;
         };
 
         const nowIsoAction = new Date().toISOString();
+        // Changes the admin confirmed in the assistant are marked as such in each log's history.
+        const via = body.via === 'assistant' ? ('assistant' as const) : undefined;
+        const viaText = via ? ' (via assistant)' : '';
+        const pickIds = (v: unknown) => new Set((Array.isArray(v) ? v : []).map(String).filter(Boolean).slice(0, 1000));
         let evidenceNotTrashed = 0;
         if (body.action === 'toggle_lock') {
           record.isLocked = !record.isLocked;
@@ -3742,12 +3816,12 @@ export function createApiApp(): Express {
           const target = record.logs.find((l) => l.id === body.logId);
           record.logs = record.logs.map((l) =>
             l.id === body.logId
-              ? {
-                  ...l,
-                  isDuplicate: !l.isDuplicate,
-                  version: (l.version ?? 1) + 1,
-                  updatedAt: nowIsoAction,
-                }
+              ? withHistory(
+                  {...l, isDuplicate: !l.isDuplicate, version: (l.version ?? 1) + 1, updatedAt: nowIsoAction},
+                  authUser.name,
+                  l.isDuplicate ? 'Marked as original' : 'Marked as duplicate',
+                  via,
+                )
               : l,
           );
           if (target) {
@@ -3779,12 +3853,12 @@ export function createApiApp(): Express {
           const target = record.logs.find((l) => l.id === body.logId);
           record.logs = record.logs.map((l) =>
             l.id === body.logId
-              ? {
-                  ...l,
-                  severity: body.severity!,
-                  version: (l.version ?? 1) + 1,
-                  updatedAt: nowIsoAction,
-                }
+              ? withHistory(
+                  {...l, severity: body.severity!, version: (l.version ?? 1) + 1, updatedAt: nowIsoAction},
+                  authUser.name,
+                  `Severity: ${l.severity} → ${body.severity}`,
+                  via,
+                )
               : l,
           );
           if (target) {
@@ -3821,14 +3895,19 @@ export function createApiApp(): Express {
           const comment = String(body.comment || '').trim().slice(0, 1000);
           record.logs = record.logs.map((l) =>
             l.id === body.logId
-              ? {
-                  ...l,
-                  ...(comment
-                    ? {adminComment: comment, adminCommentBy: authUser.name, adminCommentAt: nowIsoAction}
-                    : {adminComment: undefined, adminCommentBy: undefined, adminCommentAt: undefined}),
-                  version: (l.version ?? 1) + 1,
-                  updatedAt: nowIsoAction,
-                }
+              ? withHistory(
+                  {
+                    ...l,
+                    ...(comment
+                      ? {adminComment: comment, adminCommentBy: authUser.name, adminCommentAt: nowIsoAction}
+                      : {adminComment: undefined, adminCommentBy: undefined, adminCommentAt: undefined}),
+                    version: (l.version ?? 1) + 1,
+                    updatedAt: nowIsoAction,
+                  },
+                  authUser.name,
+                  comment ? `Response to tester: ${comment.slice(0, 160)}` : 'Response to tester removed',
+                  via,
+                )
               : l,
           );
           if (comment) {
@@ -3859,15 +3938,20 @@ export function createApiApp(): Express {
           const status = decision === 'approve' ? 'approved' : decision === 'reject' ? 'rejected' : 'changes';
           record.logs = record.logs.map((l) =>
             l.id === body.logId
-              ? {
-                  ...l,
-                  reviewStatus: status,
-                  reviewedBy: authUser.name,
-                  reviewedAt: nowIsoAction,
-                  ...(note ? {reviewNote: note} : {reviewNote: undefined}),
-                  version: (l.version ?? 1) + 1,
-                  updatedAt: nowIsoAction,
-                }
+              ? withHistory(
+                  {
+                    ...l,
+                    reviewStatus: status,
+                    reviewedBy: authUser.name,
+                    reviewedAt: nowIsoAction,
+                    ...(note ? {reviewNote: note} : {reviewNote: undefined}),
+                    version: (l.version ?? 1) + 1,
+                    updatedAt: nowIsoAction,
+                  },
+                  authUser.name,
+                  `${status === 'approved' ? 'Approved' : status === 'rejected' ? 'Not approved' : 'Sent back for a fix'}${note && status !== 'approved' ? `: ${note.slice(0, 200)}` : ''}`,
+                  via,
+                )
               : l,
           );
           const verb = status === 'approved' ? 'approved' : status === 'rejected' ? 'not approved' : 'sent back for a fix';
@@ -4206,7 +4290,12 @@ export function createApiApp(): Express {
           const waiting = record.logs.filter((l) => l.reviewStatus === 'pending');
           record.logs = record.logs.map((l) =>
             l.reviewStatus === 'pending'
-              ? {...l, reviewStatus: 'approved', reviewedBy: authUser.name, reviewedAt: nowIsoAction, version: (l.version ?? 1) + 1, updatedAt: nowIsoAction}
+              ? withHistory(
+                  {...l, reviewStatus: 'approved', reviewedBy: authUser.name, reviewedAt: nowIsoAction, version: (l.version ?? 1) + 1, updatedAt: nowIsoAction},
+                  authUser.name,
+                  'Approved (approve all in review)',
+                  via,
+                )
               : l,
           );
           if (waiting.length) {
@@ -4215,6 +4304,124 @@ export function createApiApp(): Express {
               actorName: authUser.name,
               message: `${waiting.length} ${waiting.length === 1 ? 'log' : 'logs'} approved`,
             });
+          }
+        } else if (body.action === 'approve_logs' || body.action === 'unapprove_logs') {
+          // Approve chosen logs, or take approval away (back to In review:
+          // they stop counting, and the tester isn't asked to change anything).
+          const ids = pickIds(body.logIds);
+          if (!ids.size) {
+            res.status(400).json({error: 'Pick at least one log'});
+            return;
+          }
+          const approve = body.action === 'approve_logs';
+          const note = String(body.comment || '').trim().slice(0, 500);
+          let changed = 0;
+          record.logs = record.logs.map((l) => {
+            if (!ids.has(l.id)) return l;
+            const isApproved = (l.reviewStatus || 'approved') === 'approved';
+            if (approve === isApproved) return l;
+            changed++;
+            return withHistory(
+              {
+                ...l,
+                reviewStatus: approve ? 'approved' : 'pending',
+                reviewedBy: authUser.name,
+                reviewedAt: nowIsoAction,
+                version: (l.version ?? 1) + 1,
+                updatedAt: nowIsoAction,
+              },
+              authUser.name,
+              (approve ? 'Approved' : 'Approval removed (back to In review)') + (note ? `: ${note}` : ''),
+              via,
+            );
+          });
+          if (!changed) {
+            res.status(400).json({error: approve ? 'Those logs are already approved' : 'None of those logs are approved'});
+            return;
+          }
+          record.notifications = appendNotification(record.notifications, {
+            type: 'log_reviewed',
+            actorName: authUser.name,
+            message: `${changed} ${changed === 1 ? 'log' : 'logs'} ${approve ? 'approved' : 'no longer approved'}${viaText}`,
+          });
+        } else if (body.action === 'set_fix_status') {
+          const ids = pickIds(body.logIds);
+          const next = body.fixStatus === null || body.fixStatus === '' || body.fixStatus === 'none' ? undefined : body.fixStatus;
+          if (!ids.size || (next !== undefined && !isFixStatus(next))) {
+            res.status(400).json({error: 'Pick logs and a fix status'});
+            return;
+          }
+          const note = String(body.comment || '').trim().slice(0, 500);
+          let changed = 0;
+          record.logs = record.logs.map((l) => {
+            if (!ids.has(l.id) || l.fixStatus === next) return l;
+            changed++;
+            const {fixStatus: old, ...rest} = l;
+            return withHistory(
+              {...rest, ...(next ? {fixStatus: next} : {}), version: (l.version ?? 1) + 1, updatedAt: nowIsoAction},
+              authUser.name,
+              `Fix status: ${fixStatusLabel(old)} → ${fixStatusLabel(next)}${note ? `: ${note}` : ''}`,
+              via,
+            );
+          });
+          if (!changed) {
+            res.status(400).json({error: 'Those logs already have that fix status'});
+            return;
+          }
+          record.notifications = appendNotification(record.notifications, {
+            type: 'version_updated',
+            actorName: authUser.name,
+            message: `${changed} ${changed === 1 ? 'log' : 'logs'}: ${fixStatusLabel(next)}${viaText}`,
+          });
+        } else if (body.action === 'set_gap_register') {
+          // Mark logs as in the gap register, each with its register row and phase.
+          const register = String(body.register || '').trim().slice(0, 120);
+          const entries = new Map<string, {ref: string; phase?: string}>();
+          for (const raw of (Array.isArray(body.entries) ? body.entries : []).slice(0, 1000)) {
+            const e = (raw || {}) as {logId?: unknown; ref?: unknown; phase?: unknown};
+            const logId = String(e.logId || '');
+            const ref = String(e.ref || '').trim().slice(0, 300);
+            const phase = String(e.phase ?? '').trim().slice(0, 20);
+            if (logId && ref) entries.set(logId, {ref, ...(phase ? {phase} : {})});
+          }
+          if (!entries.size) {
+            res.status(400).json({error: 'Give each log its gap register entry'});
+            return;
+          }
+          let changed = 0;
+          record.logs = record.logs.map((l) => {
+            const e = entries.get(l.id);
+            if (!e) return l;
+            if (l.gap && l.gap.ref === e.ref && (l.gap.phase || '') === (e.phase || '') && (l.gap.register || '') === register) return l;
+            changed++;
+            return withHistory(
+              {...l, gap: {...e, ...(register ? {register} : {}), at: nowIsoAction, by: authUser.name}, version: (l.version ?? 1) + 1, updatedAt: nowIsoAction},
+              authUser.name,
+              `Added to the gap register${register ? ` (${register})` : ''}${e.phase ? `, phase ${e.phase}` : ''}: ${e.ref.slice(0, 160)}`,
+              via,
+            );
+          });
+          if (!changed) {
+            res.status(400).json({error: 'Those logs are already in the gap register with these entries'});
+            return;
+          }
+          record.notifications = appendNotification(record.notifications, {
+            type: 'version_updated',
+            actorName: authUser.name,
+            message: `${changed} ${changed === 1 ? 'log' : 'logs'} added to the gap register${viaText}`,
+          });
+        } else if (body.action === 'clear_gap_register') {
+          const ids = pickIds(body.logIds);
+          let changed = 0;
+          record.logs = record.logs.map((l) => {
+            if (!ids.has(l.id) || !l.gap) return l;
+            changed++;
+            const {gap: _g, ...rest} = l;
+            return withHistory({...rest, version: (l.version ?? 1) + 1, updatedAt: nowIsoAction}, authUser.name, 'Removed from the gap register', via);
+          });
+          if (!changed) {
+            res.status(400).json({error: 'None of those logs are in the gap register'});
+            return;
           }
         } else if (body.action === 'delete_log' && body.logId) {
           // Remove the log and move its evidence to the company Drive trash
@@ -4268,7 +4475,7 @@ export function createApiApp(): Express {
         }
 
         if (
-          ['toggle_lock', 'toggle_accept', 'toggle_duplicate', 'update_severity', 'set_admin_comment', 'review_log', 'approve_all_pending'].includes(
+          ['toggle_lock', 'toggle_accept', 'toggle_duplicate', 'update_severity', 'set_admin_comment', 'review_log', 'approve_all_pending', 'approve_logs', 'unapprove_logs'].includes(
             body.action || '',
           )
         ) {

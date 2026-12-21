@@ -234,6 +234,22 @@ export interface TestLog {
   xp: number;
   createdAt: string;
   updatedAt?: string;
+  /** Where the issue is in being fixed: set by the admin. */
+  fixStatus?: LogFixStatus;
+  /** Set when the issue is in the gap register (the list of issues being corrected). */
+  gap?: {ref: string; phase?: string; register?: string; at: string; by: string};
+  /** Every review, fix status and gap register change, oldest first (last 50). */
+  history?: LogHistoryEntry[];
+}
+
+export type LogFixStatus = 'in_progress' | 'retest' | 'closed';
+
+export interface LogHistoryEntry {
+  at: string;
+  by: string;
+  what: string;
+  /** Made by the admin through the assistant (after they confirmed it). */
+  via?: 'assistant';
 }
 
 export const MIN_CAMPAIGN_USERS = 5;

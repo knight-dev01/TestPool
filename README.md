@@ -131,6 +131,23 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
   Per case only `caseId` (unique) and `title` are required; `document`, `totalCases` and `quote` are
   optional (for the document check). Unknown keys are refused, and every problem is shown by case so
   nothing half-imports. `assignee` must be a tester's exact name. Older `testpool-qat-v1` and `-v2` JSON still works.
+- **Fix tracking and the gap register.** Each failed issue can carry a fix status: *Correction in
+  progress*, *Fixed – requires retesting* or *Corrected and finalised*. Logs can be marked as in the
+  gap register (the list of valid issues being corrected), each with its register row and phase. Test
+  Cases & Points filters by fix status, by "In the gap register" and by "Failed, not in the gap
+  register". Select logs to approve them, remove their approval (back to In review, without asking
+  the tester to change anything) or set their fix status; bulk delete was removed. Every review, fix
+  status, gap register, severity, duplicate and response change is kept in the log's **History**
+  (open a log), and the Google Sheet's Logs tab shows Fix Status and Gap Register.
+- **Poolie, the admin assistant.** "Ask Poolie" on the campaign admin page answers questions about the
+  campaign (logs, failed issues, fix status, gap register, QAT sheet) from the live data, and can
+  match a pasted list such as a gap register to QAT IDs, listing IDs it can't find. It can suggest
+  any change (approve, remove approval, fix status, gap register, send back, severity, response,
+  duplicate, delete), but each one is shown log by log and happens only when the admin taps
+  **Confirm**; it's then recorded "via Poolie" in each log's history. Admins only (campaign owner and
+  company co-admins). It uses your own AI provider through any OpenAI-compatible API: set
+  `AI_BASE_URL`, `AI_API_KEY` and `AI_MODEL` in Vercel (see `.env.example`) and redeploy. Campaign
+  data is sent to that provider when Poolie is used.
 - **Linking earlier logs.** When cases are imported mid-campaign, testers can link a log they made
   before ("Already done? Link my log"); the admin approves it under *Link requests* on the QAT Sheet,
   and the case then counts as done on that log's day, keeping the log's points and ID.

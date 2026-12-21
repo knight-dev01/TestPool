@@ -1,4 +1,7 @@
 import {BackButton} from '../components/BackButton.tsx';
+import {PooliePanel} from '../components/PooliePanel.tsx';
+import {ASSISTANT_NAME} from '../lib/assistantTypes.ts';
+import {FIX_STATUSES, FIX_STATUS_LABEL, failedOutsideRegister} from '../lib/fixStatus.ts';
 import {QatSheet} from '../components/QatSheet.tsx';
 import {ArchiveSettings, ArchivedBanner} from '../components/ArchiveSettings.tsx';
 import {PAYOUT_METHODS} from '../lib/terms.ts';
@@ -41,7 +44,6 @@ import {
   cloneCampaignApi,
   deleteCampaignApi,
   deleteLogApi,
-  deleteLogsApi,
   fetchCampaign,
   runAdminActionApi,
   saveCampaignApi,
@@ -63,6 +65,7 @@ import {
   type Campaign,
   type ManualPayoutOverride,
   type SharingMode,
+  type LogFixStatus,
   type TestLog,
   type TestSeverity,
 } from '../types/testpool.ts';
@@ -100,10 +103,14 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     return v === 'rejected' || v === 'changes' ? 'fix' : v;
   });
   const [deleteTarget, setDeleteTarget] = useState<TestLog | null>(null);
-  // Bulk delete: ids of selected logs in the current table view.
+  // Selected logs (current table view) for approve / remove approval / fix status.
   const [selectedLogIds, setSelectedLogIds] = useState<Set<string>>(new Set());
-  const [showBulkDelete, setShowBulkDelete] = useState(false);
-  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  // Fix tracking: fix status, and the gap register ("in" / failed but not in it).
+  const [fixFilter, setFixFilter] = useState<'all' | 'none' | LogFixStatus>(() =>
+    readChoice('fix', ['all', 'none', 'in_progress', 'retest', 'closed'] as const, 'all'),
+  );
+  const [gapFilter, setGapFilter] = useState<'all' | 'in' | 'failed_out'>(() => readChoice('gap', ['all', 'in', 'failed_out'] as const, 'all'));
   const [notice, setNotice] = useState('');
   const [logsPage, setLogsPage] = useState(() => {
     const n = Number(readParam('page'));
@@ -119,9 +126,11 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       tester: testerFilter === 'all' ? null : testerFilter,
       module: moduleFilter === 'all' ? null : moduleFilter,
       review: reviewFilter === 'auto' ? null : reviewFilter,
+      fix: fixFilter === 'all' ? null : fixFilter,
+      gap: gapFilter === 'all' ? null : gapFilter,
       page: logsPage > 1 ? String(logsPage) : null,
     });
-  }, [activeSection, search, resultFilter, severityFilter, testerFilter, moduleFilter, reviewFilter, logsPage]);
+  }, [activeSection, search, resultFilter, severityFilter, testerFilter, moduleFilter, reviewFilter, fixFilter, gapFilter, logsPage]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [previewLog, setPreviewLog] = useState<TestLog | null>(null);
   const [commentDraft, setCommentDraft] = useState('');
@@ -242,7 +251,9 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
         (resultFilter === 'all' || l.testResult === resultFilter) &&
         (severityFilter === 'all' || l.severity === severityFilter) &&
         (testerFilter === 'all' || l.testerId === testerFilter) &&
-        (moduleFilter === 'all' || (l.moduleName || '') === moduleFilter),
+        (moduleFilter === 'all' || (l.moduleName || '') === moduleFilter) &&
+        (fixFilter === 'all' || (l.fixStatus ?? 'none') === fixFilter) &&
+        (gapFilter === 'all' || (gapFilter === 'in' ? Boolean(l.gap) : failedOutsideRegister(l))),
     );
     if (!q) return structured;
     return structured.filter(
@@ -264,6 +275,8 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     severityFilter,
     testerFilter,
     moduleFilter,
+    fixFilter,
+    gapFilter,
   ]);
 
   const LOGS_PAGE_SIZE = 25;
@@ -276,10 +289,13 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
   // Selected logs still present in the campaign (ids can go stale after a
   // single delete or a filter change).
   const selectedLogs = campaign ? campaign.logs.filter((l) => selectedLogIds.has(l.id)) : [];
-  const selectedEvidenceCount = selectedLogs.reduce(
-    (n, l) => n + (l.evidenceFiles?.length ?? (l.evidenceFileId ? 1 : 0)),
-    0,
-  );
+  const selectedApproved = selectedLogs.filter((l) => (l.reviewStatus || 'approved') === 'approved').length;
+  // Keep the open log in step with the latest campaign (after any change).
+  useEffect(() => {
+    if (!campaign || !previewLog) return;
+    const fresh = campaign.logs.find((l) => l.id === previewLog.id);
+    if (fresh && fresh !== previewLog) setPreviewLog(fresh);
+  }, [campaign]); // eslint-disable-line react-hooks/exhaustive-deps
   const pageAllSelected = pagedLogs.length > 0 && pagedLogs.every((l) => selectedLogIds.has(l.id));
   useEffect(() => {
     if (!campaign) return;
@@ -390,26 +406,30 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     }
   }
 
-  async function handleBulkDelete() {
-    if (!campaign || selectedLogIds.size === 0 || bulkDeleting) return;
+  /** Approve, remove approval from, or set the fix status of the selected logs. */
+  async function handleBulk(
+    action: 'approve_logs' | 'unapprove_logs' | 'set_fix_status',
+    fixStatus?: LogFixStatus | null,
+  ) {
+    if (!campaign || selectedLogIds.size === 0 || bulkBusy) return;
     const ids = [...selectedLogIds];
-    setBulkDeleting(true);
+    setBulkBusy(true);
     setError('');
     try {
-      const res = await deleteLogsApi(campaign.id, ids);
-      setCampaign(res.campaign);
+      const updated = await runAdminActionApi(campaign.id, {action, logIds: ids, ...(action === 'set_fix_status' ? {fixStatus: fixStatus ?? null} : {})});
+      setCampaign(updated);
       setSelectedLogIds(new Set());
-      setShowBulkDelete(false);
-      if (previewLog && ids.includes(previewLog.id)) setPreviewLog(null);
       toast(
-        res.evidenceNotTrashed
-          ? `${ids.length} ${ids.length === 1 ? 'log' : 'logs'} deleted (${res.evidenceNotTrashed} evidence file${res.evidenceNotTrashed === 1 ? '' : 's'} could not be moved to Drive trash)`
-          : `${ids.length} ${ids.length === 1 ? 'log' : 'logs'} deleted — evidence is in your Drive trash for 30 days`,
+        action === 'approve_logs'
+          ? 'Selected logs approved'
+          : action === 'unapprove_logs'
+            ? 'Approval removed: those logs are back in review'
+            : `Fix status set: ${fixStatus ? FIX_STATUS_LABEL[fixStatus] : 'cleared'}`,
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete the logs');
+      setError(err instanceof Error ? err.message : 'Could not update the selected logs');
     } finally {
-      setBulkDeleting(false);
+      setBulkBusy(false);
     }
   }
 
@@ -1143,10 +1163,44 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                 setSeverityFilter('all');
                 setTesterFilter('all');
                 setModuleFilter('all');
+                setFixFilter('all');
+                setGapFilter('all');
                 setLogsPage(1);
               }}
               placeholder="Filter by tester, Test Case#, title, module, or severity..."
             />
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <select
+                value={fixFilter}
+                onChange={(e) => {
+                  setFixFilter(e.target.value as typeof fixFilter);
+                  setLogsPage(1);
+                }}
+                aria-label="Filter by fix status"
+                className="min-h-[42px] px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs font-semibold cursor-pointer"
+              >
+                <option value="all">Any fix status</option>
+                {FIX_STATUSES.map((f) => (
+                  <option key={f} value={f}>
+                    {FIX_STATUS_LABEL[f]}
+                  </option>
+                ))}
+                <option value="none">No fix status</option>
+              </select>
+              <select
+                value={gapFilter}
+                onChange={(e) => {
+                  setGapFilter(e.target.value as typeof gapFilter);
+                  setLogsPage(1);
+                }}
+                aria-label="Filter by gap register"
+                className="min-h-[42px] px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs font-semibold cursor-pointer"
+              >
+                <option value="all">Gap register: any</option>
+                <option value="in">In the gap register</option>
+                <option value="failed_out">Failed, not in the gap register</option>
+              </select>
+            </div>
           </div>
 
           {campaign.testers.length > 0 && (
@@ -1190,21 +1244,47 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                   <div className="flex flex-wrap items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900" role="status">
                     <span>
                       {selectedLogs.length} selected
-                      {selectedEvidenceCount > 0 &&
-                        ` · ${selectedEvidenceCount} evidence ${selectedEvidenceCount === 1 ? 'file' : 'files'} will go to Drive trash`}
+                      {selectedApproved > 0 && ` · ${selectedApproved} approved`}
                     </span>
-                    <span className="ml-auto inline-flex items-center gap-1.5">
+                    <span className="ml-auto inline-flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        disabled={bulkDeleting}
-                        onClick={() => setShowBulkDelete(true)}
-                        className="min-h-[34px] px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        disabled={bulkBusy || selectedApproved === selectedLogs.length}
+                        onClick={() => void handleBulk('approve_logs')}
+                        className="min-h-[34px] px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                       >
-                        <Trash2 className="h-3.5 w-3.5" /> Delete selected
+                        <Check className="h-3.5 w-3.5" /> Approve
                       </button>
                       <button
                         type="button"
-                        disabled={bulkDeleting}
+                        disabled={bulkBusy || selectedApproved === 0}
+                        onClick={() => void handleBulk('unapprove_logs')}
+                        title="Back to In review: they stop counting for points, and the tester isn’t asked to change anything"
+                        className="min-h-[34px] px-3 py-1 rounded-lg border border-amber-300 bg-white text-xs font-bold text-amber-900 cursor-pointer disabled:opacity-50"
+                      >
+                        Remove approval
+                      </button>
+                      <select
+                        value=""
+                        disabled={bulkBusy}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (v) void handleBulk('set_fix_status', v === 'none' ? null : (v as LogFixStatus));
+                        }}
+                        aria-label="Set fix status of the selected logs"
+                        className="min-h-[34px] rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-800 cursor-pointer disabled:opacity-50"
+                      >
+                        <option value="">Set fix status…</option>
+                        {FIX_STATUSES.map((f) => (
+                          <option key={f} value={f}>
+                            {FIX_STATUS_LABEL[f]}
+                          </option>
+                        ))}
+                        <option value="none">Clear fix status</option>
+                      </select>
+                      <button
+                        type="button"
+                        disabled={bulkBusy}
                         onClick={() => setSelectedLogIds(new Set())}
                         className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
                       >
@@ -1249,8 +1329,8 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                               type="button"
                               onClick={() => toggleSelected(log.id)}
                               aria-pressed={selectedLogIds.has(log.id)}
-                              aria-label={selectedLogIds.has(log.id) ? `Deselect ${log.testCaseId}` : `Select ${log.testCaseId} for deletion`}
-                              title={selectedLogIds.has(log.id) ? 'Deselect' : 'Select for deletion'}
+                              aria-label={selectedLogIds.has(log.id) ? `Deselect ${log.testCaseId}` : `Select ${log.testCaseId}`}
+                              title={selectedLogIds.has(log.id) ? 'Deselect' : 'Select'}
                               className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center text-slate-500 hover:text-slate-900 cursor-pointer"
                             >
                               {selectedLogIds.has(log.id) ? (
@@ -1289,6 +1369,8 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                                 v{log.version ?? 1}
                               </span>
                               <ReviewBadge status={log.reviewStatus} />
+                              <FixBadge status={log.fixStatus} />
+                              {log.gap && <GapBadge gap={log.gap} />}
                             </div>
                             {log.testTitle && (
                               <div className="text-xs font-semibold text-slate-800 truncate">
@@ -1892,52 +1974,6 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
         </div>
       )}
 
-      {showBulkDelete && selectedLogs.length > 0 && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Delete selected logs">
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-md w-full shadow-xl spring-modal">
-            <h3 className="font-display text-lg font-bold text-slate-900">
-              Delete {selectedLogs.length} selected {selectedLogs.length === 1 ? 'log' : 'logs'}?
-            </h3>
-            <p className="mt-1 text-sm text-slate-600">
-              This removes the logs and their points. It can&apos;t be undone. Assigned cases linked to them become “still to log” again.
-            </p>
-            <ul className="mt-3 max-h-44 space-y-1 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-              {selectedLogs.map((l) => (
-                <li key={l.id} className="flex items-baseline justify-between gap-2">
-                  <span className="truncate font-semibold">
-                    {l.testCaseId} · {l.testerName}
-                  </span>
-                  <span className="shrink-0 text-slate-500">
-                    {l.evidenceFiles?.length ?? (l.evidenceFileId ? 1 : 0)} evidence
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <p className="mt-3 text-xs font-semibold text-amber-900">
-              {selectedEvidenceCount} evidence {selectedEvidenceCount === 1 ? 'file' : 'files'} will move to your Drive trash (restorable for 30 days).
-            </p>
-            <div className="mt-5 flex gap-2">
-              <button
-                type="button"
-                disabled={bulkDeleting}
-                onClick={() => void handleBulkDelete()}
-                className="flex-1 min-h-[44px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold cursor-pointer disabled:opacity-50"
-              >
-                {bulkDeleting ? 'Deleting…' : 'Delete selected logs'}
-              </button>
-              <button
-                type="button"
-                disabled={bulkDeleting}
-                onClick={() => setShowBulkDelete(false)}
-                className="min-h-[44px] px-4 rounded-xl border border-slate-300 text-sm font-semibold text-slate-800 cursor-pointer disabled:opacity-50"
-              >
-                Keep
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {previewLog && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm"
@@ -2229,6 +2265,60 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                     <span className="w-full text-xs text-slate-700">“{previewLog.reviewNote}”</span>
                   )}
                 </div>
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-slate-600">Fix status:</span>
+                    <select
+                      value={previewLog.fixStatus ?? 'none'}
+                      disabled={bulkBusy}
+                      onChange={async (e) => {
+                        const v = e.target.value;
+                        setBulkBusy(true);
+                        setError('');
+                        try {
+                          setCampaign(
+                            await runAdminActionApi(campaign.id, {action: 'set_fix_status', logIds: [previewLog.id], fixStatus: v === 'none' ? null : v}),
+                          );
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : 'Could not set the fix status');
+                        } finally {
+                          setBulkBusy(false);
+                        }
+                      }}
+                      aria-label="Fix status"
+                      className="min-h-[34px] rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold cursor-pointer"
+                    >
+                      <option value="none">Not set</option>
+                      {FIX_STATUSES.map((f) => (
+                        <option key={f} value={f}>
+                          {FIX_STATUS_LABEL[f]}
+                        </option>
+                      ))}
+                    </select>
+                    {previewLog.gap ? <GapBadge gap={previewLog.gap} /> : previewLog.testResult === 'Fail' ? <span className="text-[11px] text-slate-500">Not in the gap register</span> : null}
+                  </div>
+                  {previewLog.gap && (
+                    <p className="text-xs text-slate-700">
+                      Gap register{previewLog.gap.register ? ` (${previewLog.gap.register})` : ''}: {previewLog.gap.ref}
+                      {previewLog.gap.phase ? ` · phase ${previewLog.gap.phase}` : ''}
+                    </p>
+                  )}
+                  <details>
+                    <summary className="cursor-pointer text-xs font-semibold text-slate-700">History ({previewLog.history?.length ?? 0})</summary>
+                    {previewLog.history?.length ? (
+                      <ol className="mt-1 max-h-48 space-y-1 overflow-y-auto text-xs text-slate-700">
+                        {[...previewLog.history].reverse().map((h, i) => (
+                          <li key={i}>
+                            <span className="text-slate-500">{new Date(h.at).toLocaleString()}</span> · <strong>{h.by}</strong>
+                            {h.via === 'assistant' ? ` (via ${ASSISTANT_NAME})` : ''}: {h.what}
+                          </li>
+                        ))}
+                      </ol>
+                    ) : (
+                      <p className="mt-1 text-xs text-slate-500">No changes recorded yet. Reviews, fix status and gap register changes are listed here from now on.</p>
+                    )}
+                  </details>
+                </div>
                 <textarea
                   rows={3}
                   value={commentDraft}
@@ -2359,7 +2449,30 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
           onConfirm={() => void handleDeleteCampaign()}
         />
       )}
+      {campaign && campaign.canManage !== false && <PooliePanel campaign={campaign} onCampaignUpdated={setCampaign} />}
     </AppShell>
+  );
+}
+
+/** Where a failed issue is in being fixed. */
+function FixBadge({status}: {status?: LogFixStatus}) {
+  if (!status) return null;
+  const cls = {
+    in_progress: 'bg-orange-50 text-orange-800 border-orange-200',
+    retest: 'bg-sky-50 text-sky-800 border-sky-200',
+    closed: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  }[status];
+  return <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${cls}`}>{FIX_STATUS_LABEL[status]}</span>;
+}
+
+function GapBadge({gap}: {gap: NonNullable<TestLog['gap']>}) {
+  return (
+    <span
+      title={`Gap register${gap.register ? ` (${gap.register})` : ''}: ${gap.ref}`}
+      className="inline-flex rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-bold text-violet-800"
+    >
+      Gap register{gap.phase ? ` · phase ${gap.phase}` : ''}
+    </span>
   );
 }
 

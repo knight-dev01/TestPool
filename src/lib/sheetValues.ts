@@ -1,3 +1,4 @@
+import {FIX_STATUS_LABEL} from './fixStatus.ts';
 import type {Campaign, CampaignSummary} from '../types/testpool.ts';
 import {addDaysToDateStr, calculateLogXp, formatCurrencyExact, getLocalDateString} from './calculate.ts';
 import {LOG_STAGE_LABEL, type QatLedgerLog, logStage, qatLedger, qatRowsForDays} from './qat.ts';
@@ -257,6 +258,8 @@ export function buildSheetValues(campaign: Campaign, summary: CampaignSummary) {
       'Actual Result',
       'Status',
       'Review Status',
+      'Fix Status',
+      'Gap Register',
       'QAT Day',
       'Counts in QAT as',
       'Module Name',
@@ -287,6 +290,8 @@ export function buildSheetValues(campaign: Campaign, summary: CampaignSummary) {
       l.actualOutput,
       l.testResult,
       LOG_STAGE_LABEL[logStage(l)],
+      l.fixStatus ? FIX_STATUS_LABEL[l.fixStatus] : '',
+      l.gap ? `${l.gap.phase ? `Phase ${l.gap.phase}: ` : ''}${l.gap.ref}` : l.testResult === 'Fail' ? 'Not in register' : '',
       ledgerByLog.get(l.id)?.day ?? '',
       qatRoleLabel(ledgerByLog.get(l.id), l.testResult === 'Pass' ? 'Pass' : l.severity === 'Improvement' ? 'Improvement' : 'Fail'),
       l.moduleName || campaign.moduleName || '',

@@ -933,6 +933,31 @@ function isRepeatPass(logs, testerId, log, tasks) {
     (l) => l.testerId === testerId && l.testResult === "Pass" && l.reviewStatus !== "rejected" && caseKeyOf(l, tasks) === key
   );
 }
+var dayIndex = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5);
+function qatOverview(rows, c, day) {
+  const assigned = rows.reduce((n, r) => n + r.qatCount, 0);
+  const done = rows.reduce((n, r) => n + r.doneToDate, 0);
+  const totalDays = c.endDate && c.endDate >= c.startDate ? dayIndex(c.startDate, c.endDate) + 1 : 0;
+  const expected = totalDays ? Math.min(100, Math.max(0, Math.round((dayIndex(c.startDate, day) + 1) / totalDays * 100))) : 100;
+  const completion = assigned ? Math.min(100, Math.round(done / assigned * 100)) : null;
+  const status = completion === null ? "no-cases" : completion >= 100 ? "complete" : completion >= expected - 10 ? "on-track" : "behind";
+  return {
+    assigned,
+    allDone: rows.reduce((n, r) => n + r.allDoneToDate, 0),
+    done,
+    waiting: rows.reduce((n, r) => n + r.waiting, 0),
+    carriedForward: rows.reduce((n, r) => n + r.carriedForward, 0),
+    broughtForward: rows.reduce((n, r) => n + r.broughtForward, 0),
+    additions: rows.reduce((n, r) => n + r.additions, 0),
+    available: rows.reduce((n, r) => n + r.available, 0),
+    doneToday: rows.reduce((n, r) => n + r.done, 0),
+    completion,
+    expected,
+    status,
+    behind: rows.filter((r) => r.completion !== null && r.completion < 100 && r.completion < expected - 10).map((r) => ({ testerId: r.testerId, name: r.name, completion: r.completion })),
+    leftToDo: rows.reduce((n, r) => n + r.leftToDo, 0)
+  };
+}
 
 // src/lib/seed.ts
 var DEFAULT_POINTS_CONFIG = {
@@ -1405,11 +1430,11 @@ function createFirestoreWorkStorage(db) {
     async createSprint(sprint) {
       await sprintRef(sprint.id).create(toSprintDoc(sprint));
     },
-    async updateSprint(id, fn) {
+    async updateSprint(id, fn2) {
       return db.runTransaction(async (tx) => {
         const current = fromSprintDoc(await tx.get(sprintRef(id)));
         if (!current) return null;
-        const next = fn(current);
+        const next = fn2(current);
         if (!next) return current;
         tx.set(sprintRef(id), toSprintDoc(next));
         return next;
@@ -1434,14 +1459,14 @@ function createFirestoreWorkStorage(db) {
       const out = snap.docs.map((d) => d.data()).filter((i) => matchesFilter(i, f)).sort(byNewest);
       return f.limit ? out.slice(0, Math.min(f.limit, MAX_LIST)) : out;
     },
-    async mutateItem(sprintId, itemId, memberId, fn, applyStats) {
+    async mutateItem(sprintId, itemId, memberId, fn2, applyStats) {
       const itemRef = sub(sprintId, "items").doc(itemId);
       const statsRef = sub(sprintId, "stats").doc(memberId);
       return db.runTransaction(async (tx) => {
         const [iSnap, sSnap] = await tx.getAll(itemRef, statsRef);
         const before = iSnap.exists ? iSnap.data() : null;
         const stats = sSnap.exists ? normalizeStats(sSnap.data()) : emptyStats(memberId);
-        const after = fn(before, stats);
+        const after = fn2(before, stats);
         if (after) tx.set(itemRef, clean(after));
         else if (before) tx.delete(itemRef);
         tx.set(statsRef, clean(applyStats(stats, before, after)));
@@ -1511,9 +1536,9 @@ function createLocalWorkStorage(file) {
     }
   };
   const write = (all) => fs2.writeFileSync(file, JSON.stringify(all, null, 2), "utf-8");
-  const edit = (fn) => {
+  const edit = (fn2) => {
     const all = read();
-    const out = fn(all);
+    const out = fn2(all);
     write(all);
     return out;
   };
@@ -1544,11 +1569,11 @@ function createLocalWorkStorage(file) {
         all[sprint.id] = { sprint: clean(sprint), items: {}, stats: {}, tasks: {}, periods: {} };
       });
     },
-    async updateSprint(id, fn) {
+    async updateSprint(id, fn2) {
       return edit((all) => {
         const b = all[id];
         if (!b) return null;
-        const next = fn(b.sprint);
+        const next = fn2(b.sprint);
         if (next) b.sprint = clean({ ...next, canManage: void 0 });
         return next ?? b.sprint;
       });
@@ -1567,12 +1592,12 @@ function createLocalWorkStorage(file) {
       const out = Object.values(read()[sprintId]?.items ?? {}).filter((i) => matchesFilter(i, f)).sort(byNewest);
       return f.limit ? out.slice(0, Math.min(f.limit, MAX_LIST)) : out;
     },
-    async mutateItem(sprintId, itemId, memberId, fn, applyStats) {
+    async mutateItem(sprintId, itemId, memberId, fn2, applyStats) {
       return edit((all) => {
         const b = board(all, sprintId);
         const before = b.items[itemId] ?? null;
         const stats = b.stats[memberId] ? normalizeStats(b.stats[memberId]) : emptyStats(memberId);
-        const after = fn(before, stats);
+        const after = fn2(before, stats);
         if (after) b.items[itemId] = clean(after);
         else delete b.items[itemId];
         b.stats[memberId] = applyStats(stats, before, after);
@@ -2008,6 +2033,20 @@ function isGoogleUploadSessionUrl(url) {
   }
 }
 
+// src/lib/fixStatus.ts
+var FIX_STATUSES = ["in_progress", "retest", "closed"];
+var FIX_STATUS_LABEL = {
+  in_progress: "Correction in progress",
+  retest: "Fixed \u2013 requires retesting",
+  closed: "Corrected and finalised"
+};
+function fixStatusLabel(s) {
+  return s ? FIX_STATUS_LABEL[s] : "No fix status";
+}
+function isFixStatus(v) {
+  return typeof v === "string" && FIX_STATUSES.includes(v);
+}
+
 // src/lib/sheetValues.ts
 var QAT_SHEET_HEADER = [
   "Date",
@@ -2227,6 +2266,8 @@ function buildSheetValues(campaign, summary) {
       "Actual Result",
       "Status",
       "Review Status",
+      "Fix Status",
+      "Gap Register",
       "QAT Day",
       "Counts in QAT as",
       "Module Name",
@@ -2257,6 +2298,8 @@ function buildSheetValues(campaign, summary) {
       l.actualOutput,
       l.testResult,
       LOG_STAGE_LABEL[logStage(l)],
+      l.fixStatus ? FIX_STATUS_LABEL[l.fixStatus] : "",
+      l.gap ? `${l.gap.phase ? `Phase ${l.gap.phase}: ` : ""}${l.gap.ref}` : l.testResult === "Fail" ? "Not in register" : "",
       ledgerByLog.get(l.id)?.day ?? "",
       qatRoleLabel(ledgerByLog.get(l.id), l.testResult === "Pass" ? "Pass" : l.severity === "Improvement" ? "Improvement" : "Fail"),
       l.moduleName || campaign.moduleName || "",
@@ -2650,9 +2693,9 @@ function statsDelta(stats, before, after) {
 }
 function registerWorkRoutes(app, deps) {
   const store = () => getWorkStorage(deps.projectId);
-  const handle = (fn) => async (req, res) => {
+  const handle = (fn2) => async (req, res) => {
     try {
-      await fn(req, res, await store());
+      await fn2(req, res, await store());
     } catch (err) {
       if (err instanceof WorkError) {
         res.status(err.status).json({ error: err.message });
@@ -3631,6 +3674,402 @@ async function checkEmbeddable(url, ourOrigin) {
     clearTimeout(timer);
   }
 }
+
+// src/lib/assistantTypes.ts
+var ASSISTANT_NAME = "Poolie";
+
+// server/assistant.ts
+function assistantConfig(env = process.env) {
+  const baseUrl = (env.AI_BASE_URL || "").trim().replace(/\/+$/, "");
+  const apiKey = (env.AI_API_KEY || "").trim();
+  const model = (env.AI_MODEL || "").trim();
+  if (!baseUrl || !model) return null;
+  if (!apiKey && !/^https?:\/\/(localhost|127\.0\.0\.1)/.test(baseUrl)) return null;
+  return { baseUrl, apiKey, model };
+}
+var REVIEW = ["approved", "pending", "changes", "rejected"];
+var FIX = ["in_progress", "retest", "closed", "none"];
+var SEVERITIES = ["Critical", "Major", "Minor", "Improvement", "None"];
+var fn = (name, description, properties, required = []) => ({
+  type: "function",
+  function: { name, description, parameters: { type: "object", properties, required, additionalProperties: false } }
+});
+var TOOLS = [
+  fn("campaign_overview", "Counts for the whole campaign: logs by review state, result, fix status and gap register, plus testers and modules. Call this first for any question about totals.", {}),
+  fn(
+    "find_logs",
+    "Find logs (submitted test results). Every filter is optional and they combine. testCaseIds matches QAT IDs exactly (case-insensitive) and reports the ones with no log in notFoundIds. Returns the total and up to `limit` logs.",
+    {
+      testCaseIds: { type: "array", items: { type: "string" }, description: 'Exact QAT IDs (Test Case#) to match, e.g. ["TC-070","OWN-004"].' },
+      excludeTestCaseIds: { type: "array", items: { type: "string" }, description: "QAT IDs to leave out, e.g. the gap register IDs." },
+      query: { type: "string", description: "Words to look for in the ID, title, summary, module or tester name." },
+      testerName: { type: "string" },
+      result: { type: "string", enum: ["Pass", "Fail"] },
+      reviewStatus: { type: "string", enum: REVIEW, description: "approved = finalized (counts for points), pending = in review, changes = sent back for a fix, rejected = not approved." },
+      fixStatus: { type: "string", enum: FIX },
+      inGapRegister: { type: "boolean" },
+      severity: { type: "string", enum: SEVERITIES },
+      module: { type: "string" },
+      dateFrom: { type: "string", description: "YYYY-MM-DD, test day" },
+      dateTo: { type: "string", description: "YYYY-MM-DD, test day" },
+      limit: { type: "integer", description: "Most logs to list (default 100, at most 300). The total is always exact." }
+    }
+  ),
+  fn("get_log", "Everything about one log, including its history of reviews and fix status changes. Give logId, or a testCaseId (lists every log with that ID).", {
+    logId: { type: "string" },
+    testCaseId: { type: "string" }
+  }),
+  fn("qat_summary", "The QAT sheet for one day (default today): per tester the cases assigned, done so far, own cases, waiting, what is left, pass/fail/improvement and points so far, plus campaign completion.", {
+    date: { type: "string", description: "YYYY-MM-DD" }
+  }),
+  fn("list_cases", "Test cases assigned to testers (the test list), with whether each is done. Optional filters.", {
+    query: { type: "string" },
+    testerName: { type: "string" },
+    limit: { type: "integer" }
+  }),
+  fn(
+    "propose_change",
+    "Propose a change for the admin to confirm. Nothing changes until they tap Confirm, so never say it is done. Use exact logIds from find_logs/get_log. One call per kind of change; for the gap register use entries (one per log) instead of logIds.",
+    {
+      action: {
+        type: "string",
+        enum: ["approve", "unapprove", "set_fix_status", "set_gap_register", "clear_gap_register", "send_back", "set_severity", "set_comment", "mark_duplicate", "mark_original", "delete"],
+        description: "approve = finalize (counts for points); unapprove = take approval away, back to In review (tester is not asked to change anything); send_back = ask the tester to fix their log (needs comment); set_comment = response shown to the tester; delete = remove logs for good (evidence goes to Drive trash)."
+      },
+      logIds: { type: "array", items: { type: "string" } },
+      entries: {
+        type: "array",
+        description: "For set_gap_register: one per log, with the register row it belongs to.",
+        items: {
+          type: "object",
+          properties: {
+            logId: { type: "string" },
+            ref: { type: "string", description: 'Short description of the register row, e.g. "A. Branch access: accountant can switch to HO"' },
+            phase: { type: "string" }
+          },
+          required: ["logId", "ref"],
+          additionalProperties: false
+        }
+      },
+      register: { type: "string", description: 'Name of the gap register, e.g. "Gap register 17 Dec"' },
+      fixStatus: { type: "string", enum: FIX },
+      severity: { type: "string", enum: SEVERITIES },
+      comment: { type: "string" },
+      reason: { type: "string", description: "One or two sentences the admin reads: why this change." }
+    },
+    ["action", "reason"]
+  )
+];
+var norm2 = (s) => s.trim().toLowerCase();
+var clip = (s, n) => s && s.length > n ? `${s.slice(0, n)}\u2026` : s || "";
+var reviewOf = (l) => l.reviewStatus || "approved";
+function brief(l) {
+  return {
+    logId: l.id,
+    testCaseId: l.testCaseId,
+    tester: l.testerName,
+    day: l.date,
+    title: clip(l.testTitle || l.description, 100),
+    module: l.moduleName || void 0,
+    result: l.testResult,
+    severity: l.severity,
+    review: reviewOf(l),
+    fixStatus: l.fixStatus ?? "none",
+    gapRegister: l.gap ? `${l.gap.ref}${l.gap.phase ? ` (phase ${l.gap.phase})` : ""}` : void 0,
+    duplicate: l.isDuplicate || void 0
+  };
+}
+function countBy(items, key) {
+  const out = {};
+  for (const t of items) out[key(t)] = (out[key(t)] ?? 0) + 1;
+  return out;
+}
+function overview(ctx) {
+  const { campaign: c } = ctx;
+  return {
+    campaign: c.name,
+    startDate: c.startDate,
+    endDate: c.endDate,
+    today: ctx.today,
+    testers: c.testers.filter((t) => t.role !== "admin").map((t) => t.name),
+    logs: c.logs.length,
+    byReview: countBy(c.logs, reviewOf),
+    byResult: countBy(c.logs, (l) => l.testResult),
+    byFixStatus: countBy(c.logs, (l) => l.fixStatus ?? "none"),
+    inGapRegister: c.logs.filter((l) => l.gap).length,
+    failedNotInGapRegister: c.logs.filter((l) => l.testResult === "Fail" && !l.gap).length,
+    modules: [...new Set(c.logs.map((l) => l.moduleName).filter(Boolean))].slice(0, 60),
+    assignedCases: Object.values(c.assignments ?? {}).reduce((n, a) => n + (a?.tasks?.length ?? 0), 0)
+  };
+}
+function findLogs(ctx, a) {
+  const ids = Array.isArray(a.testCaseIds) ? a.testCaseIds.map((x) => norm2(String(x))).filter(Boolean) : [];
+  const exclude = new Set(Array.isArray(a.excludeTestCaseIds) ? a.excludeTestCaseIds.map((x) => norm2(String(x))) : []);
+  const q2 = typeof a.query === "string" ? norm2(a.query) : "";
+  const tester = typeof a.testerName === "string" ? norm2(a.testerName) : "";
+  const mod = typeof a.module === "string" ? norm2(a.module) : "";
+  const want = new Set(ids);
+  const list = ctx.campaign.logs.filter((l) => {
+    const id = norm2(l.testCaseId);
+    if (want.size && !want.has(id)) return false;
+    if (exclude.has(id)) return false;
+    if (a.result && l.testResult !== a.result) return false;
+    if (a.reviewStatus && reviewOf(l) !== a.reviewStatus) return false;
+    if (a.fixStatus && (l.fixStatus ?? "none") !== a.fixStatus) return false;
+    if (typeof a.inGapRegister === "boolean" && Boolean(l.gap) !== a.inGapRegister) return false;
+    if (a.severity && l.severity !== a.severity) return false;
+    if (mod && norm2(l.moduleName || "") !== mod) return false;
+    if (tester && !norm2(l.testerName).includes(tester)) return false;
+    if (typeof a.dateFrom === "string" && l.date < a.dateFrom) return false;
+    if (typeof a.dateTo === "string" && l.date > a.dateTo) return false;
+    if (q2) {
+      const hay = norm2([l.testCaseId, l.testTitle, l.description, l.moduleName, l.testerName].filter(Boolean).join(" "));
+      if (!hay.includes(q2)) return false;
+    }
+    return true;
+  });
+  list.sort((x, y) => x.testCaseId.localeCompare(y.testCaseId, void 0, { numeric: true }) || x.date.localeCompare(y.date));
+  const limit = Math.min(300, Math.max(1, Number(a.limit) || 100));
+  const found = new Set(list.map((l) => norm2(l.testCaseId)));
+  const perId = countBy(list, (l) => norm2(l.testCaseId));
+  return {
+    total: list.length,
+    listed: Math.min(limit, list.length),
+    ...ids.length ? {
+      notFoundIds: ids.filter((id) => !found.has(id)).map((id) => id.toUpperCase()),
+      idsWithSeveralLogs: Object.entries(perId).filter(([, n]) => n > 1).map(([id, n]) => `${id.toUpperCase()} (${n} logs)`)
+    } : {},
+    logs: list.slice(0, limit).map(brief)
+  };
+}
+function getLog(ctx, a) {
+  const logs = a.logId ? ctx.campaign.logs.filter((l) => l.id === a.logId) : typeof a.testCaseId === "string" ? ctx.campaign.logs.filter((l) => norm2(l.testCaseId) === norm2(a.testCaseId)) : [];
+  if (!logs.length) return { error: "No log found. Use find_logs to search." };
+  return {
+    logs: logs.slice(0, 10).map((l) => ({
+      ...brief(l),
+      summary: clip(l.description, 600),
+      steps: clip(l.steps, 600),
+      expected: clip(l.expectedOutput, 400),
+      actual: clip(l.actualOutput, 600),
+      reviewedBy: l.reviewedBy,
+      reviewNote: l.reviewNote,
+      responseToTester: l.adminComment,
+      testerReply: l.testerReply,
+      points: l.manualXp ?? l.xp,
+      gap: l.gap,
+      history: (l.history ?? []).slice(-20)
+    }))
+  };
+}
+function qatSummary(ctx, a) {
+  const day = typeof a.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(a.date) ? a.date : ctx.today;
+  const rows = qatRowsForDay(ctx.campaign, day);
+  const o = qatOverview(rows, ctx.campaign, day);
+  return {
+    day,
+    completionPercent: o.completion,
+    expectedByNowPercent: o.expected,
+    testers: rows.map((r) => ({
+      name: r.name,
+      totalCases: r.qatCount,
+      doneSoFar: r.allDoneToDate,
+      assignedDone: r.doneToDate,
+      ownCases: r.extrasToDate,
+      waiting: r.waiting,
+      left: r.carriedForward,
+      passSoFar: r.passToDate,
+      failSoFar: r.failToDate,
+      improvementSoFar: r.improvementToDate,
+      pointsSoFar: r.pointsToDate,
+      completionPercent: r.completion,
+      remark: r.remark || void 0
+    }))
+  };
+}
+function listCases(ctx, a) {
+  const q2 = typeof a.query === "string" ? norm2(a.query) : "";
+  const tester = typeof a.testerName === "string" ? norm2(a.testerName) : "";
+  const names = new Map(ctx.campaign.testers.map((t) => [t.id, t.name]));
+  const out = [];
+  for (const [testerId, as] of Object.entries(ctx.campaign.assignments ?? {})) {
+    const name = names.get(testerId) || testerId;
+    if (tester && !norm2(name).includes(tester)) continue;
+    for (const t of as?.tasks ?? []) {
+      if (q2 && !norm2([t.caseId, t.title, t.module].filter(Boolean).join(" ")).includes(q2)) continue;
+      out.push({ caseId: t.caseId, title: clip(t.title, 100), module: t.module, tester: name, assignedOn: t.assignedOn, logged: Boolean(t.logId) });
+    }
+  }
+  const limit = Math.min(300, Math.max(1, Number(a.limit) || 100));
+  return { total: out.length, cases: out.slice(0, limit) };
+}
+function propose(ctx, a) {
+  const byId = new Map(ctx.campaign.logs.map((l) => [l.id, l]));
+  const action = String(a.action || "");
+  const reason = clip(typeof a.reason === "string" ? a.reason : "", 400);
+  const comment = typeof a.comment === "string" ? a.comment.trim().slice(0, 1e3) : "";
+  const rawIds = [...new Set((Array.isArray(a.logIds) ? a.logIds : []).map(String))];
+  const unknown = rawIds.filter((id) => !byId.has(id));
+  if (unknown.length) return { error: `Unknown logIds: ${unknown.slice(0, 20).join(", ")}. Use logIds exactly as find_logs returned them.` };
+  let logs = rawIds.map((id) => byId.get(id));
+  const steps = [];
+  let title = "";
+  let notes = /* @__PURE__ */ new Map();
+  const n = (k, w = "log") => `${k} ${k === 1 ? w : `${w}s`}`;
+  if (action === "set_gap_register") {
+    const entries = (Array.isArray(a.entries) ? a.entries : []).map((e) => e || {});
+    const bad = entries.filter((e) => !byId.has(String(e.logId)) || !String(e.ref || "").trim());
+    if (!entries.length || bad.length) return { error: "Give entries: one {logId, ref, phase} per log, with logIds from find_logs." };
+    const register = typeof a.register === "string" ? a.register.trim().slice(0, 120) : "";
+    const clean2 = entries.map((e) => ({ logId: String(e.logId), ref: String(e.ref).trim().slice(0, 300), ...e.phase ? { phase: String(e.phase).slice(0, 20) } : {} }));
+    logs = [...new Map(clean2.map((e) => [e.logId, byId.get(e.logId)])).values()];
+    notes = new Map(clean2.map((e) => [e.logId, `${e.ref}${e.phase ? ` \xB7 phase ${e.phase}` : ""}`]));
+    steps.push({ action: "set_gap_register", entries: clean2, ...register ? { register } : {} });
+    title = `Add ${n(logs.length)} to the gap register${register ? ` (${register})` : ""}`;
+  } else {
+    if (!logs.length) return { error: "Give logIds." };
+    if (logs.length > 1e3) return { error: "At most 1000 logs in one change." };
+    const ids = logs.map((l) => l.id);
+    if (action === "approve" || action === "unapprove") {
+      logs = logs.filter((l) => reviewOf(l) === "approved" === (action === "unapprove"));
+      if (!logs.length) return { error: action === "approve" ? "All of those logs are already approved." : "None of those logs are approved." };
+      steps.push({ action: action === "approve" ? "approve_logs" : "unapprove_logs", logIds: logs.map((l) => l.id), ...comment ? { comment } : {} });
+      title = action === "approve" ? `Approve ${n(logs.length)}` : `Remove approval from ${n(logs.length)} (back to In review)`;
+    } else if (action === "set_fix_status") {
+      const fs3 = a.fixStatus === "none" ? null : a.fixStatus;
+      if (fs3 !== null && !isFixStatus(fs3)) return { error: `fixStatus must be one of ${FIX.join(", ")}.` };
+      logs = logs.filter((l) => (l.fixStatus ?? null) !== fs3);
+      if (!logs.length) return { error: "Those logs already have that fix status." };
+      steps.push({ action: "set_fix_status", logIds: logs.map((l) => l.id), fixStatus: fs3, ...comment ? { comment } : {} });
+      title = `Set ${n(logs.length)} to \u201C${fixStatusLabel(fs3 ?? void 0)}\u201D`;
+    } else if (action === "clear_gap_register") {
+      logs = logs.filter((l) => l.gap);
+      if (!logs.length) return { error: "None of those logs are in the gap register." };
+      steps.push({ action: "clear_gap_register", logIds: logs.map((l) => l.id) });
+      title = `Remove ${n(logs.length)} from the gap register`;
+    } else if (action === "send_back") {
+      if (!comment) return { error: "send_back needs a comment: what the tester should fix." };
+      for (const l of logs) steps.push({ action: "review_log", logId: l.id, decision: "changes", comment });
+      title = `Send ${n(logs.length)} back to the testers for a fix`;
+    } else if (action === "set_severity") {
+      if (!SEVERITIES.includes(a.severity)) return { error: "Give a severity." };
+      logs = logs.filter((l) => l.severity !== a.severity);
+      if (!logs.length) return { error: "Those logs already have that severity." };
+      for (const l of logs) steps.push({ action: "update_severity", logId: l.id, severity: String(a.severity) });
+      title = `Set severity of ${n(logs.length)} to ${a.severity}`;
+    } else if (action === "set_comment") {
+      if (!comment) return { error: "set_comment needs a comment." };
+      for (const l of logs) steps.push({ action: "set_admin_comment", logId: l.id, comment });
+      title = `Write a response to ${n(logs.length, "tester log")}`;
+    } else if (action === "mark_duplicate" || action === "mark_original") {
+      logs = logs.filter((l) => Boolean(l.isDuplicate) !== (action === "mark_duplicate"));
+      if (!logs.length) return { error: "Those logs are already marked that way." };
+      for (const l of logs) steps.push({ action: "toggle_duplicate", logId: l.id });
+      title = action === "mark_duplicate" ? `Mark ${n(logs.length)} as duplicate (half points)` : `Mark ${n(logs.length)} as original`;
+    } else if (action === "delete") {
+      for (let i = 0; i < ids.length; i += 200) steps.push({ action: "delete_logs", logIds: ids.slice(i, i + 200) });
+      title = `Delete ${n(logs.length)} for good (evidence goes to Drive trash)`;
+    } else {
+      return { error: `Unknown action "${action}".` };
+    }
+  }
+  const proposal = {
+    id: `p${ctx.proposals.length + 1}-${Date.now().toString(36)}`,
+    title,
+    ...reason ? { reason } : {},
+    steps,
+    items: logs.map((l) => ({ logId: l.id, testCaseId: l.testCaseId, testerName: l.testerName, ...notes.get(l.id) ? { note: notes.get(l.id) } : {} }))
+  };
+  ctx.proposals.push(proposal);
+  return {
+    proposed: title,
+    logs: logs.length,
+    note: "Shown to the admin with a Confirm button. It has NOT happened yet: tell the admin what you proposed and ask them to check the list and confirm."
+  };
+}
+function runTool(ctx, name, args) {
+  switch (name) {
+    case "campaign_overview":
+      return overview(ctx);
+    case "find_logs":
+      return findLogs(ctx, args);
+    case "get_log":
+      return getLog(ctx, args);
+    case "qat_summary":
+      return qatSummary(ctx, args);
+    case "list_cases":
+      return listCases(ctx, args);
+    case "propose_change":
+      return propose(ctx, args);
+    default:
+      return { error: `Unknown tool ${name}` };
+  }
+}
+function systemPrompt(ctx, adminName) {
+  return `You are ${ASSISTANT_NAME}, the assistant inside TestPool, a QA test tracking platform. You help ${adminName}, an admin of the campaign "${ctx.campaign.name}" (${ctx.campaign.startDate} to ${ctx.campaign.endDate || "open"}). Today is ${ctx.today}.
+
+How TestPool works:
+- Testers submit logs: one test result each, with a QAT ID (Test Case#, e.g. TC-070, or OWN-004 for a tester's own case), Pass or Fail, a severity, and evidence.
+- Review: approved (finalized; counts for points and the QAT sheet), pending (in review), changes (sent back to the tester to fix their log), rejected.
+- Fix status, for failed issues being corrected: ${Object.values(FIX_STATUS_LABEL).join(" \u2192 ")}. "none" means not set.
+- Gap register: the list of valid issues being corrected. A log in it carries its register row and phase.
+- The QAT sheet tracks each tester's assigned cases, done so far, own cases, waiting and points.
+
+Rules:
+- Use the tools for every fact and number. Never guess an ID, a count or a log.
+- You cannot change anything yourself. To change something, call propose_change; the admin sees the exact list and confirms. Never say a change is done: say you've proposed it and they need to confirm.
+- Be exact with QAT IDs. When the admin gives a list of IDs (for example a gap register), extract every ID, call find_logs with testCaseIds, and report: how many matched, every ID not found (notFoundIds), and IDs with more than one log. Ask the admin how to handle IDs not found or with several logs before proposing changes for them. IDs that don't look like TestPool IDs (e.g. SD3, B3) must be checked, never guessed.
+- Approval changes testers' points. Before proposing to remove approval from many logs, say how many logs and testers it affects.
+- Keep answers short and clear: plain sentences and short lists, no tables wider than 4 columns.`;
+}
+async function runAssistant(opts) {
+  const ctx = { campaign: opts.campaign, today: opts.today, proposals: [] };
+  const deadline = Date.now() + (opts.deadlineMs ?? 5e4);
+  const history = opts.messages.filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim()).slice(-30).map((m) => ({ role: m.role, content: m.content.slice(0, 6e4) }));
+  const messages = [{ role: "system", content: systemPrompt(ctx, opts.adminName) }, ...history];
+  for (let round = 0; round < 10; round++) {
+    const left = deadline - Date.now();
+    if (left < 4e3) break;
+    const res = await fetch(`${opts.config.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...opts.config.apiKey ? { Authorization: `Bearer ${opts.config.apiKey}` } : {}
+      },
+      body: JSON.stringify({ model: opts.config.model, messages, tools: TOOLS, tool_choice: "auto" }),
+      signal: AbortSignal.timeout(left)
+    });
+    if (!res.ok) {
+      const text = (await res.text().catch(() => "")).slice(0, 300);
+      throw new AssistantError(`The AI provider answered ${res.status}${text ? `: ${text}` : ""}`);
+    }
+    const data = await res.json();
+    const msg = data.choices?.[0]?.message;
+    if (!msg) throw new AssistantError("The AI provider sent an empty answer.");
+    const calls = msg.tool_calls ?? [];
+    if (!calls.length) return { reply: (msg.content || "").trim() || "I have nothing to add.", proposals: ctx.proposals };
+    messages.push({ role: "assistant", content: msg.content ?? null, tool_calls: calls });
+    for (const call of calls) {
+      let args = {};
+      let out;
+      try {
+        args = call.function?.arguments ? JSON.parse(call.function.arguments) : {};
+        out = runTool(ctx, call.function?.name || "", args && typeof args === "object" ? args : {});
+      } catch {
+        out = { error: "The tool input was not valid JSON. Try again." };
+      }
+      let content = JSON.stringify(out);
+      if (content.length > 6e4) content = `${content.slice(0, 6e4)}\u2026 (cut: narrow the search or lower limit)`;
+      messages.push({ role: "tool", tool_call_id: call.id, content });
+    }
+  }
+  return {
+    reply: ctx.proposals.length ? "I ran out of time before finishing my answer, but the changes below are ready for you to check." : "That took longer than I\u2019m allowed. Try a narrower question, or split it into steps.",
+    proposals: ctx.proposals
+  };
+}
+var AssistantError = class extends Error {
+};
 
 // src/lib/versioning.ts
 function isValidGoogleDriveUrl(raw) {
@@ -4619,6 +5058,10 @@ function sanitizeCustomFields(raw, fallback = []) {
     });
   }
   return cleaned;
+}
+function withHistory(l, by, what, via) {
+  const entry = { at: (/* @__PURE__ */ new Date()).toISOString(), by, what, ...via ? { via } : {} };
+  return { ...l, history: [...l.history ?? [], entry].slice(-50) };
 }
 function appendNotification(existing, item) {
   const entry = {
@@ -6307,6 +6750,54 @@ function createApiApp() {
       }
     }
   );
+  app.get("/api/assistant/status", requireAuth, (_req, res) => {
+    res.json({ enabled: Boolean(assistantConfig()), name: ASSISTANT_NAME });
+  });
+  app.post("/api/campaign/:id/assistant", requireAuth, async (req, res) => {
+    try {
+      const authUser = req.authUser;
+      const record = await getCampaignRecord(String(req.params.id || "").trim());
+      if (!record) {
+        res.status(404).json({ error: "Campaign not found" });
+        return;
+      }
+      if (!canManageCampaign(record, authUser)) {
+        res.status(403).json({ error: `Only this campaign's admins can use ${ASSISTANT_NAME}` });
+        return;
+      }
+      const config = assistantConfig();
+      if (!config) {
+        res.status(503).json({
+          error: `${ASSISTANT_NAME} isn't set up yet. In Vercel, add AI_BASE_URL, AI_API_KEY and AI_MODEL for your AI provider, then redeploy.`
+        });
+        return;
+      }
+      const raw = req.body?.messages;
+      const messages = (Array.isArray(raw) ? raw : []).map((m) => m || {}).filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string").map((m) => ({ role: m.role, content: String(m.content).slice(0, 6e4) })).slice(-30);
+      if (!messages.length || messages[messages.length - 1].role !== "user") {
+        res.status(400).json({ error: "Ask a question first" });
+        return;
+      }
+      const out = await runAssistant({
+        config,
+        campaign: sanitizeCampaign(record, authUser),
+        messages,
+        adminName: authUser.name,
+        today: getLocalDateString()
+      });
+      res.json(out);
+    } catch (err) {
+      if (err instanceof AssistantError) {
+        res.status(502).json({ error: err.message });
+        return;
+      }
+      const timedOut = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+      console.error("POST /api/campaign/:id/assistant error:", err);
+      res.status(timedOut ? 504 : 500).json({
+        error: timedOut ? "The AI provider took too long. Try a narrower question." : `${ASSISTANT_NAME} hit a problem: ${err instanceof Error ? err.message : "unknown error"}`
+      });
+    }
+  });
   app.post(
     "/api/campaign/:id/admin-action",
     requireAuth,
@@ -6326,6 +6817,9 @@ function createApiApp() {
         }
         const body = req.body || {};
         const nowIsoAction = (/* @__PURE__ */ new Date()).toISOString();
+        const via = body.via === "assistant" ? "assistant" : void 0;
+        const viaText = via ? " (via assistant)" : "";
+        const pickIds = (v) => new Set((Array.isArray(v) ? v : []).map(String).filter(Boolean).slice(0, 1e3));
         let evidenceNotTrashed = 0;
         if (body.action === "toggle_lock") {
           record.isLocked = !record.isLocked;
@@ -6352,12 +6846,12 @@ function createApiApp() {
         } else if (body.action === "toggle_duplicate" && body.logId) {
           const target = record.logs.find((l) => l.id === body.logId);
           record.logs = record.logs.map(
-            (l) => l.id === body.logId ? {
-              ...l,
-              isDuplicate: !l.isDuplicate,
-              version: (l.version ?? 1) + 1,
-              updatedAt: nowIsoAction
-            } : l
+            (l) => l.id === body.logId ? withHistory(
+              { ...l, isDuplicate: !l.isDuplicate, version: (l.version ?? 1) + 1, updatedAt: nowIsoAction },
+              authUser.name,
+              l.isDuplicate ? "Marked as original" : "Marked as duplicate",
+              via
+            ) : l
           );
           if (target) {
             record.notifications = appendNotification(record.notifications, {
@@ -6381,12 +6875,12 @@ function createApiApp() {
           }
           const target = record.logs.find((l) => l.id === body.logId);
           record.logs = record.logs.map(
-            (l) => l.id === body.logId ? {
-              ...l,
-              severity: body.severity,
-              version: (l.version ?? 1) + 1,
-              updatedAt: nowIsoAction
-            } : l
+            (l) => l.id === body.logId ? withHistory(
+              { ...l, severity: body.severity, version: (l.version ?? 1) + 1, updatedAt: nowIsoAction },
+              authUser.name,
+              `Severity: ${l.severity} \u2192 ${body.severity}`,
+              via
+            ) : l
           );
           if (target) {
             record.notifications = appendNotification(record.notifications, {
@@ -6414,12 +6908,17 @@ function createApiApp() {
           }
           const comment = String(body.comment || "").trim().slice(0, 1e3);
           record.logs = record.logs.map(
-            (l) => l.id === body.logId ? {
-              ...l,
-              ...comment ? { adminComment: comment, adminCommentBy: authUser.name, adminCommentAt: nowIsoAction } : { adminComment: void 0, adminCommentBy: void 0, adminCommentAt: void 0 },
-              version: (l.version ?? 1) + 1,
-              updatedAt: nowIsoAction
-            } : l
+            (l) => l.id === body.logId ? withHistory(
+              {
+                ...l,
+                ...comment ? { adminComment: comment, adminCommentBy: authUser.name, adminCommentAt: nowIsoAction } : { adminComment: void 0, adminCommentBy: void 0, adminCommentAt: void 0 },
+                version: (l.version ?? 1) + 1,
+                updatedAt: nowIsoAction
+              },
+              authUser.name,
+              comment ? `Response to tester: ${comment.slice(0, 160)}` : "Response to tester removed",
+              via
+            ) : l
           );
           if (comment) {
             record.notifications = appendNotification(record.notifications, {
@@ -6447,15 +6946,20 @@ function createApiApp() {
           }
           const status = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "changes";
           record.logs = record.logs.map(
-            (l) => l.id === body.logId ? {
-              ...l,
-              reviewStatus: status,
-              reviewedBy: authUser.name,
-              reviewedAt: nowIsoAction,
-              ...note ? { reviewNote: note } : { reviewNote: void 0 },
-              version: (l.version ?? 1) + 1,
-              updatedAt: nowIsoAction
-            } : l
+            (l) => l.id === body.logId ? withHistory(
+              {
+                ...l,
+                reviewStatus: status,
+                reviewedBy: authUser.name,
+                reviewedAt: nowIsoAction,
+                ...note ? { reviewNote: note } : { reviewNote: void 0 },
+                version: (l.version ?? 1) + 1,
+                updatedAt: nowIsoAction
+              },
+              authUser.name,
+              `${status === "approved" ? "Approved" : status === "rejected" ? "Not approved" : "Sent back for a fix"}${note && status !== "approved" ? `: ${note.slice(0, 200)}` : ""}`,
+              via
+            ) : l
           );
           const verb = status === "approved" ? "approved" : status === "rejected" ? "not approved" : "sent back for a fix";
           record.notifications = appendNotification(record.notifications, {
@@ -6521,22 +7025,22 @@ function createApiApp() {
             const testerId = String(r.testerId || "");
             const title = String(r.title || "").trim().slice(0, 120);
             if (!testerIds.has(testerId) || !title) continue;
-            const clip = (v, n) => String(v ?? "").trim().slice(0, n);
-            const idKey = clip(r.caseId, 60).toLowerCase();
+            const clip2 = (v, n) => String(v ?? "").trim().slice(0, n);
+            const idKey = clip2(r.caseId, 60).toLowerCase();
             const titleKey = normTitle(title);
             const wording = {
-              ...clip(r.module, 80) ? { module: clip(r.module, 80) } : {},
-              ...clip(r.steps, 1200) ? { steps: clip(r.steps, 1200) } : {},
-              ...clip(r.expected, 600) ? { expected: clip(r.expected, 600) } : {},
-              ...clip(r.details, 600) ? { details: clip(r.details, 600) } : {},
-              ...clip(r.prerequisite, 400) ? { prerequisite: clip(r.prerequisite, 400) } : {},
-              ...clip(r.inputs, 600) ? { inputs: clip(r.inputs, 600) } : {},
-              ...clip(r.postCondition, 400) ? { postCondition: clip(r.postCondition, 400) } : {},
-              ...clip(r.dependencies, 200) ? { dependencies: clip(r.dependencies, 200) } : {},
-              ...clip(r.quote, 300) ? { quote: clip(r.quote, 300) } : {}
+              ...clip2(r.module, 80) ? { module: clip2(r.module, 80) } : {},
+              ...clip2(r.steps, 1200) ? { steps: clip2(r.steps, 1200) } : {},
+              ...clip2(r.expected, 600) ? { expected: clip2(r.expected, 600) } : {},
+              ...clip2(r.details, 600) ? { details: clip2(r.details, 600) } : {},
+              ...clip2(r.prerequisite, 400) ? { prerequisite: clip2(r.prerequisite, 400) } : {},
+              ...clip2(r.inputs, 600) ? { inputs: clip2(r.inputs, 600) } : {},
+              ...clip2(r.postCondition, 400) ? { postCondition: clip2(r.postCondition, 400) } : {},
+              ...clip2(r.dependencies, 200) ? { dependencies: clip2(r.dependencies, 200) } : {},
+              ...clip2(r.quote, 300) ? { quote: clip2(r.quote, 300) } : {}
             };
             const differs = (t) => (t.module || "") !== (wording.module || "") || (t.steps || "") !== (wording.steps || "") || (t.expected || "") !== (wording.expected || "") || (t.details || "") !== (wording.details || "") || (t.prerequisite || "") !== (wording.prerequisite || "") || (t.inputs || "") !== (wording.inputs || "") || (t.postCondition || "") !== (wording.postCondition || "") || (t.dependencies || "") !== (wording.dependencies || "") || (t.quote || "") !== (wording.quote || "");
-            const moduleKey = normTitle(clip(r.module, 80));
+            const moduleKey = normTitle(clip2(r.module, 80));
             const exact = idKey ? existing.find(
               (e) => e.baseId === idKey && e.titleKey === titleKey && sameModule(e.moduleKey, moduleKey)
             ) : void 0;
@@ -6565,7 +7069,7 @@ function createApiApp() {
                 continue;
               }
             }
-            let caseIdOut = clip(r.caseId, 60);
+            let caseIdOut = clip2(r.caseId, 60);
             let sourceCaseId;
             if (idKey && existing.some((e) => e.baseId === idKey)) {
               sourceCaseId = caseIdOut || void 0;
@@ -6715,7 +7219,12 @@ function createApiApp() {
         } else if (body.action === "approve_all_pending") {
           const waiting = record.logs.filter((l) => l.reviewStatus === "pending");
           record.logs = record.logs.map(
-            (l) => l.reviewStatus === "pending" ? { ...l, reviewStatus: "approved", reviewedBy: authUser.name, reviewedAt: nowIsoAction, version: (l.version ?? 1) + 1, updatedAt: nowIsoAction } : l
+            (l) => l.reviewStatus === "pending" ? withHistory(
+              { ...l, reviewStatus: "approved", reviewedBy: authUser.name, reviewedAt: nowIsoAction, version: (l.version ?? 1) + 1, updatedAt: nowIsoAction },
+              authUser.name,
+              "Approved (approve all in review)",
+              via
+            ) : l
           );
           if (waiting.length) {
             record.notifications = appendNotification(record.notifications, {
@@ -6723,6 +7232,121 @@ function createApiApp() {
               actorName: authUser.name,
               message: `${waiting.length} ${waiting.length === 1 ? "log" : "logs"} approved`
             });
+          }
+        } else if (body.action === "approve_logs" || body.action === "unapprove_logs") {
+          const ids = pickIds(body.logIds);
+          if (!ids.size) {
+            res.status(400).json({ error: "Pick at least one log" });
+            return;
+          }
+          const approve = body.action === "approve_logs";
+          const note = String(body.comment || "").trim().slice(0, 500);
+          let changed = 0;
+          record.logs = record.logs.map((l) => {
+            if (!ids.has(l.id)) return l;
+            const isApproved = (l.reviewStatus || "approved") === "approved";
+            if (approve === isApproved) return l;
+            changed++;
+            return withHistory(
+              {
+                ...l,
+                reviewStatus: approve ? "approved" : "pending",
+                reviewedBy: authUser.name,
+                reviewedAt: nowIsoAction,
+                version: (l.version ?? 1) + 1,
+                updatedAt: nowIsoAction
+              },
+              authUser.name,
+              (approve ? "Approved" : "Approval removed (back to In review)") + (note ? `: ${note}` : ""),
+              via
+            );
+          });
+          if (!changed) {
+            res.status(400).json({ error: approve ? "Those logs are already approved" : "None of those logs are approved" });
+            return;
+          }
+          record.notifications = appendNotification(record.notifications, {
+            type: "log_reviewed",
+            actorName: authUser.name,
+            message: `${changed} ${changed === 1 ? "log" : "logs"} ${approve ? "approved" : "no longer approved"}${viaText}`
+          });
+        } else if (body.action === "set_fix_status") {
+          const ids = pickIds(body.logIds);
+          const next = body.fixStatus === null || body.fixStatus === "" || body.fixStatus === "none" ? void 0 : body.fixStatus;
+          if (!ids.size || next !== void 0 && !isFixStatus(next)) {
+            res.status(400).json({ error: "Pick logs and a fix status" });
+            return;
+          }
+          const note = String(body.comment || "").trim().slice(0, 500);
+          let changed = 0;
+          record.logs = record.logs.map((l) => {
+            if (!ids.has(l.id) || l.fixStatus === next) return l;
+            changed++;
+            const { fixStatus: old, ...rest } = l;
+            return withHistory(
+              { ...rest, ...next ? { fixStatus: next } : {}, version: (l.version ?? 1) + 1, updatedAt: nowIsoAction },
+              authUser.name,
+              `Fix status: ${fixStatusLabel(old)} \u2192 ${fixStatusLabel(next)}${note ? `: ${note}` : ""}`,
+              via
+            );
+          });
+          if (!changed) {
+            res.status(400).json({ error: "Those logs already have that fix status" });
+            return;
+          }
+          record.notifications = appendNotification(record.notifications, {
+            type: "version_updated",
+            actorName: authUser.name,
+            message: `${changed} ${changed === 1 ? "log" : "logs"}: ${fixStatusLabel(next)}${viaText}`
+          });
+        } else if (body.action === "set_gap_register") {
+          const register = String(body.register || "").trim().slice(0, 120);
+          const entries = /* @__PURE__ */ new Map();
+          for (const raw of (Array.isArray(body.entries) ? body.entries : []).slice(0, 1e3)) {
+            const e = raw || {};
+            const logId = String(e.logId || "");
+            const ref = String(e.ref || "").trim().slice(0, 300);
+            const phase = String(e.phase ?? "").trim().slice(0, 20);
+            if (logId && ref) entries.set(logId, { ref, ...phase ? { phase } : {} });
+          }
+          if (!entries.size) {
+            res.status(400).json({ error: "Give each log its gap register entry" });
+            return;
+          }
+          let changed = 0;
+          record.logs = record.logs.map((l) => {
+            const e = entries.get(l.id);
+            if (!e) return l;
+            if (l.gap && l.gap.ref === e.ref && (l.gap.phase || "") === (e.phase || "") && (l.gap.register || "") === register) return l;
+            changed++;
+            return withHistory(
+              { ...l, gap: { ...e, ...register ? { register } : {}, at: nowIsoAction, by: authUser.name }, version: (l.version ?? 1) + 1, updatedAt: nowIsoAction },
+              authUser.name,
+              `Added to the gap register${register ? ` (${register})` : ""}${e.phase ? `, phase ${e.phase}` : ""}: ${e.ref.slice(0, 160)}`,
+              via
+            );
+          });
+          if (!changed) {
+            res.status(400).json({ error: "Those logs are already in the gap register with these entries" });
+            return;
+          }
+          record.notifications = appendNotification(record.notifications, {
+            type: "version_updated",
+            actorName: authUser.name,
+            message: `${changed} ${changed === 1 ? "log" : "logs"} added to the gap register${viaText}`
+          });
+        } else if (body.action === "clear_gap_register") {
+          const ids = pickIds(body.logIds);
+          let changed = 0;
+          record.logs = record.logs.map((l) => {
+            if (!ids.has(l.id) || !l.gap) return l;
+            changed++;
+            const { gap: _g, ...rest } = l;
+            return withHistory({ ...rest, version: (l.version ?? 1) + 1, updatedAt: nowIsoAction }, authUser.name, "Removed from the gap register", via);
+          });
+          if (!changed) {
+            res.status(400).json({ error: "None of those logs are in the gap register" });
+            return;
           }
         } else if (body.action === "delete_log" && body.logId) {
           const target = record.logs.find((l) => l.id === body.logId);
@@ -6770,7 +7394,7 @@ function createApiApp() {
           res.status(400).json({ error: "Unsupported admin action" });
           return;
         }
-        if (["toggle_lock", "toggle_accept", "toggle_duplicate", "update_severity", "set_admin_comment", "review_log", "approve_all_pending"].includes(
+        if (["toggle_lock", "toggle_accept", "toggle_duplicate", "update_severity", "set_admin_comment", "review_log", "approve_all_pending", "approve_logs", "unapprove_logs"].includes(
           body.action || ""
         )) {
           void pushLatestNotification(record, authUser.uid);
