@@ -382,6 +382,7 @@ In *Vercel → Project → Settings → Environment Variables* set:
 | `GOOGLE_OAUTH_CLIENT_SECRET` | for company Drive | Its secret |
 | `APP_URL` | optional | Public URL if the host isn't detected correctly |
 | `SUPER_ADMIN_EMAILS` | optional | Comma-separated; these accounts see every company's data |
+| `TESTPOOL_TIME_ZONE` | optional | The team's time zone for the server's "today" (log dates, imports, archive, Workpool days). Default `Africa/Lagos`; any IANA name, e.g. `Europe/London` |
 
 Then add your Vercel domain under *Firebase → Authentication → Settings → Authorized
 domains*, and redeploy.

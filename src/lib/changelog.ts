@@ -10,6 +10,13 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.46.1',
+    title: 'The Server Uses the Team’s Day',
+    highlights: [
+      'The server now counts days in the team’s time zone (West Africa by default) instead of UTC. Between midnight and 1 am a log for the new day is no longer refused as “a future date”, and imports, archive dates, settled days and Workpool days all use the same day as your screen. Hosts elsewhere can set TESTPOOL_TIME_ZONE.',
+    ],
+  },
+  {
     version: 'v1.46.0',
     title: 'One QAT Ledger: Every Number Matches, Pass / Fail / Improvement Per Case',
     highlights: [

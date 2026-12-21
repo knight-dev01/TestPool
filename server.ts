@@ -1,3 +1,4 @@
+import './server/timeZone.ts';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import dotenv from 'dotenv';

@@ -1,3 +1,19 @@
+// server/timeZone.ts
+var DEFAULT_TIME_ZONE = "Africa/Lagos";
+function applyTeamTimeZone(env = process.env) {
+  const wanted = (env.TESTPOOL_TIME_ZONE || "").trim() || DEFAULT_TIME_ZONE;
+  let zone = DEFAULT_TIME_ZONE;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: wanted });
+    zone = wanted;
+  } catch {
+    console.warn(`TESTPOOL_TIME_ZONE "${wanted}" is not a valid time zone; using ${DEFAULT_TIME_ZONE}.`);
+  }
+  env.TZ = zone;
+  return zone;
+}
+applyTeamTimeZone();
+
 // server.ts
 import crypto2 from "node:crypto";
 import path3 from "node:path";
