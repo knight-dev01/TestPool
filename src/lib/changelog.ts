@@ -10,6 +10,13 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.53.1',
+    title: 'Logs Fit the Screen',
+    highlights: [
+      'The logs table no longer scrolls sideways: tester and test day now sit above each test case, severity and duplicate share one column, and the action buttons wrap. On phones each log shows as a card.',
+    ],
+  },
+  {
     version: 'v1.53.0',
     title: 'Review Filters for Logs',
     highlights: [

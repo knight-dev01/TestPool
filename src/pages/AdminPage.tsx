@@ -1279,9 +1279,9 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                     </span>
                   </div>
                 )}
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-sm">
-                  <thead>
+              <div>
+                <table className="w-full text-left border-collapse text-sm max-md:block">
+                  <thead className="max-md:hidden">
                     <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-600">
                       <th className="py-3 px-2 w-[44px]">
                         <button
@@ -1295,22 +1295,22 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                           {pageAllSelected ? <SquareCheck className="h-5 w-5" /> : <Square className="h-5 w-5" />}
                         </button>
                       </th>
-                      <th className="py-3 px-4">Test day · sent</th>
-                      <th className="py-3 px-4">Tester</th>
-                      <th className="py-3 px-4">Test Case# &amp; Summary</th>
-                      <th className="py-3 px-4">Severity</th>
-                      <th className="py-3 px-4">Duplicate</th>
-                      <th className="py-3 px-4 text-right">Points (Auto / Manual)</th>
-                      <th className="py-3 px-4 text-right">Actions</th>
+                      <th className="py-3 px-2">Test Case# &amp; Summary · tester · day</th>
+                      <th className="py-3 px-2">Severity · duplicate</th>
+                      <th className="py-3 px-2 text-right" title="Automatic points; click a number to set it by hand">Points</th>
+                      <th className="py-3 px-2 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200">
+                  <tbody className="divide-y divide-slate-200 max-md:block">
                     {pagedLogs.map((log) => {
                       const isEditingXp = editingXpLogId === log.id;
                       const hasManualXp = typeof log.manualXp === 'number';
                       return (
-                        <tr key={log.id} className={selectedLogIds.has(log.id) ? 'bg-amber-50 hover:bg-amber-100/70' : 'hover:bg-slate-50'}>
-                          <td className="py-3 px-2">
+                        <tr
+                          key={log.id}
+                          className={`max-md:flex max-md:flex-wrap max-md:items-start max-md:gap-x-1 max-md:py-2 ${selectedLogIds.has(log.id) ? 'bg-amber-50 hover:bg-amber-100/70' : 'hover:bg-slate-50'}`}
+                        >
+                          <td className="py-3 px-2 align-top max-md:p-1">
                             <button
                               type="button"
                               onClick={() => toggleSelected(log.id)}
@@ -1326,26 +1326,22 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                               )}
                             </button>
                           </td>
-                          <td className="py-3 px-4 font-mono-num text-xs text-slate-500 whitespace-nowrap">
-                            <div className="font-semibold text-slate-700" title="The day the test was for">
-                              {new Date(`${log.date}T12:00:00`).toLocaleDateString([], {weekday: 'short', day: 'numeric', month: 'short'})}
+                          <td className="py-3 px-2 align-top min-w-0 break-words max-md:flex-1 max-md:basis-[calc(100%-48px)] max-md:p-1">
+                            <div className="mb-0.5 flex flex-wrap items-baseline gap-x-1.5 text-xs text-slate-500">
+                              <span className="font-semibold text-slate-900">{log.testerName}</span>
+                              <span className="font-mono-num" title="The day the test was for">
+                                {new Date(`${log.date}T12:00:00`).toLocaleDateString([], {weekday: 'short', day: 'numeric', month: 'short'})}
+                              </span>
+                              <span className="font-mono-num" title="When it was sent">
+                                · sent{' '}
+                                {new Date(log.createdAt).toLocaleString([], {
+                                  day: 'numeric',
+                                  month: 'short',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
                             </div>
-                            <div title="When it was sent">
-                              Sent{' '}
-                              {new Date(log.createdAt).toLocaleString([], {
-                                day: 'numeric',
-                                month: 'short',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                            </div>
-                          </td>
-
-                          <td className="py-3 px-4 font-semibold text-slate-900 whitespace-nowrap">
-                            {log.testerName}
-                          </td>
-
-                          <td className="py-3 px-4 min-w-[220px] max-w-sm">
                             <div className="font-mono-num text-xs font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
                               <span>
                                 {log.testCaseId} · {log.testResult}
@@ -1368,7 +1364,8 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                             </p>
                           </td>
 
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-2 align-top max-md:p-1 max-md:pl-[44px]">
+                            <div className="flex flex-col items-start gap-1.5 max-md:flex-row max-md:flex-wrap">
                             <select
                               value={log.severity}
                               disabled={busyId === log.id}
@@ -1388,9 +1385,6 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                               <option value="Critical">Critical</option>
                               <option value="Improvement">Improvement</option>
                             </select>
-                          </td>
-
-                          <td className="py-3 px-4">
                             <button
                               type="button"
                               disabled={busyId === log.id}
@@ -1411,7 +1405,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                                 disabled={busyId === log.id}
                                 onClick={() => void handleAction('toggle_accept', log.id)}
                                 title="Accepted ideas count toward the bonus targets"
-                                className={`mt-1.5 min-h-[34px] px-3 py-1 rounded-lg border text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-40 block ${
+                                className={`min-h-[34px] px-3 py-1 rounded-lg border text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-40 ${
                                   log.accepted
                                     ? 'bg-emerald-100 border-emerald-300 text-emerald-800'
                                     : 'bg-white border-slate-300 text-slate-700 hover:border-slate-500'
@@ -1420,9 +1414,10 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                                 {log.accepted ? '✓ Accepted' : 'Accept'}
                               </button>
                             )}
+                            </div>
                           </td>
 
-                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <td className="py-3 px-2 align-top text-right whitespace-nowrap max-md:p-1 max-md:self-center">
                             {isEditingXp ? (
                               <div className="inline-flex items-center gap-1">
                                 <input
@@ -1469,7 +1464,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                                   title="Click to override XP manually"
                                   className="font-mono-num font-bold text-slate-900 hover:underline cursor-pointer"
                                 >
-                                  +{log.xp}
+                                  +{log.xp}<span className="md:hidden text-xs font-semibold text-slate-500"> pts</span>
                                 </button>
                                 {hasManualXp && (
                                   <button
@@ -1492,8 +1487,8 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                             )}
                           </td>
 
-                          <td className="py-3 px-4 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1.5">
+                          <td className="py-3 px-2 align-top text-right max-md:p-1 max-md:ml-auto">
+                            <div className="flex flex-wrap items-center justify-end gap-1.5">
                               {log.reviewStatus === 'pending' && (
                                 <button
                                   type="button"
