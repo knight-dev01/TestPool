@@ -146,7 +146,8 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
   duplicate, delete), but each one is shown log by log and happens only when the admin taps
   **Confirm**; it's then recorded "via Poolie" in each log's history. Admins only (campaign owner and
   company co-admins). It uses your own AI provider through any OpenAI-compatible API: set
-  `AI_BASE_URL`, `AI_API_KEY` and `AI_MODEL` in Vercel (see `.env.example`) and redeploy. Campaign
+  `AI_BASE_URL` and `AI_API_KEY` in Vercel, and optionally `AI_MODEL` (see `.env.example`), and
+  redeploy. Without `AI_MODEL`, Poolie picks a quick, tool-capable model from the provider's list. Campaign
   data is sent to that provider when Poolie is used. Poolie's panel lists the provider's chat models so
   admins can switch model (`AI_MODEL` is the default; only models the provider lists are accepted).
   Requests to the provider are limited for the whole site, across all server instances, to

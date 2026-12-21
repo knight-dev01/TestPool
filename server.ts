@@ -30,7 +30,7 @@ import {getWorkStorage} from './server/workStorage.ts';
 import {checkEmbeddable, fetchLinkPreview, normalizeAppUrl, type EmbedCheck} from './server/linkPreview.ts';
 import {cleanPastedUrl, normalizeAppLink} from './src/lib/url.ts';
 import {fixStatusLabel, isFixStatus} from './src/lib/fixStatus.ts';
-import {ASSISTANT_NAME, AssistantError, assistantConfig, listProviderModels, pingModel, runAssistant} from './server/assistant.ts';
+import {ASSISTANT_NAME, AssistantError, assistantConfig, listProviderModels, pingModel, runAssistant, withModel} from './server/assistant.ts';
 import type {AssistantChatMessage} from './src/lib/assistantTypes.ts';
 import {
   DriveAuthError,
@@ -3690,21 +3690,29 @@ export function createApiApp(): Express {
       res.status(403).json({error: 'Admins only'});
       return;
     }
-    const config = assistantConfig();
-    if (!config) {
+    const settings = assistantConfig();
+    if (!settings) {
       res.json({enabled: false, defaultModel: '', models: []});
       return;
     }
     try {
-      const models = await listProviderModels(config);
+      const config = await withModel(settings);
+      const models = await listProviderModels(config).catch((err: unknown) => {
+        if (!settings.model) throw err;
+        return null;
+      });
+      if (!models) {
+        res.json({enabled: true, defaultModel: config.model, models: [{id: config.model}], error: "Your AI provider didn't list its models."});
+        return;
+      }
       // The default is always offered, even if the provider's list leaves it out.
       const all = models.some((m) => m.id === config.model) ? models : [{id: config.model}, ...models];
-      res.json({enabled: true, defaultModel: config.model, models: all});
+      res.json({enabled: true, defaultModel: config.model, autoModel: Boolean(config.autoModel), models: all});
     } catch (err) {
       res.json({
         enabled: true,
-        defaultModel: config.model,
-        models: [{id: config.model}],
+        defaultModel: settings.model,
+        models: settings.model ? [{id: settings.model}] : [],
         error: err instanceof Error ? err.message : 'Could not load the models',
       });
     }
@@ -3716,13 +3724,14 @@ export function createApiApp(): Express {
       res.status(403).json({error: 'Admins only'});
       return;
     }
-    const config = assistantConfig();
-    if (!config) {
+    const settings = assistantConfig();
+    if (!settings) {
       res.status(503).json({error: `${ASSISTANT_NAME} isn't set up yet.`});
       return;
     }
-    const model = String((req.body as {model?: unknown})?.model ?? '').trim() || config.model;
     try {
+      const config = await withModel(settings);
+      const model = String((req.body as {model?: unknown})?.model ?? '').trim() || config.model;
       if (model !== config.model) {
         const offered = await listProviderModels(config).catch(() => [] as {id: string}[]);
         if (!offered.some((m) => m.id === model)) {
@@ -3755,13 +3764,14 @@ export function createApiApp(): Express {
         res.status(403).json({error: `Only this campaign's admins can use ${ASSISTANT_NAME}`});
         return;
       }
-      const config = assistantConfig();
-      if (!config) {
+      const settings = assistantConfig();
+      if (!settings) {
         res.status(503).json({
-          error: `${ASSISTANT_NAME} isn't set up yet. In Vercel, add AI_BASE_URL, AI_API_KEY and AI_MODEL for your AI provider, then redeploy.`,
+          error: `${ASSISTANT_NAME} isn't set up yet. In Vercel, add AI_BASE_URL and AI_API_KEY for your AI provider (AI_MODEL is optional), then redeploy.`,
         });
         return;
       }
+      const config = await withModel(settings);
       // A model the admin picked must be one the provider lists.
       const picked = String((req.body as {model?: unknown})?.model ?? '').trim();
       let model = config.model;

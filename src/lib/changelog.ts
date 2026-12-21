@@ -10,6 +10,13 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.52.0',
+    title: 'Poolie Picks a Model for You',
+    highlights: [
+      'AI_MODEL is now optional. Leave it empty and Poolie picks a quick model that can look things up from your provider’s list (shown as “Automatic” in the Model menu); you can still switch, and setting AI_MODEL always wins.',
+    ],
+  },
+  {
     version: 'v1.51.1',
     title: 'Poolie: Clearer API Key Problems',
     highlights: [

@@ -149,6 +149,8 @@ export async function assistantStatusApi(): Promise<{enabled: boolean; name: str
 export async function assistantModelsApi(): Promise<{
   enabled: boolean;
   defaultModel: string;
+  /** True when AI_MODEL is empty and the default was picked automatically. */
+  autoModel?: boolean;
   models: {id: string; tools?: boolean}[];
   error?: string;
 }> {

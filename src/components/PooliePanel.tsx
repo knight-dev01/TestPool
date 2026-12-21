@@ -89,7 +89,7 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [input, setInput] = useState('');
   // The provider's models; the pick is kept in this browser ('' = the default).
-  const [models, setModels] = useState<{defaultModel: string; list: {id: string; tools?: boolean}[]; error?: string} | null>(null);
+  const [models, setModels] = useState<{defaultModel: string; auto?: boolean; list: {id: string; tools?: boolean}[]; error?: string} | null>(null);
   const [model, setModel] = useState(() => localStorage.getItem('poolie:model') || '');
   const [speed, setSpeed] = useState<{busy: boolean; text: string; slow?: boolean} | null>(null);
   async function testSpeed() {
@@ -133,7 +133,7 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
     if (open && enabled && !models) {
       assistantModelsApi()
         .then((m) => {
-          setModels({defaultModel: m.defaultModel, list: m.models, error: m.error});
+          setModels({defaultModel: m.defaultModel, auto: m.autoModel, list: m.models, error: m.error});
           // A saved pick the provider no longer offers falls back to the default.
           setModel((cur) => (cur && !m.models.some((x) => x.id === cur) ? '' : cur));
         })
@@ -282,7 +282,9 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
                 }}
                 className="min-h-[32px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 text-xs"
               >
-                <option value="">Default ({models.defaultModel || 'from settings'})</option>
+                <option value="">
+                  {models.auto ? 'Automatic' : 'Default'} ({models.defaultModel || 'none available'})
+                </option>
                 {models.list
                   .filter((m) => m.id !== models.defaultModel)
                   .map((m) => (
@@ -330,7 +332,7 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
             {enabled === false && (
               <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                 {POOLIE} isn’t set up yet. Whoever runs TestPool adds three settings in Vercel for your AI provider (AI_BASE_URL,
-                AI_API_KEY, AI_MODEL) and redeploys.
+                AI_API_KEY; AI_MODEL is optional) and redeploys.
               </p>
             )}
             {(entries.length === 0 || about) && <PoolieAbout />}

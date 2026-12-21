@@ -3709,7 +3709,7 @@ function assistantConfig(env = process.env) {
   const baseUrl = cleanSetting(env.AI_BASE_URL).replace(/\/chat\/completions\/?$/, "").replace(/\/+$/, "");
   const apiKey = cleanSetting(env.AI_API_KEY).replace(/^Bearer\s+/i, "").replace(/\s+/g, "");
   const model = cleanSetting(env.AI_MODEL);
-  if (!baseUrl || !model) return null;
+  if (!baseUrl) return null;
   if (!apiKey && !/^https?:\/\/(localhost|127\.0\.0\.1)/.test(baseUrl)) return null;
   return {
     baseUrl,
@@ -3798,6 +3798,42 @@ async function pingModel(config, model) {
     throw err;
   }
   return { seconds: Math.round((Date.now() - t0) / 100) / 10 };
+}
+var SLOW_MODEL = /(^|[-/_.])r1\b|reason|think|qwq|magistral|(^|\/)o[134](-|$)/i;
+var PREFERRED = [
+  /gpt-oss-120b/i,
+  /llama-3\.3-70b/i,
+  /llama-4-(maverick|scout)/i,
+  /gemini-[\d.]+-flash(?!-lite)/i,
+  /gpt-oss-20b/i,
+  /gemini-[\d.]+-flash-lite/i,
+  /qwen-?3/i,
+  /mistral-(large|medium|small)/i,
+  /llama-3\.1-(70|405)b/i,
+  /gpt-[\d.]+(-mini)?$/i
+];
+function pickModel(models, baseUrl) {
+  const pool = /openrouter\.ai/.test(baseUrl) && models.some((m) => m.id.endsWith(":free")) ? models.filter((m) => m.id.endsWith(":free")) : models;
+  const usable = pool.filter((m) => m.tools !== false && !SLOW_MODEL.test(m.id) && !/preview|exp(erimental)?\b|vision|guard/i.test(m.id));
+  for (const re of PREFERRED) {
+    const hit = usable.filter((m) => re.test(m.id)).sort((a, b) => a.id.length - b.id.length)[0];
+    if (hit) return hit.id;
+  }
+  return (usable.find((m) => m.tools === true) ?? usable[0])?.id ?? null;
+}
+async function withModel(config) {
+  if (config.model) return config;
+  let models;
+  try {
+    models = await listProviderModels(config);
+  } catch (err) {
+    throw new AssistantError(
+      `AI_MODEL is empty and ${ASSISTANT_NAME} couldn't load your provider's models to pick one. ${err instanceof Error ? err.message : ""} You can also set AI_MODEL in Vercel.`.trim()
+    );
+  }
+  const picked = pickModel(models, config.baseUrl);
+  if (!picked) throw new AssistantError(`AI_MODEL is empty and your provider lists no chat model ${ASSISTANT_NAME} can use. Set AI_MODEL in Vercel and redeploy.`);
+  return { ...config, model: picked, autoModel: true };
 }
 var REVIEW = ["approved", "pending", "changes", "rejected"];
 var FIX = ["in_progress", "retest", "closed", "none"];
@@ -6921,20 +6957,28 @@ function createApiApp() {
       res.status(403).json({ error: "Admins only" });
       return;
     }
-    const config = assistantConfig();
-    if (!config) {
+    const settings = assistantConfig();
+    if (!settings) {
       res.json({ enabled: false, defaultModel: "", models: [] });
       return;
     }
     try {
-      const models = await listProviderModels(config);
+      const config = await withModel(settings);
+      const models = await listProviderModels(config).catch((err) => {
+        if (!settings.model) throw err;
+        return null;
+      });
+      if (!models) {
+        res.json({ enabled: true, defaultModel: config.model, models: [{ id: config.model }], error: "Your AI provider didn't list its models." });
+        return;
+      }
       const all = models.some((m) => m.id === config.model) ? models : [{ id: config.model }, ...models];
-      res.json({ enabled: true, defaultModel: config.model, models: all });
+      res.json({ enabled: true, defaultModel: config.model, autoModel: Boolean(config.autoModel), models: all });
     } catch (err) {
       res.json({
         enabled: true,
-        defaultModel: config.model,
-        models: [{ id: config.model }],
+        defaultModel: settings.model,
+        models: settings.model ? [{ id: settings.model }] : [],
         error: err instanceof Error ? err.message : "Could not load the models"
       });
     }
@@ -6944,13 +6988,14 @@ function createApiApp() {
       res.status(403).json({ error: "Admins only" });
       return;
     }
-    const config = assistantConfig();
-    if (!config) {
+    const settings = assistantConfig();
+    if (!settings) {
       res.status(503).json({ error: `${ASSISTANT_NAME} isn't set up yet.` });
       return;
     }
-    const model = String(req.body?.model ?? "").trim() || config.model;
     try {
+      const config = await withModel(settings);
+      const model = String(req.body?.model ?? "").trim() || config.model;
       if (model !== config.model) {
         const offered = await listProviderModels(config).catch(() => []);
         if (!offered.some((m) => m.id === model)) {
@@ -6980,13 +7025,14 @@ function createApiApp() {
         res.status(403).json({ error: `Only this campaign's admins can use ${ASSISTANT_NAME}` });
         return;
       }
-      const config = assistantConfig();
-      if (!config) {
+      const settings = assistantConfig();
+      if (!settings) {
         res.status(503).json({
-          error: `${ASSISTANT_NAME} isn't set up yet. In Vercel, add AI_BASE_URL, AI_API_KEY and AI_MODEL for your AI provider, then redeploy.`
+          error: `${ASSISTANT_NAME} isn't set up yet. In Vercel, add AI_BASE_URL and AI_API_KEY for your AI provider (AI_MODEL is optional), then redeploy.`
         });
         return;
       }
+      const config = await withModel(settings);
       const picked = String(req.body?.model ?? "").trim();
       let model = config.model;
       if (picked && picked !== config.model) {

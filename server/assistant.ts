@@ -6,7 +6,7 @@
  * Ollama…), set with three environment variables:
  *   AI_BASE_URL  e.g. https://api.openai.com/v1
  *   AI_API_KEY
- *   AI_MODEL     e.g. gpt-4.1
+ *   AI_MODEL     e.g. gpt-4.1 (optional: when empty, a model is picked from the provider's list)
  *
  * Poolie reads the campaign directly, but never changes anything itself: a
  * change comes back as a proposal listing the exact logs it touches, and the
@@ -23,7 +23,10 @@ export {ASSISTANT_NAME};
 export interface AssistantConfig {
   baseUrl: string;
   apiKey: string;
+  /** The model to use; empty in the settings means "pick one automatically" (see withModel). */
   model: string;
+  /** True when the model was picked automatically because AI_MODEL is empty. */
+  autoModel?: boolean;
   /** Most requests to the provider per minute, across everyone (AI_REQUESTS_PER_MINUTE, default 40). */
   requestsPerMinute: number;
   /** Most requests to the provider for one question (AI_MAX_CALLS_PER_QUESTION, default 6). */
@@ -43,7 +46,7 @@ export function assistantConfig(env: NodeJS.ProcessEnv = process.env): Assistant
   // Keys never contain spaces; a pasted "Bearer " in front is dropped.
   const apiKey = cleanSetting(env.AI_API_KEY).replace(/^Bearer\s+/i, '').replace(/\s+/g, '');
   const model = cleanSetting(env.AI_MODEL);
-  if (!baseUrl || !model) return null;
+  if (!baseUrl) return null;
   // A local server (Ollama) needs no key; any other provider does.
   if (!apiKey && !/^https?:\/\/(localhost|127\.0\.0\.1)/.test(baseUrl)) return null;
   return {
@@ -166,6 +169,54 @@ export async function pingModel(config: AssistantConfig, model: string): Promise
     throw err;
   }
   return {seconds: Math.round((Date.now() - t0) / 100) / 10};
+}
+
+/** Models that think at length before answering: slower, so not picked automatically. */
+export const SLOW_MODEL = /(^|[-/_.])r1\b|reason|think|qwq|magistral|(^|\/)o[134](-|$)/i;
+
+// Good, quick, tool-capable chat models across providers, best first.
+const PREFERRED: RegExp[] = [
+  /gpt-oss-120b/i,
+  /llama-3\.3-70b/i,
+  /llama-4-(maverick|scout)/i,
+  /gemini-[\d.]+-flash(?!-lite)/i,
+  /gpt-oss-20b/i,
+  /gemini-[\d.]+-flash-lite/i,
+  /qwen-?3/i,
+  /mistral-(large|medium|small)/i,
+  /llama-3\.1-(70|405)b/i,
+  /gpt-[\d.]+(-mini)?$/i,
+];
+
+/** The model Poolie picks when AI_MODEL is empty, from the provider's list. */
+export function pickModel(models: ProviderModel[], baseUrl: string): string | null {
+  // On OpenRouter, a key without credits can only use the free (":free") models.
+  const pool = /openrouter\.ai/.test(baseUrl) && models.some((m) => m.id.endsWith(':free')) ? models.filter((m) => m.id.endsWith(':free')) : models;
+  const usable = pool.filter((m) => m.tools !== false && !SLOW_MODEL.test(m.id) && !/preview|exp(erimental)?\b|vision|guard/i.test(m.id));
+  for (const re of PREFERRED) {
+    const hit = usable.filter((m) => re.test(m.id)).sort((a, b) => a.id.length - b.id.length)[0];
+    if (hit) return hit.id;
+  }
+  return (usable.find((m) => m.tools === true) ?? usable[0])?.id ?? null;
+}
+
+/**
+ * The settings with a model filled in: AI_MODEL when set, else one picked from
+ * the provider's list (cached with the list for 10 minutes).
+ */
+export async function withModel(config: AssistantConfig): Promise<AssistantConfig> {
+  if (config.model) return config;
+  let models: ProviderModel[];
+  try {
+    models = await listProviderModels(config);
+  } catch (err) {
+    throw new AssistantError(
+      `AI_MODEL is empty and ${ASSISTANT_NAME} couldn't load your provider's models to pick one. ${err instanceof Error ? err.message : ''} You can also set AI_MODEL in Vercel.`.trim(),
+    );
+  }
+  const picked = pickModel(models, config.baseUrl);
+  if (!picked) throw new AssistantError(`AI_MODEL is empty and your provider lists no chat model ${ASSISTANT_NAME} can use. Set AI_MODEL in Vercel and redeploy.`);
+  return {...config, model: picked, autoModel: true};
 }
 
 /** Takes one slot of the shared per-minute budget; refused when it's full. */
