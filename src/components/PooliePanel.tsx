@@ -4,26 +4,20 @@
  * taps Confirm (then it runs through the normal admin actions, marked
  * "via assistant" in each log's history).
  */
-import {Check, Info, Loader2, Send, Sparkles, Trash2, X} from 'lucide-react';
+import {Check, Droplet, Info, Loader2, Send, Trash2, X} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 import {askAssistantApi, assistantModelsApi, assistantStatusApi, runAdminActionApi} from '../lib/api.ts';
 import {ASSISTANT_NAME, type AssistantChatMessage, type AssistantProposal} from '../lib/assistantTypes.ts';
+import {PoolieMark} from './PoolieMark.tsx';
+import {AI_SUGGESTIONS, QUICK, idsIn, matchIds, plural, quickAnswer} from '../lib/poolieQuick.ts';
 import type {Campaign} from '../types/testpool.ts';
 
 const POOLIE = ASSISTANT_NAME;
 
 type Entry =
-  | {role: 'user' | 'assistant'; content: string; proposals?: AssistantProposal[]}
+  | {role: 'user' | 'assistant'; content: string; proposals?: AssistantProposal[]; stats?: {requests: number; seconds: number}}
   | {role: 'note'; content: string};
 type ProposalState = {status: 'open' | 'running' | 'done' | 'cancelled' | 'error'; message?: string};
-
-const SUGGESTIONS = [
-  'Give me an overview of this campaign.',
-  'How many failed issues are not in the gap register?',
-  'Here is the gap register — match its QAT IDs to the logs:',
-  'Which issues are fixed and waiting for retesting?',
-  'Summarise the QAT sheet for today.',
-];
 
 /** What Poolie is for, in plain words: shown on a new chat and from the ⓘ button. */
 function PoolieAbout() {
@@ -53,6 +47,19 @@ function PoolieAbout() {
       </p>
     </div>
   );
+}
+
+/** Models that think at length before answering: slower. Named in the model menu. */
+const SLOW_MODEL = /(^|[-/_.])r1\b|reason|think|qwq|magistral|(^|\/)o[134](-|$)/i;
+
+/** "12s" while Poolie works. */
+function Elapsed() {
+  const [s, setS] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setS((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return <span className="tabular-nums">{s}s</span>;
 }
 
 /** **bold** only; everything else is plain text with line breaks. */
@@ -128,6 +135,18 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
     );
   }
 
+  /** An instant answer: no AI request. */
+  function instant(question: string, reply: string) {
+    const t0 = performance.now();
+    setEntries((cur) => [
+      ...cur,
+      {role: 'user', content: question},
+      {role: 'assistant', content: reply, stats: {requests: 0, seconds: Math.round(performance.now() - t0) / 1000}},
+    ]);
+    setInput('');
+    setError('');
+  }
+
   async function send(text: string) {
     const q = text.trim();
     if (!q || busy) return;
@@ -138,7 +157,10 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
     setError('');
     try {
       const out = await askAssistantApi(campaign.id, history(next), model || undefined);
-      setEntries((cur) => [...cur, {role: 'assistant', content: out.reply, ...(out.proposals.length ? {proposals: out.proposals} : {})}]);
+      setEntries((cur) => [
+        ...cur,
+        {role: 'assistant', content: out.reply, ...(out.proposals.length ? {proposals: out.proposals} : {}), ...(out.stats ? {stats: out.stats} : {})},
+      ]);
       setStates((s) => ({...s, ...Object.fromEntries(out.proposals.map((p) => [p.id, {status: 'open' as const}]))}));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Poolie could not answer');
@@ -185,7 +207,7 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
           aria-label={`Ask ${POOLIE}, the campaign assistant`}
           title={`${POOLIE}: an overview of this campaign in plain words, and help acting on it (you confirm every change)`}
         >
-          <Sparkles className="h-4 w-4" /> Ask {POOLIE}
+          <PoolieMark className="h-5 w-5" /> Ask {POOLIE}
         </button>
       )}
       {open && (
@@ -195,7 +217,7 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
           className="fixed inset-0 z-[65] flex flex-col bg-white sm:inset-auto sm:bottom-6 sm:right-6 sm:h-[min(720px,calc(100vh-48px))] sm:w-[440px] sm:rounded-2xl sm:border sm:border-slate-200 sm:shadow-2xl"
         >
           <div className="flex items-center gap-2 border-b border-slate-200 px-4 py-3">
-            <Sparkles className="h-5 w-5 text-sky-600" />
+            <PoolieMark className="h-6 w-6 text-sky-600" busy={busy} />
             <div className="min-w-0 flex-1">
               <p className="font-display text-sm font-bold text-slate-900">{POOLIE}</p>
               <p className="truncate text-[11px] text-slate-500">Campaign overview and help for {campaign.name}. Changes wait for your Confirm.</p>
@@ -248,6 +270,7 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
                     <option key={m.id} value={m.id}>
                       {m.id}
                       {m.tools === true ? ' · tools' : m.tools === false ? ' · no tools' : ''}
+                      {SLOW_MODEL.test(m.id) ? ' · slow (thinks first)' : ''}
                     </option>
                   ))}
               </select>
@@ -280,9 +303,23 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
             {(entries.length === 0 || about) && <PoolieAbout />}
             {entries.length === 0 && (
               <div className="space-y-2">
-                <p className="text-xs font-semibold text-slate-600">Try asking</p>
+                <p className="text-xs font-semibold text-slate-600">Instant answers (no AI, under a second)</p>
                 <div className="flex flex-col gap-1.5">
-                  {SUGGESTIONS.map((s) => (
+                  {QUICK.map((q) => (
+                    <button
+                      key={q.kind}
+                      type="button"
+                      onClick={() => instant(q.label, quickAnswer(q.kind, campaign))}
+                      className="rounded-xl border border-sky-200 bg-sky-50/50 px-3 py-2 text-left text-xs text-slate-800 hover:border-sky-300 hover:bg-sky-50 cursor-pointer"
+                    >
+                      <Droplet className="mr-1 inline h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
+                      {q.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="pt-1 text-xs font-semibold text-slate-600">Ask the AI (a few seconds)</p>
+                <div className="flex flex-col gap-1.5">
+                  {AI_SUGGESTIONS.map((s) => (
                     <button
                       key={s}
                       type="button"
@@ -307,6 +344,15 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
                   >
                     {e.role === 'user' && e.content.length > 600 ? `${e.content.slice(0, 600)}… (${e.content.length} characters)` : <Rich text={e.content} />}
                   </div>
+                  {e.role === 'assistant' && e.stats && (
+                    <p className="mt-0.5 px-1 text-[10px] text-slate-400">
+                      {e.stats.requests === 0
+                        ? 'Instant · no AI request'
+                        : `${e.stats.seconds}s · ${e.stats.requests} AI request${e.stats.requests === 1 ? '' : 's'}${
+                            e.stats.seconds >= 20 ? ' · slow? Try a smaller model in the Model menu' : ''
+                          }`}
+                    </p>
+                  )}
                   {e.role === 'assistant' &&
                     e.proposals?.map((p) => {
                       const st = stateOf(p);
@@ -356,7 +402,7 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
             )}
             {busy && (
               <p className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-                <Loader2 className="h-4 w-4 animate-spin" /> {POOLIE} is looking…
+                <PoolieMark className="h-5 w-5 text-sky-600" busy /> {POOLIE} is looking… <Elapsed />
               </p>
             )}
             {error && (
@@ -367,8 +413,34 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
             <div ref={endRef} />
           </div>
 
+          {enabled !== null && (
+            <div className="flex flex-wrap gap-1.5 border-t border-slate-200 px-3 pt-2">
+              {idsIn(input).length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => instant(input.trim(), matchIds(input, campaign))}
+                  className="rounded-full border border-sky-300 bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-800 cursor-pointer"
+                >
+                  <Droplet className="mr-1 inline h-3 w-3" aria-hidden="true" />
+                  Match {plural(idsIn(input).length, 'ID')} instantly
+                </button>
+              )}
+              {entries.length > 0 &&
+                QUICK.map((q) => (
+                  <button
+                    key={q.kind}
+                    type="button"
+                    onClick={() => instant(q.label, quickAnswer(q.kind, campaign))}
+                    className="rounded-full border border-slate-200 px-2.5 py-1 text-[11px] text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Droplet className="mr-1 inline h-3 w-3 text-sky-600" aria-hidden="true" />
+                    {q.label}
+                  </button>
+                ))}
+            </div>
+          )}
           <form
-            className="flex items-end gap-2 border-t border-slate-200 p-3"
+            className="flex items-end gap-2 p-3"
             onSubmit={(ev) => {
               ev.preventDefault();
               void send(input);

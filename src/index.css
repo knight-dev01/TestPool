@@ -1101,3 +1101,16 @@ html.dark .tp-vivid {
   --color-white: #fff;
   --color-black: #000;
 }
+
+/* Poolie's puddle mark: the water slides one wavelength (12 units) and loops. */
+@keyframes poolie-wave {
+  from { transform: translateX(0); }
+  to { transform: translateX(12px); }
+}
+.poolie-wave { animation: poolie-wave 2.8s linear infinite; }
+.poolie-wave-back { animation: poolie-wave 4.2s linear infinite reverse; }
+.poolie-wave.poolie-busy { animation-duration: 1s; }
+.poolie-wave-back.poolie-busy { animation-duration: 1.5s; }
+@media (prefers-reduced-motion: reduce) {
+  .poolie-wave, .poolie-wave-back { animation: none; }
+}

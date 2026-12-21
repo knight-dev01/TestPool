@@ -122,7 +122,7 @@ const TOOLS = [
       module: {type: 'string'},
       dateFrom: {type: 'string', description: 'YYYY-MM-DD, test day'},
       dateTo: {type: 'string', description: 'YYYY-MM-DD, test day'},
-      limit: {type: 'integer', description: 'Most logs to list (default 100, at most 300). The total is always exact.'},
+      limit: {type: 'integer', description: 'Most logs to list (default 40, at most 300). The total is always exact; ask for more only when you need them all.'},
     },
   ),
   fn('get_log', 'Everything about one log, including its history of reviews and fix status changes. Give logId, or a testCaseId (lists every log with that ID).', {
@@ -329,7 +329,7 @@ function listCases(ctx: Ctx, a: Json) {
       out.push({caseId: t.caseId, title: clip(t.title, 100), module: t.module, tester: name, assignedOn: t.assignedOn, logged: Boolean(t.logId)});
     }
   }
-  const limit = Math.min(300, Math.max(1, Number(a.limit) || 100));
+  const limit = Math.min(300, Math.max(1, Number(a.limit) || 50));
   return {total: out.length, cases: out.slice(0, limit)};
 }
 
@@ -457,11 +457,21 @@ Rules:
 - You cannot change anything yourself. To change something, call propose_change; the admin sees the exact list and confirms. Never say a change is done: say you've proposed it and they need to confirm.
 - Be exact with QAT IDs. When the admin gives a list of IDs (for example a gap register), extract every ID, call find_logs with testCaseIds, and report: how many matched, every ID not found (notFoundIds), and IDs with more than one log. Ask the admin how to handle IDs not found or with several logs before proposing changes for them. IDs that don't look like TestPool IDs (e.g. SD3, B3) must be checked, never guessed.
 - Approval changes testers' points. Before proposing to remove approval from many logs, say how many logs and testers it affects.
-- Keep answers short and clear: plain sentences and short lists, no tables wider than 4 columns.`;
+- Keep answers short and clear: plain sentences and short lists, no tables wider than 4 columns.
+- Be quick: answer from the overview below when it's enough, without calling a tool. When you need several lookups, request them together in one step.
+
+Campaign overview right now (exact; use it directly): ${JSON.stringify(overview(ctx))}`;
 }
 
-/** One chat turn: the conversation so far → Poolie's reply and any proposals. */
-export async function runAssistant(opts: {
+/** One chat turn: the conversation so far → Poolie's reply, any proposals, and how long it took. */
+export async function runAssistant(opts: Parameters<typeof answer>[0]): Promise<AssistantReply> {
+  const t0 = Date.now();
+  const stats = {requests: 0};
+  const out = await answer(opts, stats);
+  return {...out, stats: {requests: stats.requests, seconds: Math.round((Date.now() - t0) / 100) / 10}};
+}
+
+async function answer(opts: {
   config: AssistantConfig;
   campaign: Campaign;
   messages: AssistantChatMessage[];
@@ -472,7 +482,7 @@ export async function runAssistant(opts: {
   rateGate?: RateGate;
   /** A model the admin picked (already checked against the provider's list); default config.model. */
   model?: string;
-}): Promise<AssistantReply> {
+}, stats: {requests: number}): Promise<AssistantReply> {
   const model = opts.model || opts.config.model;
   const ctx: Ctx = {campaign: opts.campaign, today: opts.today, proposals: []};
   const deadline = Date.now() + (opts.deadlineMs ?? 50_000);
@@ -503,6 +513,7 @@ export async function runAssistant(opts: {
     if (left < 4000) break;
     // The last allowed request must answer in words, with what it has found.
     const last = round === maxCalls - 1;
+    stats.requests++;
     const res = await fetch(`${opts.config.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
@@ -560,7 +571,7 @@ export async function runAssistant(opts: {
         out = {error: 'The tool input was not valid JSON. Try again.'};
       }
       let content = JSON.stringify(out);
-      if (content.length > 60_000) content = `${content.slice(0, 60_000)}… (cut: narrow the search or lower limit)`;
+      if (content.length > 24_000) content = `${content.slice(0, 24_000)}… (cut: narrow the search or lower limit)`;
       messages.push({role: 'tool', tool_call_id: call.id, content});
     }
   }

@@ -10,6 +10,16 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.50.0',
+    title: 'Poolie: Instant Answers and Faster Replies',
+    highlights: [
+      'Poolie has its own mark: a small puddle whose water ripples, faster while Poolie works (still if your device asks for reduced motion).',
+      'Instant answers (marked with a drop), in well under a second and with no AI: the campaign overview, failed issues not in the gap register, and issues fixed and waiting for retesting. Paste a list such as the gap register and tap “Match IDs instantly” to see which QAT IDs match, which aren’t found, and which have more than one log.',
+      'AI answers are faster: the campaign overview is sent up front, so many questions need one AI request instead of two, and lookups send the AI less to read.',
+      'While Poolie works it counts the seconds, and each answer shows how long it took and how many AI requests it used. Models that think at length first are marked “slow” in the Model menu.',
+    ],
+  },
+  {
     version: 'v1.49.0',
     title: 'Poolie: Clear Purpose, Pick the AI Model, Request Limits',
     highlights: [

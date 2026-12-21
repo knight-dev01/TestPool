@@ -46,4 +46,6 @@ export interface AssistantChatMessage {
 export interface AssistantReply {
   reply: string;
   proposals: AssistantProposal[];
+  /** How long the answer took and how many requests went to the AI provider. */
+  stats?: {requests: number; seconds: number};
 }
