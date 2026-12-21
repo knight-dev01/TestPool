@@ -35,10 +35,14 @@ const intEnv = (v: string | undefined, def: number, min: number, max: number) =>
   return Number.isFinite(n) && n >= min ? Math.min(max, n) : def;
 };
 
+/** A pasted setting without the usual slips: spaces, line breaks, surrounding quotes. */
+const cleanSetting = (v: string | undefined) => (v || '').trim().replace(/^(['"`])(.*)\1$/s, '$2').trim();
+
 export function assistantConfig(env: NodeJS.ProcessEnv = process.env): AssistantConfig | null {
-  const baseUrl = (env.AI_BASE_URL || '').trim().replace(/\/+$/, '');
-  const apiKey = (env.AI_API_KEY || '').trim();
-  const model = (env.AI_MODEL || '').trim();
+  const baseUrl = cleanSetting(env.AI_BASE_URL).replace(/\/chat\/completions\/?$/, '').replace(/\/+$/, '');
+  // Keys never contain spaces; a pasted "Bearer " in front is dropped.
+  const apiKey = cleanSetting(env.AI_API_KEY).replace(/^Bearer\s+/i, '').replace(/\s+/g, '');
+  const model = cleanSetting(env.AI_MODEL);
   if (!baseUrl || !model) return null;
   // A local server (Ollama) needs no key; any other provider does.
   if (!apiKey && !/^https?:\/\/(localhost|127\.0\.0\.1)/.test(baseUrl)) return null;
@@ -49,6 +53,41 @@ export function assistantConfig(env: NodeJS.ProcessEnv = process.env): Assistant
     requestsPerMinute: intEnv(env.AI_REQUESTS_PER_MINUTE, 40, 1, 10_000),
     maxCallsPerQuestion: intEnv(env.AI_MAX_CALLS_PER_QUESTION, 6, 2, 20),
   };
+}
+
+// Which provider a key or an address belongs to, from their usual shapes.
+const KEY_SHAPES: [RegExp, string][] = [
+  [/^nvapi-/, 'NVIDIA'],
+  [/^gsk_/, 'Groq'],
+  [/^sk-or-/, 'OpenRouter'],
+  [/^AIza/, 'Google Gemini'],
+  [/^csk-/, 'Cerebras'],
+  [/^sk-/, 'OpenAI'],
+];
+const HOST_SHAPES: [RegExp, string, string][] = [
+  [/nvidia\.com/, 'NVIDIA', 'nvapi-'],
+  [/groq\.com/, 'Groq', 'gsk_'],
+  [/openrouter\.ai/, 'OpenRouter', 'sk-or-'],
+  [/googleapis\.com/, 'Google Gemini', 'AIza'],
+  [/cerebras\.ai/, 'Cerebras', 'csk-'],
+  [/openai\.com/, 'OpenAI', 'sk-'],
+];
+
+/** A plain-words reason for a refused key (401/403), or null for other errors. */
+export function keyProblem(config: AssistantConfig, status: number): string | null {
+  if (status !== 401 && status !== 403) return null;
+  const host = HOST_SHAPES.find(([re]) => re.test(config.baseUrl));
+  const keyFrom = KEY_SHAPES.find(([re]) => re.test(config.apiKey))?.[1];
+  // Real keys are long; a short value shows only its length, so it isn't revealed.
+  const k = config.apiKey;
+  const masked = !k ? 'empty' : k.length >= 20 ? `${k.slice(0, 6)}…${k.slice(-4)} (${k.length} characters)` : `a ${k.length}-character value, too short to be a real key`;
+  const steps = 'In Vercel → Settings → Environment Variables, set AI_API_KEY for Production, then Redeploy (new settings only apply after a redeploy).';
+  if (host && keyFrom && keyFrom !== host[1]) {
+    return `AI_BASE_URL is ${host[1]}, but AI_API_KEY looks like a ${keyFrom} key (${masked}). Put your ${host[1]} key in AI_API_KEY (it starts with “${host[2]}”). ${steps}`;
+  }
+  return `Your AI provider${host ? ` (${host[1]})` : ''} refused the API key (${status}). The key in use is ${masked}${
+    host ? `; a ${host[1]} key starts with “${host[2]}”` : ''
+  }. Check it was copied whole, that it wasn't deleted, and that it belongs to this provider. ${steps}`;
 }
 
 /** A model the provider offers: tools = whether it says it supports tool calling (unknown when absent). */
@@ -70,7 +109,7 @@ export async function listProviderModels(config: AssistantConfig): Promise<Provi
     headers: config.apiKey ? {Authorization: `Bearer ${config.apiKey}`} : {},
     signal: AbortSignal.timeout(15_000),
   });
-  if (!res.ok) throw new AssistantError(`Your AI provider didn't list its models (${res.status}).`);
+  if (!res.ok) throw new AssistantError(keyProblem(config, res.status) ?? `Your AI provider didn't list its models (${res.status}).`);
   const data = (await res.json()) as {data?: {id?: unknown; supported_parameters?: unknown}[]; models?: {id?: unknown; name?: unknown}[]};
   const raw = Array.isArray(data.data) ? data.data : Array.isArray(data.models) ? data.models : [];
   const models = raw
@@ -118,7 +157,7 @@ export async function pingModel(config: AssistantConfig, model: string): Promise
       signal: AbortSignal.timeout(30_000),
     });
     if (res.status === 429) throw new AssistantError('The provider says it is busy (too many requests). Try again in a minute.');
-    if (!res.ok) throw new AssistantError(`The provider refused this model (${res.status}): ${(await res.text().catch(() => '')).slice(0, 200)}`);
+    if (!res.ok) throw new AssistantError(keyProblem(config, res.status) ?? `The provider refused this model (${res.status}): ${(await res.text().catch(() => '')).slice(0, 200)}`);
     await res.json();
   } catch (err) {
     if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
@@ -589,7 +628,7 @@ async function answer(opts: {
     }
     if (!res.ok) {
       const text = (await res.text().catch(() => '')).slice(0, 300);
-      throw new AssistantError(`The AI provider answered ${res.status}${text ? `: ${text}` : ''}`);
+      throw new AssistantError(keyProblem(opts.config, res.status) ?? `The AI provider answered ${res.status}${text ? `: ${text}` : ''}`);
     }
     const data = (await res.json()) as {choices?: {message?: {content?: string | null; tool_calls?: {id: string; function?: {name?: string; arguments?: string}}[]}}[]};
     const msg = data.choices?.[0]?.message;

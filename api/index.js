@@ -3704,10 +3704,11 @@ var intEnv = (v, def, min, max) => {
   const n = Math.floor(Number(v));
   return Number.isFinite(n) && n >= min ? Math.min(max, n) : def;
 };
+var cleanSetting = (v) => (v || "").trim().replace(/^(['"`])(.*)\1$/s, "$2").trim();
 function assistantConfig(env = process.env) {
-  const baseUrl = (env.AI_BASE_URL || "").trim().replace(/\/+$/, "");
-  const apiKey = (env.AI_API_KEY || "").trim();
-  const model = (env.AI_MODEL || "").trim();
+  const baseUrl = cleanSetting(env.AI_BASE_URL).replace(/\/chat\/completions\/?$/, "").replace(/\/+$/, "");
+  const apiKey = cleanSetting(env.AI_API_KEY).replace(/^Bearer\s+/i, "").replace(/\s+/g, "");
+  const model = cleanSetting(env.AI_MODEL);
   if (!baseUrl || !model) return null;
   if (!apiKey && !/^https?:\/\/(localhost|127\.0\.0\.1)/.test(baseUrl)) return null;
   return {
@@ -3718,6 +3719,34 @@ function assistantConfig(env = process.env) {
     maxCallsPerQuestion: intEnv(env.AI_MAX_CALLS_PER_QUESTION, 6, 2, 20)
   };
 }
+var KEY_SHAPES = [
+  [/^nvapi-/, "NVIDIA"],
+  [/^gsk_/, "Groq"],
+  [/^sk-or-/, "OpenRouter"],
+  [/^AIza/, "Google Gemini"],
+  [/^csk-/, "Cerebras"],
+  [/^sk-/, "OpenAI"]
+];
+var HOST_SHAPES = [
+  [/nvidia\.com/, "NVIDIA", "nvapi-"],
+  [/groq\.com/, "Groq", "gsk_"],
+  [/openrouter\.ai/, "OpenRouter", "sk-or-"],
+  [/googleapis\.com/, "Google Gemini", "AIza"],
+  [/cerebras\.ai/, "Cerebras", "csk-"],
+  [/openai\.com/, "OpenAI", "sk-"]
+];
+function keyProblem(config, status) {
+  if (status !== 401 && status !== 403) return null;
+  const host = HOST_SHAPES.find(([re]) => re.test(config.baseUrl));
+  const keyFrom2 = KEY_SHAPES.find(([re]) => re.test(config.apiKey))?.[1];
+  const k = config.apiKey;
+  const masked = !k ? "empty" : k.length >= 20 ? `${k.slice(0, 6)}\u2026${k.slice(-4)} (${k.length} characters)` : `a ${k.length}-character value, too short to be a real key`;
+  const steps = "In Vercel \u2192 Settings \u2192 Environment Variables, set AI_API_KEY for Production, then Redeploy (new settings only apply after a redeploy).";
+  if (host && keyFrom2 && keyFrom2 !== host[1]) {
+    return `AI_BASE_URL is ${host[1]}, but AI_API_KEY looks like a ${keyFrom2} key (${masked}). Put your ${host[1]} key in AI_API_KEY (it starts with \u201C${host[2]}\u201D). ${steps}`;
+  }
+  return `Your AI provider${host ? ` (${host[1]})` : ""} refused the API key (${status}). The key in use is ${masked}${host ? `; a ${host[1]} key starts with \u201C${host[2]}\u201D` : ""}. Check it was copied whole, that it wasn't deleted, and that it belongs to this provider. ${steps}`;
+}
 var NOT_CHAT = /embed|whisper|tts|speech|audio|transcri|rerank|guard|safety|moderation|retriev|parakeet|canary|clip|image|vision-only|diffusion|flux|sdxl|ocr|orpheus|asr|nv-ingest/i;
 var modelCache = null;
 async function listProviderModels(config) {
@@ -3727,7 +3756,7 @@ async function listProviderModels(config) {
     headers: config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {},
     signal: AbortSignal.timeout(15e3)
   });
-  if (!res.ok) throw new AssistantError(`Your AI provider didn't list its models (${res.status}).`);
+  if (!res.ok) throw new AssistantError(keyProblem(config, res.status) ?? `Your AI provider didn't list its models (${res.status}).`);
   const data = await res.json();
   const raw = Array.isArray(data.data) ? data.data : Array.isArray(data.models) ? data.models : [];
   const models = raw.map((m) => {
@@ -3760,7 +3789,7 @@ async function pingModel(config, model) {
       signal: AbortSignal.timeout(3e4)
     });
     if (res.status === 429) throw new AssistantError("The provider says it is busy (too many requests). Try again in a minute.");
-    if (!res.ok) throw new AssistantError(`The provider refused this model (${res.status}): ${(await res.text().catch(() => "")).slice(0, 200)}`);
+    if (!res.ok) throw new AssistantError(keyProblem(config, res.status) ?? `The provider refused this model (${res.status}): ${(await res.text().catch(() => "")).slice(0, 200)}`);
     await res.json();
   } catch (err) {
     if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
@@ -4168,7 +4197,7 @@ async function answer(opts, stats) {
     }
     if (!res.ok) {
       const text = (await res.text().catch(() => "")).slice(0, 300);
-      throw new AssistantError(`The AI provider answered ${res.status}${text ? `: ${text}` : ""}`);
+      throw new AssistantError(keyProblem(opts.config, res.status) ?? `The AI provider answered ${res.status}${text ? `: ${text}` : ""}`);
     }
     const data = await res.json();
     const msg = data.choices?.[0]?.message;

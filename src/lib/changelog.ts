@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.51.1',
+    title: 'Poolie: Clearer API Key Problems',
+    highlights: [
+      'When your AI provider refuses the API key, Poolie now says why in plain words: for example, a key from one provider used with another provider’s address, with the start and end of the key in use so you can check it.',
+      'AI settings pasted with quotes, spaces, line breaks or a “Bearer ” in front now work as they should.',
+    ],
+  },
+  {
     version: 'v1.51.0',
     title: 'Poolie: Test Speed, Fewer Time-outs, a Living Puddle',
     highlights: [
