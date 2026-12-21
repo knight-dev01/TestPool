@@ -159,6 +159,14 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
   times the chosen model with a tiny question; if answers time out, pick a faster model or switch
   provider (only the three AI_ settings change). Qwen 3 and Nemotron models are asked not to "think"
   at length first.
+  When the provider names a size limit (free plans count tokens per minute, e.g. Groq
+  allows 8,000 a minute for gpt-oss-120b), Poolie trims what it sends to fit and tries again, and waits a
+  few seconds when the provider asks it to.
+- **Marking gap register items corrected.** On the logs page, **Mark corrected from a list** takes the
+  corrected items pasted or as a document (.docx, .xlsx, .txt), matches each Test Case# or register code
+  (e.g. SD3) to its logs, lists codes it can't find, and after a check sets the ticked logs to
+  "Corrected and finalised". The gap register line above the filters shows how many issues are corrected
+  and how many are not yet, and corrected entries carry a green badge.
 - **Linking earlier logs.** When cases are imported mid-campaign, testers can link a log they made
   before ("Already done? Link my log"); the admin approves it under *Link requests* on the QAT Sheet,
   and the case then counts as done on that log's day, keeping the log's points and ID.

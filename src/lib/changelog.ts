@@ -10,6 +10,15 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.54.0',
+    title: 'Mark Gap Register Items Corrected',
+    highlights: [
+      "Mark corrected from a list: paste the corrected items, or upload the gap register document (.docx, .xlsx or .txt). Each Test Case# or register code (e.g. SD3, B3) is matched to its logs; check the list, then mark them “Corrected and finalised” in one go. Codes that match nothing are listed so nothing is missed.",
+      "The logs page shows the gap register at a glance: how many issues are corrected and how many are not yet (fixed and awaiting retest, in progress, not started); tap a number to see those logs. Corrected entries show a green “✓ Gap register · corrected” badge, and the gap register filter has “corrected” and “not yet corrected”.",
+      "Poolie fits your AI provider’s size limits: when a free plan allows only a few thousand tokens a minute (Groq’s 8,000 for gpt-oss-120b, for one), Poolie trims what it sends and tries again instead of failing, and waits a few seconds when the provider asks it to.",
+    ],
+  },
+  {
     version: 'v1.53.1',
     title: 'Logs Fit the Screen',
     highlights: [

@@ -1,5 +1,6 @@
 import {BackButton} from '../components/BackButton.tsx';
 import {PooliePanel} from '../components/PooliePanel.tsx';
+import {MarkCorrectedModal} from '../components/MarkCorrectedModal.tsx';
 import {ASSISTANT_NAME} from '../lib/assistantTypes.ts';
 import {FIX_STATUSES, FIX_STATUS_LABEL, failedOutsideRegister} from '../lib/fixStatus.ts';
 import {
@@ -117,7 +118,10 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
   const [fixFilter, setFixFilter] = useState<'all' | 'none' | LogFixStatus>(() =>
     readChoice('fix', ['all', 'none', 'in_progress', 'retest', 'closed'] as const, 'all'),
   );
-  const [gapFilter, setGapFilter] = useState<'all' | 'in' | 'failed_out'>(() => readChoice('gap', ['all', 'in', 'failed_out'] as const, 'all'));
+  const [gapFilter, setGapFilter] = useState<'all' | 'in' | 'in_done' | 'in_open' | 'failed_out'>(() =>
+    readChoice('gap', ['all', 'in', 'in_done', 'in_open', 'failed_out'] as const, 'all'),
+  );
+  const [markCorrectedOpen, setMarkCorrectedOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [logsPage, setLogsPage] = useState(() => {
     const n = Number(readParam('page'));
@@ -215,6 +219,16 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
   }, [campaign, sharingMode, overridesDraft]);
 
   const reviewCounts = useMemo(() => reviewOutcomeCounts(campaign?.logs ?? []), [campaign]);
+  // Gap register at a glance: how many are corrected, how many are not yet.
+  const gapCounts = useMemo(() => {
+    const c = {total: 0, closed: 0, retest: 0, in_progress: 0, none: 0};
+    for (const l of campaign?.logs ?? []) {
+      if (!l.gap) continue;
+      c.total += 1;
+      c[l.fixStatus ?? 'none'] += 1;
+    }
+    return c;
+  }, [campaign]);
   const effectiveReviewFilter: ReviewOutcome =
     reviewFilter === 'auto' ? (reviewCounts.pending > 0 ? 'pending' : 'all') : reviewFilter;
 
@@ -245,7 +259,14 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
         (testerFilter === 'all' || l.testerId === testerFilter) &&
         (moduleFilter === 'all' || (l.moduleName || '') === moduleFilter) &&
         (fixFilter === 'all' || (l.fixStatus ?? 'none') === fixFilter) &&
-        (gapFilter === 'all' || (gapFilter === 'in' ? Boolean(l.gap) : failedOutsideRegister(l))),
+        (gapFilter === 'all' ||
+          (gapFilter === 'in'
+            ? Boolean(l.gap)
+            : gapFilter === 'in_done'
+              ? Boolean(l.gap) && l.fixStatus === 'closed'
+              : gapFilter === 'in_open'
+                ? Boolean(l.gap) && l.fixStatus !== 'closed'
+                : failedOutsideRegister(l))),
     );
     if (!q) return structured;
     return structured.filter(
@@ -1114,6 +1135,46 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
           <p className="mb-3 text-[11px] text-slate-500">
             Only finalized logs count for points and payouts. Logs from before reviews were added count as finalized.
           </p>
+          {gapCounts.total > 0 && (
+            <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl border border-violet-200 bg-violet-50/60 px-3 py-2 text-xs text-slate-700">
+              <button
+                type="button"
+                onClick={() => {
+                  setGapFilter('in');
+                  setFixFilter('all');
+                  setLogsPage(1);
+                }}
+                className="font-bold text-violet-900 hover:underline cursor-pointer"
+              >
+                Gap register: {gapCounts.total} {gapCounts.total === 1 ? 'issue' : 'issues'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setGapFilter('in_done');
+                  setFixFilter('all');
+                  setLogsPage(1);
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+              >
+                <Check className="w-3 h-3" /> {gapCounts.closed} corrected
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setGapFilter('in_open');
+                  setFixFilter('all');
+                  setLogsPage(1);
+                }}
+                className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
+              >
+                {gapCounts.total - gapCounts.closed} not yet corrected
+              </button>
+              <span className="text-slate-500">
+                ({gapCounts.retest} fixed, awaiting retest · {gapCounts.in_progress} in progress · {gapCounts.none} not started)
+              </span>
+            </div>
+          )}
           <div className="mb-4">
             <TestCaseFilterBar
               search={search}
@@ -1184,8 +1245,18 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
               >
                 <option value="all">Gap register: any</option>
                 <option value="in">In the gap register</option>
+                <option value="in_done">Gap register: corrected</option>
+                <option value="in_open">Gap register: not yet corrected</option>
                 <option value="failed_out">Failed, not in the gap register</option>
               </select>
+              <button
+                type="button"
+                onClick={() => setMarkCorrectedOpen(true)}
+                title="Paste the corrected items or upload the gap register document, check the matches, then mark them corrected"
+                className="min-h-[42px] px-3 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer hover:bg-emerald-100"
+              >
+                <Check className="w-3.5 h-3.5" /> Mark corrected from a list
+              </button>
             </div>
           </div>
 
@@ -1352,7 +1423,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                               </span>
                               <ReviewBadge status={log.reviewStatus} />
                               <FixBadge status={log.fixStatus} />
-                              {log.gap && <GapBadge gap={log.gap} />}
+                              {log.gap && <GapBadge gap={log.gap} fixStatus={log.fixStatus} />}
                             </div>
                             {log.testTitle && (
                               <div className="text-xs font-semibold text-slate-800 truncate">
@@ -1955,6 +2026,18 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
         </div>
       )}
 
+      {markCorrectedOpen && campaign && (
+        <MarkCorrectedModal
+          campaign={campaign}
+          onClose={() => setMarkCorrectedOpen(false)}
+          onDone={(updated, count) => {
+            setCampaign(updated);
+            setMarkCorrectedOpen(false);
+            toast(`${count} ${count === 1 ? 'log' : 'logs'} marked “${FIX_STATUS_LABEL.closed}”`);
+          }}
+        />
+      )}
+
       {previewLog && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm"
@@ -2276,7 +2359,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                         </option>
                       ))}
                     </select>
-                    {previewLog.gap ? <GapBadge gap={previewLog.gap} /> : previewLog.testResult === 'Fail' ? <span className="text-[11px] text-slate-500">Not in the gap register</span> : null}
+                    {previewLog.gap ? <GapBadge gap={previewLog.gap} fixStatus={previewLog.fixStatus} /> : previewLog.testResult === 'Fail' ? <span className="text-[11px] text-slate-500">Not in the gap register</span> : null}
                   </div>
                   {previewLog.gap && (
                     <p className="text-xs text-slate-700">
@@ -2446,13 +2529,16 @@ function FixBadge({status}: {status?: LogFixStatus}) {
   return <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${cls}`}>{FIX_STATUS_LABEL[status]}</span>;
 }
 
-function GapBadge({gap}: {gap: NonNullable<TestLog['gap']>}) {
+function GapBadge({gap, fixStatus}: {gap: NonNullable<TestLog['gap']>; fixStatus?: LogFixStatus}) {
+  const corrected = fixStatus === 'closed';
   return (
     <span
-      title={`Gap register${gap.register ? ` (${gap.register})` : ''}: ${gap.ref}`}
-      className="inline-flex rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-bold text-violet-800"
+      title={`Gap register${gap.register ? ` (${gap.register})` : ''}: ${gap.ref}${corrected ? ' · corrected' : ' · not yet corrected'}`}
+      className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${
+        corrected ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-violet-200 bg-violet-50 text-violet-800'
+      }`}
     >
-      Gap register{gap.phase ? ` · phase ${gap.phase}` : ''}
+      {corrected ? '✓ ' : ''}Gap register{gap.phase ? ` · phase ${gap.phase}` : ''}{corrected ? ' · corrected' : ''}
     </span>
   );
 }

@@ -593,6 +593,62 @@ Rules:
 Campaign overview right now (exact; use it directly): ${JSON.stringify(overview(ctx))}`;
 }
 
+/**
+ * Token limits a provider has told us about ("Request too large … Limit 8000"),
+ * per address + model, as the size each request should stay under. Free plans
+ * (Groq, for one) count tokens per minute, so a request aims at well under the limit.
+ */
+const learnedBudgets = new Map<string, number>();
+const BUDGET_SHARE = 0.6;
+const CUT_NOTE = '… (cut to fit your AI provider’s size limit: ask a narrower question)';
+
+/** A cautious token estimate: about 3 characters a token for JSON-heavy text. */
+export function estimateTokens(v: unknown): number {
+  return Math.ceil((typeof v === 'string' ? v : JSON.stringify(v)).length / 3);
+}
+
+/** What a provider's limit error says: the limit, how long to wait, and whether it is per minute. */
+export function readLimitError(text: string): {limit?: number; waitMs?: number; perMinute: boolean} {
+  const limit = Number(/\blimit:?\s*(\d{3,})/i.exec(text)?.[1]);
+  let waitMs: number | undefined;
+  const w = /try again in\s*(?:(\d+)m)?\s*(?:([\d.]+)s|(\d+)ms)/i.exec(text);
+  if (w) waitMs = Math.ceil((Number(w[1] || 0) * 60 + Number(w[2] || 0)) * 1000 + Number(w[3] || 0));
+  return {...(limit > 0 ? {limit} : {}), ...(waitMs && waitMs > 0 ? {waitMs} : {}), perMinute: /per minute|\bTPM\b/i.test(text)};
+}
+
+/**
+ * Shrinks the conversation in place to fit a token budget: lookup results first
+ * (largest first), then older chat turns. Returns whether it now fits.
+ */
+export function fitToBudget(messages: Json[], fixedTokens: number, budget: number): boolean {
+  const total = () => fixedTokens + estimateTokens(messages);
+  if (total() <= budget) return true;
+  const tools = messages.filter((m) => m.role === 'tool' && typeof m.content === 'string');
+  for (let pass = 0; pass < 4 && total() > budget; pass++) {
+    for (const m of [...tools].sort((a, b) => String(b.content).length - String(a.content).length)) {
+      const over = total() - budget;
+      if (over <= 0) break;
+      const text = String(m.content);
+      const keep = Math.max(600, text.length - over * 3 - CUT_NOTE.length);
+      if (keep < text.length - CUT_NOTE.length) m.content = text.slice(0, keep) + CUT_NOTE;
+    }
+  }
+  if (total() > budget) {
+    // Drop earlier chat turns, keeping the question being answered and what came after it.
+    const lastUser = messages.map((m) => m.role).lastIndexOf('user');
+    for (let i = 0; i < lastUser && total() > budget; ) {
+      if ((messages[i].role === 'user' || messages[i].role === 'assistant') && !messages[i].tool_calls) {
+        messages.splice(i, 1);
+      } else i++;
+    }
+  }
+  return total() <= budget;
+}
+
+function tooBigMessage(model: string, limit: number | undefined, needed: number): string {
+  return `Your AI provider allows only ${limit ? `${limit.toLocaleString('en-US')} tokens` : 'small requests'}${limit ? ' a minute' : ''} for “${model}” on your plan, and this question needs more (about ${needed.toLocaleString('en-US')}). Pick a model with a higher limit in the Model menu, start a new chat, or ask a narrower question. The instant answers still work.`;
+}
+
 /** One chat turn: the conversation so far → Poolie's reply, any proposals, and how long it took. */
 export async function runAssistant(opts: Parameters<typeof answer>[0]): Promise<AssistantReply> {
   const t0 = Date.now();
@@ -624,6 +680,10 @@ async function answer(opts: {
   const messages: Json[] = [...off.before, {role: 'system', content: systemPrompt(ctx, opts.adminName) + off.suffix}, ...history];
 
   const maxCalls = opts.config.maxCallsPerQuestion || 6;
+  const budgetKey = `${opts.config.baseUrl}|${model}`;
+  const toolTokens = estimateTokens(TOOLS);
+  let sizeRetried = false;
+  let waits = 0;
   const limited = (sec: number) => ({
     reply: `${ASSISTANT_NAME} has used its ${opts.config.requestsPerMinute || 40} AI requests for this minute. Ask again in about ${sec} seconds.${
       ctx.proposals.length ? ' The changes below were ready before that, so you can still check and confirm them.' : ''
@@ -642,6 +702,11 @@ async function answer(opts: {
     }
     const left = deadline - Date.now();
     if (left < 4000) break;
+    // Stay under a size limit the provider told us about.
+    const budget = learnedBudgets.get(budgetKey);
+    if (budget && !fitToBudget(messages, toolTokens, budget)) {
+      throw new AssistantError(tooBigMessage(model, Math.round(budget / BUDGET_SHARE), toolTokens + estimateTokens(messages)));
+    }
     // The last allowed request must answer in words, with what it has found.
     const last = round === maxCalls - 1;
     stats.requests++;
@@ -668,14 +733,43 @@ async function answer(opts: {
       throw err;
     });
     if (res.status === 429) {
-      // The provider's own limit (it may be lower than ours).
-      const after = Number(res.headers.get('retry-after'));
+      // The provider's own limit (it may be lower than ours): a short wait, then try again.
+      const text = await res.text().catch(() => '');
+      const info = readLimitError(text);
+      const header = Number(res.headers.get('retry-after'));
+      const waitMs = Number.isFinite(header) && header > 0 ? Math.ceil(header * 1000) : info.waitMs;
+      if (waitMs && waitMs <= 10_000 && waits < 2 && deadline - Date.now() > waitMs + 8000) {
+        waits++;
+        await new Promise((r) => setTimeout(r, waitMs + 250));
+        round--;
+        continue;
+      }
+      const sec = waitMs ? Math.ceil(waitMs / 1000) : 0;
       return {
-        reply: `Your AI provider says it's busy (too many requests). Ask again in ${Number.isFinite(after) && after > 0 ? `about ${Math.ceil(after)} seconds` : 'a minute'}.${
+        reply: `${
+          info.perMinute && info.limit
+            ? `Your AI provider’s plan allows ${info.limit.toLocaleString('en-US')} tokens a minute for “${model}”, and they’re used up for now.`
+            : 'Your AI provider says it’s busy (too many requests).'
+        } Ask again in ${sec ? `about ${sec} seconds` : 'a minute'}${info.perMinute ? ', or pick a model with a higher limit in the Model menu' : ''}.${
           ctx.proposals.length ? ' The changes below were ready before that.' : ''
         }`,
         proposals: ctx.proposals,
       };
+    }
+    if (res.status === 413 || res.status === 400 || res.status === 422) {
+      // "Request too large": learn the limit, shrink once, and try again.
+      const text = await res.clone().text().catch(() => '');
+      if (res.status === 413 || /too large|reduce your message|context length|maximum context/i.test(text)) {
+        const info = readLimitError(text);
+        const budget = Math.floor((info.limit ?? Math.max(2000, (toolTokens + estimateTokens(messages)) / 2)) * BUDGET_SHARE);
+        learnedBudgets.set(budgetKey, Math.min(learnedBudgets.get(budgetKey) ?? Infinity, budget));
+        if (!sizeRetried && fitToBudget(messages, toolTokens, budget)) {
+          sizeRetried = true;
+          round--;
+          continue;
+        }
+        throw new AssistantError(tooBigMessage(model, info.limit, toolTokens + estimateTokens(messages)));
+      }
     }
     if (!res.ok) {
       const text = (await res.text().catch(() => '')).slice(0, 300);
