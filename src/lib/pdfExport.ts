@@ -229,7 +229,6 @@ function writeLog(w: Writer, campaign: Campaign, log: TestLog): void {
       label: 'Module / Release',
       value: `${log.moduleName || campaign.moduleName || '—'} · ${log.releaseVersion || campaign.releaseVersion || '—'}`,
     },
-    {label: 'Priority', value: log.priority},
     {
       label: 'Designed by',
       value: `${log.testDesignedBy || log.testerName} (${log.testDesignedDate || log.date})`,

@@ -30,7 +30,6 @@ const FIELD_LABEL: Record<CaseField, string> = {
   module: 'Module',
   steps: 'Steps',
   expected: 'Expected result',
-  priority: 'Priority',
   details: 'Notes',
   assignee: 'Tester (name)',
   quote: 'Quote from document',
@@ -362,8 +361,7 @@ export function ImportCasesModal({
               <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap font-mono text-[11px]">{QAT_JSON_EXAMPLE}</pre>
               <p className="mt-2">
                 Required: <code>format</code>, and for each case <code>caseId</code> and <code>title</code>. Optional:{' '}
-                <code>module</code>, <code>steps</code> (a list), <code>expected</code>, <code>priority</code> (High, Medium or
-                Low), <code>assignee</code> (a tester’s exact name), and for checking against a document{' '}
+                <code>module</code>, <code>steps</code> (a list), <code>expected</code>, <code>assignee</code> (a tester’s exact name), and for checking against a document{' '}
                 <code>document</code>, <code>totalCases</code> and a <code>quote</code> per case. Any other key is refused.
               </p>
             </details>

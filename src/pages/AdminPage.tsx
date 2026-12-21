@@ -34,7 +34,6 @@ import {DeleteCampaignModal} from '../components/DeleteCampaignModal.tsx';
 import {GoogleSheetSyncBar} from '../components/GoogleSheetSyncBar.tsx';
 import {
   TestCaseFilterBar,
-  type PriorityFilter,
   type ResultFilter,
   type SeverityFilter,
 } from '../components/TestCaseFilterBar.tsx';
@@ -92,9 +91,6 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>(() =>
     readChoice('severity', ['all', 'Critical', 'Major', 'Minor', 'Improvement', 'None'] as const, 'all'),
   );
-  const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>(() =>
-    readChoice('priority', ['all', 'High', 'Medium', 'Low'] as const, 'all'),
-  );
   const [testerFilter, setTesterFilter] = useState(() => readParam('tester') ?? 'all');
   const [moduleFilter, setModuleFilter] = useState(() => readParam('module') ?? 'all');
   // One lifecycle filter: In review / Finalized / Fix needed. Legacy URL
@@ -119,13 +115,13 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       q: search.trim() || null,
       result: resultFilter === 'all' ? null : resultFilter,
       severity: severityFilter === 'all' ? null : severityFilter,
-      priority: priorityFilter === 'all' ? null : priorityFilter,
+      priority: null, // clears ?priority= from older links (Priority was removed)
       tester: testerFilter === 'all' ? null : testerFilter,
       module: moduleFilter === 'all' ? null : moduleFilter,
       review: reviewFilter === 'auto' ? null : reviewFilter,
       page: logsPage > 1 ? String(logsPage) : null,
     });
-  }, [activeSection, search, resultFilter, severityFilter, priorityFilter, testerFilter, moduleFilter, reviewFilter, logsPage]);
+  }, [activeSection, search, resultFilter, severityFilter, testerFilter, moduleFilter, reviewFilter, logsPage]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [previewLog, setPreviewLog] = useState<TestLog | null>(null);
   const [commentDraft, setCommentDraft] = useState('');
@@ -245,7 +241,6 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       (l) =>
         (resultFilter === 'all' || l.testResult === resultFilter) &&
         (severityFilter === 'all' || l.severity === severityFilter) &&
-        (priorityFilter === 'all' || l.priority === priorityFilter) &&
         (testerFilter === 'all' || l.testerId === testerFilter) &&
         (moduleFilter === 'all' || (l.moduleName || '') === moduleFilter),
     );
@@ -259,8 +254,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
         (l.projectName || '').toLowerCase().includes(q) ||
         l.description.toLowerCase().includes(q) ||
         l.severity.toLowerCase().includes(q) ||
-        l.testResult.toLowerCase().includes(q) ||
-        l.priority.toLowerCase().includes(q),
+        l.testResult.toLowerCase().includes(q),
     );
   }, [
     campaign,
@@ -268,7 +262,6 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     effectiveReviewFilter,
     resultFilter,
     severityFilter,
-    priorityFilter,
     testerFilter,
     moduleFilter,
   ]);
@@ -567,7 +560,6 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       'Test Execution date',
       'Pre-condition',
       'Dependencies',
-      'Test Priority',
       'Test Case#',
       'Test Title',
       'Test Summary',
@@ -601,7 +593,6 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       esc(l.date),
       esc(l.prerequisite),
       esc(l.dependencies || ''),
-      esc(l.priority),
       esc(l.testCaseId),
       esc(l.testTitle || ''),
       esc(l.description),
@@ -1134,11 +1125,6 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                 setSeverityFilter(v);
                 setLogsPage(1);
               }}
-              priority={priorityFilter}
-              onPriority={(v) => {
-                setPriorityFilter(v);
-                setLogsPage(1);
-              }}
               testers={campaign.testers.map((t) => ({id: t.id, name: t.name}))}
               testerId={testerFilter}
               onTester={(v) => {
@@ -1155,7 +1141,6 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                 setSearch('');
                 setResultFilter('all');
                 setSeverityFilter('all');
-                setPriorityFilter('all');
                 setTesterFilter('all');
                 setModuleFilter('all');
                 setLogsPage(1);
@@ -2036,7 +2021,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 text-xs mb-4">
+            <div className="grid grid-cols-2 gap-3 text-xs mb-4">
               <div className="p-2.5 rounded-lg border border-slate-200">
                 <div className="text-slate-500 font-semibold">
                   Pre-condition
@@ -2049,14 +2034,6 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                 <div className="text-slate-500 font-semibold">Dependencies</div>
                 <div className="text-slate-900 mt-0.5">
                   {previewLog.dependencies || 'NA'}
-                </div>
-              </div>
-              <div className="p-2.5 rounded-lg border border-slate-200">
-                <div className="text-slate-500 font-semibold">
-                  Test Priority
-                </div>
-                <div className="text-slate-900 font-semibold mt-0.5">
-                  {previewLog.priority}
                 </div>
               </div>
             </div>

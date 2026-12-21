@@ -142,7 +142,7 @@ function RowList({row}: {row: QatRow}) {
     ['Done today', row.done, 'text-emerald-700'],
     ['What left', row.leftToDo, row.leftToDo ? 'text-amber-700' : undefined],
     ['Waiting', row.waiting, row.waiting ? 'text-amber-700' : undefined],
-    ['Pass / Fail', `${row.pass} / ${row.fail}`],
+    ['Pass / Fail / Impr.', `${row.pass} / ${row.fail} / ${row.improvement}`],
     ['Pts Earned', row.points],
   ];
   return (

@@ -39,7 +39,6 @@ const FIELD_LABELS: Array<{key: keyof VisibleFieldsConfig; label: string}> = [
   {key: 'designedMeta', label: 'Designed By & Date'},
   {key: 'prerequisite', label: 'Pre-condition'},
   {key: 'dependencies', label: 'Dependencies'},
-  {key: 'priority', label: 'Test Priority'},
   {key: 'testTitle', label: 'Test Title'},
   {key: 'steps', label: 'Test Steps'},
   {key: 'inputs', label: 'Test Data'},
@@ -652,7 +651,7 @@ export function SettingsPage({campaignId, onNavigate}: SettingsPageProps) {
                 <span className="text-xs">{qatDoneWhenLogged ? 'When logged' : 'When approved'}</span>
               </button>
               <p className="text-[11px] text-slate-500 mt-1.5">
-                QAT Done, Pass/Fail counts, % Completion and Carried Forward follow this basis.
+                QAT Done, Own Cases, Pass/Fail/Improvement, % Completion and Carried Forward follow this basis.
                 Off (default): a case counts as done only once its log is approved. On: being
                 logged counts as done right away — approval stays separate and still releases
                 the points into standings and payouts. A log you send back for a fix drops

@@ -1,13 +1,11 @@
 import {Filter, X} from 'lucide-react';
-import type {TestPriority, TestResult, TestSeverity} from '../types/testpool.ts';
+import type {TestResult, TestSeverity} from '../types/testpool.ts';
 
 export type ResultFilter = 'all' | TestResult;
 export type SeverityFilter = 'all' | TestSeverity;
-export type PriorityFilter = 'all' | TestPriority;
 export type ReviewFilter = 'all' | 'pending' | 'approved' | 'rejected' | 'changes';
 
 const SEVERITIES: TestSeverity[] = ['Critical', 'Major', 'Minor', 'Improvement', 'None'];
-const PRIORITIES: TestPriority[] = ['High', 'Medium', 'Low'];
 const REVIEWS: Array<[ReviewFilter, string]> = [
   ['approved', 'Finalized'],
   ['pending', 'In review'],
@@ -26,8 +24,6 @@ interface Props {
   severity: SeverityFilter;
   onSeverity: (v: SeverityFilter) => void;
   /** Optional extra filters — rendered only when their handler is passed. */
-  priority?: PriorityFilter;
-  onPriority?: (v: PriorityFilter) => void;
   review?: ReviewFilter;
   onReview?: (v: ReviewFilter) => void;
   testers?: Array<{id: string; name: string}>;
@@ -45,7 +41,7 @@ interface Props {
 
 /**
  * Search + structured filters for test-case (log) lists: result, severity,
- * and optionally priority, review state, tester, module or campaign.
+ * and optionally review state, tester, module or campaign.
  * Only the selects whose handler is passed are shown.
  */
 export function TestCaseFilterBar(p: Props) {
@@ -53,7 +49,6 @@ export function TestCaseFilterBar(p: Props) {
     p.search.trim() !== '' ||
     p.result !== 'all' ||
     p.severity !== 'all' ||
-    (p.onPriority && p.priority !== 'all') ||
     (p.onReview && p.review !== 'all') ||
     (p.onTester && p.testerId !== 'all') ||
     (p.onModule && p.module !== 'all') ||
@@ -95,21 +90,6 @@ export function TestCaseFilterBar(p: Props) {
           </option>
         ))}
       </select>
-      {p.onPriority && (
-        <select
-          value={p.priority}
-          onChange={(e) => p.onPriority?.(e.target.value as PriorityFilter)}
-          aria-label="Filter by priority"
-          className={selectClass}
-        >
-          <option value="all">All priorities</option>
-          {PRIORITIES.map((x) => (
-            <option key={x} value={x}>
-              {x} priority
-            </option>
-          ))}
-        </select>
-      )}
       {p.onReview && (
         <select
           value={p.review}

@@ -1,6 +1,6 @@
 import type {Campaign, CampaignSummary} from '../types/testpool.ts';
-import {addDaysToDateStr, formatCurrencyExact, getLocalDateString, isLogCounted} from './calculate.ts';
-import {LOG_STAGE_LABEL, isLogSubmitted, logStage, makeKeyOfLog, qatLogDay, qatRowsForDay} from './qat.ts';
+import {addDaysToDateStr, calculateLogXp, formatCurrencyExact, getLocalDateString} from './calculate.ts';
+import {LOG_STAGE_LABEL, type QatLedgerLog, logStage, qatLedger, qatRowsForDays} from './qat.ts';
 
 /** Header of the QAT tab (and the QAT CSV in the campaign bundle). One canonical order everywhere. */
 export const QAT_SHEET_HEADER = [
@@ -17,6 +17,7 @@ export const QAT_SHEET_HEADER = [
   'Carried Forward',
   'Pass Count',
   'Fail Count',
+  'Improvement Count',
   'Remark',
   'Pts Earned',
   'Percentage Completion',
@@ -24,10 +25,20 @@ export const QAT_SHEET_HEADER = [
 
 /** Every campaign day so far (or to the end), one row per tester per day. */
 export function buildQatRows(campaign: Campaign, today: string = getLocalDateString()): (string | number)[][] {
-  const last = campaign.endDate && campaign.endDate < today ? campaign.endDate : today;
+  // The server syncs on UTC, which can be a day behind the team's clock just
+  // after midnight: never stop before the newest log or assignment.
+  const latest = [
+    today,
+    ...campaign.logs.map((l) => l.date),
+    ...Object.values(campaign.assignments ?? {}).flatMap((a) => (a?.tasks ?? []).map((t) => t.assignedOn ?? '')),
+  ].reduce((a, b) => (b > a ? b : a));
+  const last = campaign.endDate && campaign.endDate < latest ? campaign.endDate : latest;
   const rows: (string | number)[][] = [QAT_SHEET_HEADER];
-  for (let d = campaign.startDate, n = 0; d <= last && n < 400; d = addDaysToDateStr(d, 1), n++) {
-    for (const r of qatRowsForDay(campaign, d)) {
+  const days: string[] = [];
+  for (let d = campaign.startDate, n = 0; d <= last && n < 400; d = addDaysToDateStr(d, 1), n++) days.push(d);
+  const byDay = qatRowsForDays(campaign, days);
+  for (const d of days) {
+    for (const r of byDay.get(d) ?? []) {
       rows.push([
         d,
         r.name,
@@ -42,6 +53,7 @@ export function buildQatRows(campaign: Campaign, today: string = getLocalDateStr
         r.carriedForward,
         r.pass,
         r.fail,
+        r.improvement,
         r.remark,
         r.points,
         r.completion === null ? '' : `${r.completion}%`,
@@ -54,66 +66,71 @@ export function buildQatRows(campaign: Campaign, today: string = getLocalDateStr
 /** Every imported or assigned test case with who has it and where it stands. */
 export function buildCaseRows(campaign: Campaign): (string | number)[][] {
   const rows: (string | number)[][] = [
-    ['Case ID', 'Title', 'Module', 'Priority', 'Tester', 'Assigned On', 'Source', 'Source document', 'Checked against document', 'Quote from document', 'Status', 'Done On', 'Log #'],
+    ['Case ID', 'Title', 'Module', 'Tester', 'Assigned On', 'Source', 'Source document', 'Checked against document', 'Quote from document', 'Status', 'Result', 'Done On', 'Log #'],
   ];
+  const whenLogged = campaign.qatDoneWhenLogged === true;
   for (const t of campaign.testers) {
-    const tasks = campaign.assignments?.[t.id]?.tasks ?? [];
-    if (!tasks.length) continue;
-    const mine = campaign.logs
-      .filter((l) => l.testerId === t.id)
-      .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
-    // Same lookup as the QAT sheet, saved task.logId links included, so this
-    // tab and the QAT tab never disagree on whether a case is done.
-    const keyOf = makeKeyOfLog(tasks);
-    for (const task of tasks) {
+    if (t.role === 'admin') continue;
+    // The QAT ledger: the same lookup and the same day as the QAT tab, so a
+    // case is Done here exactly when, and on the day, QAT counts it.
+    const L = qatLedger(campaign, t.id);
+    for (const task of L.tasks) {
       const key = `task:${task.id}`;
-      const logs = mine.filter((l) => keyOf(l) === key);
-      const done = logs.find((l) => isLogCounted(l));
-      const waiting = logs.find((l) => l.reviewStatus === 'pending');
-      const sent = logs.find((l) => l.reviewStatus === 'changes');
-      // Status follows the campaign's QAT counting setting: with
-      // qatDoneWhenLogged a submitted case is already Done (approval shown
-      // alongside) unless it was sent back for a fix; otherwise Done means
-      // approved, as before.
-      const firstSubmitted = logs.find(isLogSubmitted);
-      const whenLogged = campaign.qatDoneWhenLogged === true;
-      const status = whenLogged
-        ? done
-          ? 'Done — approved'
-          : waiting
-            ? 'Done — in review'
-            : sent
-              ? 'Sent back'
-              : 'To do'
-        : done
-          ? 'Done'
-          : waiting
-            ? 'Waiting review'
-            : sent
-              ? 'Sent back'
-              : 'To do';
-      const doneLog = whenLogged ? firstSubmitted : done;
+      const done = L.done.get(key);
+      const approved = L.approved.get(key);
+      const mine = L.logs.filter((e) => e.key === key);
+      const waiting = mine.find((e) => e.log.reviewStatus === 'pending');
+      const sent = mine.find((e) => e.log.reviewStatus === 'changes');
+      const status = done
+        ? whenLogged
+          ? approved
+            ? 'Done — approved'
+            : 'Done — in review'
+          : 'Done'
+        : waiting
+          ? 'Waiting review'
+          : sent
+            ? 'Sent back'
+            : 'To do';
+      const record = campaign.importHistory?.find((r) => r.id === task.importId);
       rows.push([
         task.caseId || '',
         task.title,
         task.module || '',
-        task.priority || '',
         t.name,
         task.assignedOn || campaign.startDate,
         task.source === 'import' ? 'Imported' : 'Assigned',
-        campaign.importHistory?.find((r) => r.id === task.importId)?.document ?? '',
-        (() => {
-          const r = campaign.importHistory?.find((x) => x.id === task.importId);
-          return r ? (r.verified ? 'Yes' : 'No') : '';
-        })(),
+        record?.document ?? '',
+        record ? (record.verified ? 'Yes' : 'No') : '',
         task.quote ?? '',
         status,
-        doneLog ? qatLogDay(campaign, tasks, keyOf, doneLog) : '',
-        (doneLog ?? waiting ?? sent)?.testCaseId || '',
+        done?.result ?? '',
+        done?.day ?? '',
+        (done?.log ?? waiting?.log ?? sent?.log)?.testCaseId || '',
       ]);
     }
   }
   return rows;
+}
+
+/** What a log counts as in QAT, for the Logs tab. */
+function qatRoleLabel(e: QatLedgerLog | undefined, result: string): string {
+  switch (e?.role) {
+    case 'done':
+      return `QAT Done — ${result}`;
+    case 'own':
+      return `Own case — ${result}`;
+    case 'repeat':
+      return 'Repeat — case already counted';
+    case 'waiting':
+      return 'Waiting review — not counted yet';
+    case 'sentBack':
+      return 'Sent back — not counted';
+    case 'rejected':
+      return 'Rejected — not counted';
+    default:
+      return 'Not in QAT (admin)';
+  }
 }
 
 /**
@@ -135,7 +152,7 @@ export function buildSheetValues(campaign: Campaign, summary: CampaignSummary) {
       'Tester',
       'Role',
       'Days Logged',
-      'Cases Logged',
+      'Approved Logs',
       'Total Points',
       `Daily Allowance (${campaign.currency})`,
       'Share %',
@@ -166,6 +183,12 @@ export function buildSheetValues(campaign: Campaign, summary: CampaignSummary) {
     a.createdAt.localeCompare(b.createdAt),
   );
   const latestLog = sortedLogs[sortedLogs.length - 1];
+  // Each log's QAT day and what it counts as, from the same ledger as the QAT tab.
+  const ledgerByLog = new Map<string, QatLedgerLog>();
+  for (const t of campaign.testers) {
+    if (t.role === 'admin') continue;
+    for (const e of qatLedger(campaign, t.id).logs) ledgerByLog.set(e.log.id, e);
+  }
   const customFields = campaign.customFields ?? [];
 
   const logRows: (string | number)[][] = [
@@ -198,9 +221,6 @@ export function buildSheetValues(campaign: Campaign, summary: CampaignSummary) {
       '',
       'Campaign Config:',
       `v${campaign.version ?? 1}`,
-      '',
-      'Test Priority:',
-      'See row',
     ],
     [
       '',
@@ -222,6 +242,8 @@ export function buildSheetValues(campaign: Campaign, summary: CampaignSummary) {
       'Actual Result',
       'Status',
       'Review Status',
+      'QAT Day',
+      'Counts in QAT as',
       'Module Name',
       'Release Version',
       'Test Designed by',
@@ -230,7 +252,6 @@ export function buildSheetValues(campaign: Campaign, summary: CampaignSummary) {
       'Test Execution date',
       'Pre-condition',
       'Dependencies',
-      'Test Priority',
       'Severity',
       'Duplicate',
       'Points',
@@ -251,6 +272,8 @@ export function buildSheetValues(campaign: Campaign, summary: CampaignSummary) {
       l.actualOutput,
       l.testResult,
       LOG_STAGE_LABEL[logStage(l)],
+      ledgerByLog.get(l.id)?.day ?? '',
+      qatRoleLabel(ledgerByLog.get(l.id), l.testResult === 'Pass' ? 'Pass' : l.severity === 'Improvement' ? 'Improvement' : 'Fail'),
       l.moduleName || campaign.moduleName || '',
       l.releaseVersion || campaign.releaseVersion || '',
       l.testDesignedBy || l.testerName,
@@ -259,10 +282,9 @@ export function buildSheetValues(campaign: Campaign, summary: CampaignSummary) {
       l.date,
       l.prerequisite,
       l.dependencies || '',
-      l.priority,
       l.severity,
       l.isDuplicate ? 'YES' : 'NO',
-      l.xp,
+      calculateLogXp(l.testResult, l.severity, l.isDuplicate, campaign.pointsConfig, l.manualXp),
       [
         l.screenshotUrl || '',
         ...((l.evidenceFiles || []).slice(1).map((f) =>
@@ -315,6 +337,8 @@ export function buildSheetValues(campaign: Campaign, summary: CampaignSummary) {
     ['Evidence required for Pass cases', campaign.requireEvidenceForPass === false ? 'No (optional for Pass)' : 'Yes'],
     ['QAT Done counts', campaign.qatDoneWhenLogged === true ? 'When logged' : 'When approved'],
     ['QAT Pts Earned counts', campaign.qatPointsWhenSubmitted === true ? 'When submitted (not final)' : 'When approved'],
+    ['QAT Pass / Fail / Improvement', 'Per case: each case in QAT Done or Own Cases, by its counting log. They add up to QAT Done + Own Cases each day'],
+    ['QAT days', 'Work dated before the start counts on day one, after the end on the last day; the Logs tab shows each log’s QAT Day'],
   ];
 
   return {payoutsRows, logRows, rulesRows, qatRows: buildQatRows(campaign), caseRows: buildCaseRows(campaign)};

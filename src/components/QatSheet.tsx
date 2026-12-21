@@ -47,9 +47,10 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
       cf: t.cf + r.carriedForward,
       pass: t.pass + r.pass,
       fail: t.fail + r.fail,
+      imp: t.imp + r.improvement,
       pts: t.pts + r.points,
     }),
-    {qat: 0, bf: 0, add: 0, av: 0, done: 0, cf: 0, pass: 0, fail: 0, pts: 0},
+    {qat: 0, bf: 0, add: 0, av: 0, done: 0, cf: 0, pass: 0, fail: 0, imp: 0, pts: 0},
   );
   const assignedAll = rows.reduce((n, r) => n + r.qatCount, 0);
 
@@ -69,10 +70,10 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
 
   function exportCsv() {
     const head = ['QAT Name', 'QAT Count', 'Brought Forward', 'Additions', 'Available', 'Logged', 'Waiting', 'QAT Done', 'Own Cases', 'Carried Forward',
-      ...(showPF ? ['Pass Count', 'Fail Count'] : []), 'Remark', 'Pts Earned', 'Percentage Completion'];
+      ...(showPF ? ['Pass Count', 'Fail Count', 'Improvement Count'] : []), 'Remark', 'Pts Earned', 'Percentage Completion'];
     const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
     const lines = [head, ...rows.map((r) => [r.name, r.qatCount, r.broughtForward, r.additions, r.available, r.logged, r.waiting, r.done, r.extras, r.carriedForward,
-      ...(showPF ? [r.pass, r.fail] : []), r.remark, r.points, r.completion === null ? '' : `${r.completion}%`])];
+      ...(showPF ? [r.pass, r.fail, r.improvement] : []), r.remark, r.points, r.completion === null ? '' : `${r.completion}%`])];
     const blob = new Blob([lines.map((l) => l.map(esc).join(',')).join('\n')], {type: 'text/csv'});
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -115,7 +116,7 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
           <div className="mt-2 flex flex-col gap-2">
             <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
               <input type="checkbox" className="accent-emerald-600" checked={showPF} disabled={busy} onChange={() => void act({action: 'toggle_qat_passfail'})} />
-              Pass &amp; Fail columns
+              Pass, Fail &amp; Improvement columns
             </label>
             <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600" title="Their own cases are numbered OWN-001… and never count toward QAT Done or %.">
               <input type="checkbox" className="accent-emerald-600" checked={campaign.allowOwnCases !== false} disabled={busy} onChange={() => void act({action: 'toggle_own_cases'})} />
@@ -149,7 +150,7 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
               <th className={th} title={campaign.qatDoneWhenLogged === true ? 'Assigned cases logged (done) up to this day' : 'Assigned cases finalized (approved) up to this day'}>Done so far</th>
               <th className={th} title={campaign.qatDoneWhenLogged === true ? 'Assigned cases logged today (own cases shown underneath)' : 'Assigned cases finalized today (own cases shown underneath)'}>Done today</th>
               <th className={th} title="Total − Done so far: simply what is left to do">What left</th>
-              {showPF && <th className={th}>Pass / Fail</th>}
+              {showPF && <th className={th} title="Each case counted today (Done + own) by its result: Pass / Fail / Improvement. They add up to Done today + own.">Pass / Fail / Impr.</th>}
               <th className="py-2.5 px-3 text-left">Remark</th>
               <th className={th}>Pts Earned</th>
               <th className={th}>% Complete</th>
@@ -172,10 +173,12 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
                 </td>
                 <td className={`${td} ${r.leftToDo ? 'text-amber-700 font-semibold' : ''}`}>{r.leftToDo}</td>
                 {showPF && (
-                  <td className={td} title={`${r.pass} passes · ${r.fail} fails (${campaign.qatDoneWhenLogged === true ? 'logged' : 'approved'} today)`}>
+                  <td className={td} title={`${r.pass} passed · ${r.fail} failed · ${r.improvement} improvements, of the ${r.done + r.extras} cases counted today`}>
                     <span className="text-emerald-700">{r.pass}</span>
                     <span className="text-slate-400"> / </span>
                     <span className="text-rose-700">{r.fail}</span>
+                    <span className="text-slate-400"> / </span>
+                    <span className="text-sky-700">{r.improvement}</span>
                   </td>
                 )}
                 <td className="py-2.5 px-3 min-w-[130px]">
@@ -248,8 +251,10 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
               {showPF && (
                 <td className={td}>
                   <span className="text-emerald-700">{total.pass}</span>
-                  <span className="text-slate-400"> / </span>
-                  <span className="text-rose-700">{total.fail}</span>
+                    <span className="text-slate-400"> / </span>
+                    <span className="text-rose-700">{total.fail}</span>
+                    <span className="text-slate-400"> / </span>
+                    <span className="text-sky-700">{total.imp}</span>
                 </td>
               )}
               <td />
@@ -265,7 +270,7 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
           {campaign.qatDoneWhenLogged === true
             ? `Waiting logs already count as Done${campaign.qatPointsWhenSubmitted === true ? ' and their submitted points count in Pts (not final)' : ''} — approving them finalizes their points. Review them under Test Cases & Points → Waiting.`
-            : 'Waiting logs don’t count toward Done, Pass, Fail or Pts until approved — review them under Test Cases & Points → Waiting.'}
+            : 'Waiting logs don’t count toward Done, Pass/Fail/Improvement or Pts until approved — review them under Test Cases & Points → Waiting.'}
         </p>
       )}
       {rows.some((r) => r.extras > 0) && (

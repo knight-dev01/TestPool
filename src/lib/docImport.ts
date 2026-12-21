@@ -10,7 +10,6 @@ export interface ImportedCase {
   module?: string;
   steps?: string;
   expected?: string;
-  priority?: string;
   details?: string;
   /** Tester's name, from a file that says who tests each case. */
   assignee?: string;
@@ -231,12 +230,12 @@ export const QAT_JSON_EXAMPLE = `{
       "module": "Login",
       "steps": ["Open the app", "Enter a valid email and password", "Tap Sign in"],
       "expected": "The home screen opens",
-      "priority": "High",
       "assignee": "Kemi Adeyemi"
     }
   ]
 }`;
 
+// "priority" is still accepted so older AI outputs import, but ignored: Priority was removed (v1.46.0).
 const CASE_KEYS = ['caseId', 'title', 'quote', 'module', 'steps', 'expected', 'priority', 'assignee'] as const;
 
 
@@ -247,7 +246,6 @@ export interface ParsedCasesJson {
   document: string;
   totalCases: number;
 }
-const PRIORITIES = ['High', 'Medium', 'Low'];
 
 export class CasesJsonError extends Error {
   constructor(public problems: string[]) {
@@ -336,12 +334,6 @@ export function parseCasesJsonFull(text: string): ParsedCasesJson {
       } else problems.push(`${name}: "steps" must be text or a list of text.`);
       if (steps.length > 1200) problems.push(`${name}: "steps" is longer than 1200 characters.`);
     }
-    let priority = '';
-    if (o.priority !== undefined && o.priority !== null) {
-      if (typeof o.priority !== 'string' || !PRIORITIES.includes(o.priority)) {
-        problems.push(`${name}: "priority" must be "High", "Medium" or "Low".`);
-      } else priority = o.priority;
-    }
     if (caseId) {
       // A case is its ID + title + module: a document may reuse one ID (even
       // one title) for different tests, e.g. Login under Web and under Mobile.
@@ -357,7 +349,6 @@ export function parseCasesJsonFull(text: string): ParsedCasesJson {
       ...(module ? {module} : {}),
       ...(steps ? {steps} : {}),
       ...(expected ? {expected} : {}),
-      ...(priority ? {priority} : {}),
       ...(assignee ? {assignee} : {}),
       ...(quote ? {quote} : {}),
     });
@@ -452,7 +443,6 @@ const GUESS: [CaseField, RegExp][] = [
   ['module', /module|feature|area|component|screen/i],
   ['steps', /step|procedure|action/i],
   ['expected', /expect/i],
-  ['priority', /priority|severity/i],
 ];
 
 /** Best guess of which field each column is. */
@@ -510,7 +500,6 @@ Rules:
 - "module", "steps", "expected" (optional): keep the document's wording. "steps" is a list, one step per item.
   If the same ID (or the same ID and title) appears more than once for different tests, give each its "module":
   the section, screen, platform or feature heading it sits under, so TestPool can tell them apart.
-- "priority" (optional): exactly "High", "Medium" or "Low".
 - "assignee" (optional): ${
     testerNames.length
       ? `only if the document says who tests the case, or you are asked to share the cases out. Use one of these exact names: ${testerNames.map((n) => `"${n}"`).join(', ')}.`

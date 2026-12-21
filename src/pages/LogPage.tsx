@@ -73,7 +73,6 @@ import type {
   Campaign,
   TestLog,
   TesterStanding,
-  TestPriority,
   TestResult,
   TestSeverity,
 } from '../types/testpool.ts';
@@ -107,14 +106,13 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
 
   const [prerequisite, setPrerequisite] = useState('');
   const [dependencies, setDependencies] = useState('');
-  const [priority, setPriority] = useState<TestPriority>('Medium');
 
   const [testCaseId, setTestCaseId] = useState('');
   const [testTitle, setTestTitle] = useState('');
   const [description, setDescription] = useState('');
   // Task picked from "Assigned to you" (prefills the form, marks it done).
   const [assignedTask, setAssignedTask] = useState(() => takeTaskForLog(campaignId));
-  // The case's own fields (ID, title, steps, expected, module, priority) are
+  // The case's own fields (ID, title, steps, expected, module) are
   // locked, so they always win over a restored draft or an earlier case.
   // `fresh`: a new case was just picked, so clear what the last one left.
   function applyAssignedTask(task: AssignedTask, fresh: boolean) {
@@ -124,10 +122,6 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     if (task.steps || fresh) setSteps(task.steps || '');
     if (task.expected || fresh) setExpectedOutput(task.expected || '');
     if (task.module) setModuleName(task.module);
-    const p = (task.priority || '').toLowerCase();
-    if (p.startsWith('h')) setPriority('High' as TestPriority);
-    else if (p.startsWith('l')) setPriority('Low' as TestPriority);
-    else if (p.startsWith('m') || fresh) setPriority('Medium' as TestPriority);
   }
   const [steps, setSteps] = useState('');
   const [inputs, setInputs] = useState('');
@@ -273,8 +267,6 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
       if (str('date')) setDate(str('date')!);
       if (str('prerequisite')) setPrerequisite(str('prerequisite')!);
       if (str('dependencies')) setDependencies(str('dependencies')!);
-      if (str('priority') === 'High' || str('priority') === 'Low' || str('priority') === 'Medium')
-        setPriority(str('priority') as TestPriority);
       if (str('testCaseId')) setTestCaseId(str('testCaseId')!);
       if (str('testTitle')) setTestTitle(str('testTitle')!);
       if (str('description')) setDescription(str('description')!);
@@ -328,7 +320,6 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
           date,
           prerequisite,
           dependencies,
-          priority,
           testCaseId,
           testTitle,
           description,
@@ -362,7 +353,6 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
     date,
     prerequisite,
     dependencies,
-    priority,
     testCaseId,
     testTitle,
     description,
@@ -630,7 +620,6 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
         dependencies: dependencies.trim(),
         testTitle: testTitle.trim(),
         description: description.trim(),
-        priority,
         prerequisite: prerequisite.trim(),
         steps: steps.trim(),
         inputs: inputs.trim(),
@@ -1202,9 +1191,9 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
               </div>
             </div>
 
-            {/* Pre-condition, Dependencies, Test Priority */}
-            {(vf.prerequisite || vf.dependencies !== false || vf.priority) && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            {/* Pre-condition, Dependencies */}
+            {(vf.prerequisite || vf.dependencies !== false) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {vf.prerequisite && (
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -1235,26 +1224,6 @@ export function LogPage({campaignId, onNavigate}: LogPageProps) {
                   </div>
                 )}
 
-                {vf.priority && (
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Test Priority
-                    </label>
-                    <select
-                      value={priority}
-                      disabled={Boolean(assignedTask?.priority)}
-                      title={assignedTask?.priority ? 'Set by the assigned case' : undefined}
-                      onChange={(e) =>
-                        setPriority(e.target.value as TestPriority)
-                      }
-                      className={`${inputClass} font-semibold`}
-                    >
-                      <option value="High">High</option>
-                      <option value="Medium">Medium</option>
-                      <option value="Low">Low</option>
-                    </select>
-                  </div>
-                )}
               </div>
             )}
 
@@ -1968,7 +1937,7 @@ function FoldInMiniWindow({fold, children}: {fold: boolean; children: React.Reac
   return (
     <details className="group rounded-xl border border-slate-200 bg-slate-50">
       <summary className="min-h-[40px] px-3 flex items-center justify-between text-xs font-semibold text-slate-700 cursor-pointer list-none">
-        Details: project, dates, priority (filled in for you)
+        Details: project, dates, pre-condition (filled in for you)
         <span className="text-slate-400 group-open:rotate-180 transition-transform">▾</span>
       </summary>
       <div className="p-3 pt-0 space-y-5">{children}</div>

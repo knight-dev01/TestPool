@@ -750,8 +750,12 @@ function logCountDay(l) {
 function isLogSubmitted(l) {
   return l.reviewStatus === "pending" || isLogCounted(l);
 }
+function clampToCampaign(c, d) {
+  if (d < c.startDate) return c.startDate;
+  return c.endDate && d > c.endDate ? c.endDate : d;
+}
 function assignedDay(c, assignedOn) {
-  return assignedOn && assignedOn > c.startDate ? assignedOn : c.startDate;
+  return clampToCampaign(c, assignedOn && assignedOn > c.startDate ? assignedOn : c.startDate);
 }
 var norm = (v) => v.trim().toLowerCase().replace(/\s+/g, " ");
 function matchAssignedTask(log, tasks, claimedTaskIds = /* @__PURE__ */ new Set()) {
@@ -785,95 +789,107 @@ function makeKeyOfLog(tasks) {
   for (const task of tasks) if (task.logId) linkedTaskByLogId.set(task.logId, task.id);
   return (l) => linkedTaskByLogId.has(l.id) ? `task:${linkedTaskByLogId.get(l.id)}` : caseKeyOf(l, tasks);
 }
-function firstDoneByCase(logs, tasks, keyOf = (l) => caseKeyOf(l, tasks)) {
-  const byCase = /* @__PURE__ */ new Map();
-  for (const l of [...logs].sort((a, b) => logCountDay(a).localeCompare(logCountDay(b)) || a.createdAt.localeCompare(b.createdAt))) {
-    const key = keyOf(l);
-    if (!byCase.has(key)) byCase.set(key, { date: logCountDay(l), log: l });
-  }
-  return byCase;
-}
-function effectiveDoneDate(key, f, tasks, c) {
-  if (!key.startsWith("task:")) return f.date;
-  const task = tasks.find((t) => t.id === key.slice(5));
-  if (!task) return f.date;
-  const floor = assignedDay(c, task.assignedOn);
-  const d = f.date < floor ? floor : f.date;
-  return c.endDate && d > c.endDate ? c.endDate : d;
-}
 function qatLogDay(c, tasks, keyOf, l) {
   const k = keyOf(l);
-  if (k.startsWith("task:")) return effectiveDoneDate(k, { date: logCountDay(l) }, tasks, c);
   const d = logCountDay(l);
-  return c.endDate && d > c.endDate ? c.endDate : d;
+  if (k.startsWith("task:")) {
+    const task = tasks.find((t) => t.id === k.slice(5));
+    if (task) {
+      const floor = assignedDay(c, task.assignedOn);
+      return clampToCampaign(c, d < floor ? floor : d);
+    }
+  }
+  return clampToCampaign(c, d);
+}
+function qatResultOf(l) {
+  if (l.testResult === "Pass") return "Pass";
+  return l.severity === "Improvement" ? "Improvement" : "Fail";
+}
+function countsAsDone(c, l) {
+  return c.qatDoneWhenLogged === true ? isLogSubmitted(l) : isLogCounted(l);
+}
+function countsForPoints(c, l) {
+  return c.qatPointsWhenSubmitted === true ? isLogSubmitted(l) : isLogCounted(l);
+}
+function qatLedger(c, testerId) {
+  const tasks = c.assignments?.[testerId]?.tasks ?? [];
+  const caseKeyOfLog = makeKeyOfLog(tasks);
+  const keyOf = (l) => {
+    const k = caseKeyOfLog(l);
+    return k === "title:" ? `log:${l.id}` : k;
+  };
+  const sorted = c.logs.filter((l) => l.testerId === testerId).sort((a, b) => logCountDay(a).localeCompare(logCountDay(b)) || a.createdAt.localeCompare(b.createdAt));
+  const done = /* @__PURE__ */ new Map();
+  const approved = /* @__PURE__ */ new Map();
+  const logs = sorted.map((log) => {
+    const key = keyOf(log);
+    const assigned = key.startsWith("task:");
+    const day = qatLogDay(c, tasks, keyOf, log);
+    const entry = { key, assigned, day, log, result: qatResultOf(log) };
+    if (isLogCounted(log) && !approved.has(key)) approved.set(key, entry);
+    let role;
+    if (log.reviewStatus === "rejected") role = "rejected";
+    else if (log.reviewStatus === "changes") role = "sentBack";
+    else if (countsAsDone(c, log)) {
+      role = done.has(key) ? "repeat" : assigned ? "done" : "own";
+      if (!done.has(key)) done.set(key, entry);
+    } else role = "waiting";
+    return { log, key, assigned, day, role };
+  });
+  for (const e of logs) if (e.role === "waiting" && done.has(e.key)) e.role = "repeat";
+  return { tasks, keyOf, logs, done, approved };
+}
+function qatRowFromLedger(c, t, L, day) {
+  const notes = c.qatNotes?.[t.id] ?? {};
+  const extraUpTo = (d) => Object.entries(notes).reduce((n, [k, v]) => k <= d ? n + (v.additions ?? 0) : n, 0);
+  const assignedUpTo = (d) => L.tasks.filter((x) => assignedDay(c, x.assignedOn) <= d).length + extraUpTo(d);
+  const cases = [...L.done.values()];
+  const doneUpTo = (d) => cases.filter((x) => x.assigned && x.day <= d).length;
+  const casesToday = cases.filter((x) => x.day === day);
+  const done = casesToday.filter((x) => x.assigned).length;
+  const waiting = new Set(
+    L.logs.filter((e) => e.assigned && e.log.reviewStatus === "pending" && e.day <= day).filter((e) => {
+      const a = L.approved.get(e.key);
+      return !(a && a.day <= day);
+    }).map((e) => e.key)
+  ).size;
+  const prev = addDaysToDateStr(day, -1);
+  const broughtForward = day <= c.startDate ? 0 : Math.max(0, assignedUpTo(prev) - doneUpTo(prev));
+  const additions = assignedUpTo(day) - (day <= c.startDate ? 0 : assignedUpTo(prev));
+  const available = broughtForward + additions;
+  const qatCount = assignedUpTo(day);
+  const doneToDate = doneUpTo(day);
+  return {
+    testerId: t.id,
+    name: t.name,
+    qatCount,
+    broughtForward,
+    additions,
+    available,
+    done,
+    carriedForward: Math.max(0, available - done),
+    pass: casesToday.filter((x) => x.result === "Pass").length,
+    fail: casesToday.filter((x) => x.result === "Fail").length,
+    improvement: casesToday.filter((x) => x.result === "Improvement").length,
+    remark: notes[day]?.remark ?? "",
+    points: L.logs.filter((e) => e.day === day && countsForPoints(c, e.log)).reduce((n, e) => n + calculateLogXp(e.log.testResult, e.log.severity, e.log.isDuplicate, c.pointsConfig, e.log.manualXp), 0),
+    completion: qatCount > 0 ? Math.min(100, Math.round(doneToDate / qatCount * 100)) : null,
+    extras: casesToday.filter((x) => !x.assigned).length,
+    doneToDate,
+    leftToDo: Math.max(0, qatCount - doneToDate),
+    waiting,
+    logged: L.logs.filter((e) => e.day === day && e.role !== "rejected").length
+  };
+}
+function qatTesters(c) {
+  return c.testers.filter((t) => t.role !== "admin");
 }
 function qatRowsForDay(c, day) {
-  return c.testers.filter((t) => t.role !== "admin").map((t) => {
-    const tasks = c.assignments?.[t.id]?.tasks ?? [];
-    const notes = c.qatNotes?.[t.id] ?? {};
-    const extraUpTo = (d) => Object.entries(notes).reduce((n, [k, v]) => k <= d ? n + (v.additions ?? 0) : n, 0);
-    const assignedUpTo = (d) => tasks.filter((x) => assignedDay(c, x.assignedOn) <= d).length + extraUpTo(d);
-    const myLogs = c.logs.filter((l) => l.testerId === t.id);
-    const approved = myLogs.filter((l) => isLogCounted(l));
-    const submitted = myLogs.filter(isLogSubmitted);
-    const doneSource = c.qatDoneWhenLogged === true ? submitted : approved;
-    const pointsSource = c.qatPointsWhenSubmitted === true ? submitted : approved;
-    const keyOfLog = makeKeyOfLog(tasks);
-    const firsts = firstDoneByCase(doneSource, tasks, keyOfLog);
-    const approvedFirsts = firstDoneByCase(approved, tasks, keyOfLog);
-    const isAssigned = (k) => k.startsWith("task:");
-    const effFirsts = new Map(
-      [...firsts.entries()].map(([k, f]) => [k, { ...f, date: effectiveDoneDate(k, f, tasks, c) }])
-    );
-    const effApprovedFirsts = new Map(
-      [...approvedFirsts.entries()].map(([k, f]) => [k, { ...f, date: effectiveDoneDate(k, f, tasks, c) }])
-    );
-    const doneUpTo = (d) => [...effFirsts.entries()].filter(([k, f]) => f.date <= d && isAssigned(k)).length;
-    const doneOn = [...effFirsts.entries()].filter(([, f]) => f.date === day);
-    const doneAssignedOn = doneOn.filter(([k]) => isAssigned(k)).length;
-    const countDayOf = (l) => qatLogDay(c, tasks, keyOfLog, l);
-    const waitingKeys = new Set(
-      myLogs.filter((l) => l.reviewStatus === "pending" && countDayOf(l) <= day).map((l) => keyOfLog(l)).filter((k) => {
-        if (!isAssigned(k)) return false;
-        const task = tasks.find((x) => x.id === k.slice(5));
-        if (task && assignedDay(c, task.assignedOn) > day) return false;
-        const f = effApprovedFirsts.get(k);
-        return !(f && f.date <= day);
-      })
-    );
-    const prev = addDaysToDateStr(day, -1);
-    const broughtForward = day <= c.startDate ? 0 : Math.max(0, assignedUpTo(prev) - doneUpTo(prev));
-    const additions = assignedUpTo(day) - (day <= c.startDate ? 0 : assignedUpTo(prev));
-    const available = broughtForward + additions;
-    const done = doneAssignedOn;
-    const dayLogs = doneSource.filter((l) => countDayOf(l) === day);
-    const pointsDayLogs = pointsSource.filter((l) => countDayOf(l) === day);
-    const qatCount = assignedUpTo(day);
-    return {
-      testerId: t.id,
-      name: t.name,
-      qatCount,
-      broughtForward,
-      additions,
-      available,
-      done,
-      carriedForward: Math.max(0, available - done),
-      pass: dayLogs.filter((l) => l.testResult === "Pass" && !l.isDuplicate).length,
-      fail: dayLogs.filter((l) => l.testResult === "Fail" && !l.isDuplicate && l.severity !== "Improvement").length,
-      remark: notes[day]?.remark ?? "",
-      points: pointsDayLogs.reduce(
-        (n, l) => n + calculateLogXp(l.testResult, l.severity, l.isDuplicate, c.pointsConfig, l.manualXp),
-        0
-      ),
-      completion: qatCount > 0 ? Math.min(100, Math.round(doneUpTo(day) / qatCount * 100)) : null,
-      extras: doneOn.filter(([k]) => !isAssigned(k)).length,
-      doneToDate: doneUpTo(day),
-      /** Cases still to do: assigned so far minus done so far (never below 0). */
-      leftToDo: Math.max(0, qatCount - doneUpTo(day)),
-      waiting: waitingKeys.size,
-      logged: myLogs.filter((l) => l.reviewStatus !== "rejected" && countDayOf(l) === day).length
-    };
-  });
+  return qatTesters(c).map((t) => qatRowFromLedger(c, t, qatLedger(c, t.id), day));
+}
+function qatRowsForDays(c, days) {
+  const ledgers = qatTesters(c).map((t) => ({ t, L: qatLedger(c, t.id) }));
+  return new Map(days.map((d) => [d, ledgers.map(({ t, L }) => qatRowFromLedger(c, t, L, d))]));
 }
 function passesLeftToday(c, testerId, day) {
   const tasks = c.assignments?.[testerId]?.tasks ?? [];
@@ -907,7 +923,6 @@ var DEFAULT_POINTS_CONFIG = {
 };
 var DEFAULT_VISIBLE_FIELDS = {
   scenarioId: true,
-  priority: true,
   prerequisite: true,
   steps: true,
   inputs: true,
@@ -1983,15 +1998,24 @@ var QAT_SHEET_HEADER = [
   "Carried Forward",
   "Pass Count",
   "Fail Count",
+  "Improvement Count",
   "Remark",
   "Pts Earned",
   "Percentage Completion"
 ];
 function buildQatRows(campaign, today = getLocalDateString()) {
-  const last = campaign.endDate && campaign.endDate < today ? campaign.endDate : today;
+  const latest = [
+    today,
+    ...campaign.logs.map((l) => l.date),
+    ...Object.values(campaign.assignments ?? {}).flatMap((a) => (a?.tasks ?? []).map((t) => t.assignedOn ?? ""))
+  ].reduce((a, b) => b > a ? b : a);
+  const last = campaign.endDate && campaign.endDate < latest ? campaign.endDate : latest;
   const rows = [QAT_SHEET_HEADER];
-  for (let d = campaign.startDate, n = 0; d <= last && n < 400; d = addDaysToDateStr(d, 1), n++) {
-    for (const r of qatRowsForDay(campaign, d)) {
+  const days = [];
+  for (let d = campaign.startDate, n = 0; d <= last && n < 400; d = addDaysToDateStr(d, 1), n++) days.push(d);
+  const byDay = qatRowsForDays(campaign, days);
+  for (const d of days) {
+    for (const r of byDay.get(d) ?? []) {
       rows.push([
         d,
         r.name,
@@ -2006,6 +2030,7 @@ function buildQatRows(campaign, today = getLocalDateString()) {
         r.carriedForward,
         r.pass,
         r.fail,
+        r.improvement,
         r.remark,
         r.points,
         r.completion === null ? "" : `${r.completion}%`
@@ -2016,44 +2041,57 @@ function buildQatRows(campaign, today = getLocalDateString()) {
 }
 function buildCaseRows(campaign) {
   const rows = [
-    ["Case ID", "Title", "Module", "Priority", "Tester", "Assigned On", "Source", "Source document", "Checked against document", "Quote from document", "Status", "Done On", "Log #"]
+    ["Case ID", "Title", "Module", "Tester", "Assigned On", "Source", "Source document", "Checked against document", "Quote from document", "Status", "Result", "Done On", "Log #"]
   ];
+  const whenLogged = campaign.qatDoneWhenLogged === true;
   for (const t of campaign.testers) {
-    const tasks = campaign.assignments?.[t.id]?.tasks ?? [];
-    if (!tasks.length) continue;
-    const mine = campaign.logs.filter((l) => l.testerId === t.id).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
-    const keyOf = makeKeyOfLog(tasks);
-    for (const task of tasks) {
+    if (t.role === "admin") continue;
+    const L = qatLedger(campaign, t.id);
+    for (const task of L.tasks) {
       const key = `task:${task.id}`;
-      const logs = mine.filter((l) => keyOf(l) === key);
-      const done = logs.find((l) => isLogCounted(l));
-      const waiting = logs.find((l) => l.reviewStatus === "pending");
-      const sent = logs.find((l) => l.reviewStatus === "changes");
-      const firstSubmitted = logs.find(isLogSubmitted);
-      const whenLogged = campaign.qatDoneWhenLogged === true;
-      const status = whenLogged ? done ? "Done \u2014 approved" : waiting ? "Done \u2014 in review" : sent ? "Sent back" : "To do" : done ? "Done" : waiting ? "Waiting review" : sent ? "Sent back" : "To do";
-      const doneLog = whenLogged ? firstSubmitted : done;
+      const done = L.done.get(key);
+      const approved = L.approved.get(key);
+      const mine = L.logs.filter((e) => e.key === key);
+      const waiting = mine.find((e) => e.log.reviewStatus === "pending");
+      const sent = mine.find((e) => e.log.reviewStatus === "changes");
+      const status = done ? whenLogged ? approved ? "Done \u2014 approved" : "Done \u2014 in review" : "Done" : waiting ? "Waiting review" : sent ? "Sent back" : "To do";
+      const record = campaign.importHistory?.find((r) => r.id === task.importId);
       rows.push([
         task.caseId || "",
         task.title,
         task.module || "",
-        task.priority || "",
         t.name,
         task.assignedOn || campaign.startDate,
         task.source === "import" ? "Imported" : "Assigned",
-        campaign.importHistory?.find((r) => r.id === task.importId)?.document ?? "",
-        (() => {
-          const r = campaign.importHistory?.find((x) => x.id === task.importId);
-          return r ? r.verified ? "Yes" : "No" : "";
-        })(),
+        record?.document ?? "",
+        record ? record.verified ? "Yes" : "No" : "",
         task.quote ?? "",
         status,
-        doneLog ? qatLogDay(campaign, tasks, keyOf, doneLog) : "",
-        (doneLog ?? waiting ?? sent)?.testCaseId || ""
+        done?.result ?? "",
+        done?.day ?? "",
+        (done?.log ?? waiting?.log ?? sent?.log)?.testCaseId || ""
       ]);
     }
   }
   return rows;
+}
+function qatRoleLabel(e, result) {
+  switch (e?.role) {
+    case "done":
+      return `QAT Done \u2014 ${result}`;
+    case "own":
+      return `Own case \u2014 ${result}`;
+    case "repeat":
+      return "Repeat \u2014 case already counted";
+    case "waiting":
+      return "Waiting review \u2014 not counted yet";
+    case "sentBack":
+      return "Sent back \u2014 not counted";
+    case "rejected":
+      return "Rejected \u2014 not counted";
+    default:
+      return "Not in QAT (admin)";
+  }
 }
 function buildSheetValues(campaign, summary) {
   const sharingMode = campaign.sharingMode || "auto";
@@ -2064,7 +2102,7 @@ function buildSheetValues(campaign, summary) {
       "Tester",
       "Role",
       "Days Logged",
-      "Cases Logged",
+      "Approved Logs",
       "Total Points",
       `Daily Allowance (${campaign.currency})`,
       "Share %",
@@ -2092,6 +2130,11 @@ function buildSheetValues(campaign, summary) {
     (a, b) => a.createdAt.localeCompare(b.createdAt)
   );
   const latestLog = sortedLogs[sortedLogs.length - 1];
+  const ledgerByLog = /* @__PURE__ */ new Map();
+  for (const t of campaign.testers) {
+    if (t.role === "admin") continue;
+    for (const e of qatLedger(campaign, t.id).logs) ledgerByLog.set(e.log.id, e);
+  }
   const customFields = campaign.customFields ?? [];
   const logRows = [
     [
@@ -2122,10 +2165,7 @@ function buildSheetValues(campaign, summary) {
       campaign.releaseVersion || latestLog?.releaseVersion || "v1.0",
       "",
       "Campaign Config:",
-      `v${campaign.version ?? 1}`,
-      "",
-      "Test Priority:",
-      "See row"
+      `v${campaign.version ?? 1}`
     ],
     [
       "",
@@ -2147,6 +2187,8 @@ function buildSheetValues(campaign, summary) {
       "Actual Result",
       "Status",
       "Review Status",
+      "QAT Day",
+      "Counts in QAT as",
       "Module Name",
       "Release Version",
       "Test Designed by",
@@ -2155,7 +2197,6 @@ function buildSheetValues(campaign, summary) {
       "Test Execution date",
       "Pre-condition",
       "Dependencies",
-      "Test Priority",
       "Severity",
       "Duplicate",
       "Points",
@@ -2176,6 +2217,8 @@ function buildSheetValues(campaign, summary) {
       l.actualOutput,
       l.testResult,
       LOG_STAGE_LABEL[logStage(l)],
+      ledgerByLog.get(l.id)?.day ?? "",
+      qatRoleLabel(ledgerByLog.get(l.id), l.testResult === "Pass" ? "Pass" : l.severity === "Improvement" ? "Improvement" : "Fail"),
       l.moduleName || campaign.moduleName || "",
       l.releaseVersion || campaign.releaseVersion || "",
       l.testDesignedBy || l.testerName,
@@ -2184,10 +2227,9 @@ function buildSheetValues(campaign, summary) {
       l.date,
       l.prerequisite,
       l.dependencies || "",
-      l.priority,
       l.severity,
       l.isDuplicate ? "YES" : "NO",
-      l.xp,
+      calculateLogXp(l.testResult, l.severity, l.isDuplicate, campaign.pointsConfig, l.manualXp),
       [
         l.screenshotUrl || "",
         ...(l.evidenceFiles || []).slice(1).map(
@@ -2232,7 +2274,9 @@ function buildSheetValues(campaign, summary) {
     ["Pass Pts", p.pass],
     ["Evidence required for Pass cases", campaign.requireEvidenceForPass === false ? "No (optional for Pass)" : "Yes"],
     ["QAT Done counts", campaign.qatDoneWhenLogged === true ? "When logged" : "When approved"],
-    ["QAT Pts Earned counts", campaign.qatPointsWhenSubmitted === true ? "When submitted (not final)" : "When approved"]
+    ["QAT Pts Earned counts", campaign.qatPointsWhenSubmitted === true ? "When submitted (not final)" : "When approved"],
+    ["QAT Pass / Fail / Improvement", "Per case: each case in QAT Done or Own Cases, by its counting log. They add up to QAT Done + Own Cases each day"],
+    ["QAT days", "Work dated before the start counts on day one, after the end on the last day; the Logs tab shows each log\u2019s QAT Day"]
   ];
   return { payoutsRows, logRows, rulesRows, qatRows: buildQatRows(campaign), caseRows: buildCaseRows(campaign) };
 }
@@ -2319,7 +2363,7 @@ async function writeCampaignToSpreadsheet(spreadsheetId, token, campaign, summar
     {
       method: "POST",
       headers: { ...auth, "Content-Type": "application/json" },
-      body: JSON.stringify({ ranges: tabs.map((t) => tabRange(t, "A:Z")) })
+      body: JSON.stringify({ ranges: tabs.map((t) => tabRange(t, "A:AZ")) })
     }
   );
   if (!clearRes.ok) {
@@ -2366,7 +2410,7 @@ async function writeTabsToSpreadsheet(spreadsheetId, token, tabs) {
   const clear = await fetch(`${base}/values:batchClear`, {
     method: "POST",
     headers: { ...auth, "Content-Type": "application/json" },
-    body: JSON.stringify({ ranges: tabs.map((t) => tabRange(t.title, "A:Z")) })
+    body: JSON.stringify({ ranges: tabs.map((t) => tabRange(t.title, "A:AZ")) })
   });
   if (!clear.ok) throw new Error(`Could not clear the sheet before writing (${clear.status}).`);
   const write = await fetch(`${base}/values:batchUpdate`, {
@@ -4365,7 +4409,6 @@ function redactOthersLogs(logs, testers, viewerUid) {
       scenarioId: "",
       testCaseId: "",
       description: "",
-      priority: log.priority,
       prerequisite: "",
       steps: "",
       inputs: "",
@@ -4645,7 +4688,6 @@ function sanitizeVisibleFields(raw, fallback) {
   if (!raw) return fallback;
   return {
     scenarioId: typeof raw.scenarioId === "boolean" ? raw.scenarioId : fallback.scenarioId,
-    priority: typeof raw.priority === "boolean" ? raw.priority : fallback.priority,
     prerequisite: typeof raw.prerequisite === "boolean" ? raw.prerequisite : fallback.prerequisite,
     steps: typeof raw.steps === "boolean" ? raw.steps : fallback.steps,
     inputs: typeof raw.inputs === "boolean" ? raw.inputs : fallback.inputs,
@@ -6446,11 +6488,10 @@ function createApiApp() {
               ...clip(r.module, 80) ? { module: clip(r.module, 80) } : {},
               ...clip(r.steps, 1200) ? { steps: clip(r.steps, 1200) } : {},
               ...clip(r.expected, 600) ? { expected: clip(r.expected, 600) } : {},
-              ...clip(r.priority, 20) ? { priority: clip(r.priority, 20) } : {},
               ...clip(r.details, 600) ? { details: clip(r.details, 600) } : {},
               ...clip(r.quote, 300) ? { quote: clip(r.quote, 300) } : {}
             };
-            const differs = (t) => (t.module || "") !== (wording.module || "") || (t.steps || "") !== (wording.steps || "") || (t.expected || "") !== (wording.expected || "") || (t.priority || "") !== (wording.priority || "") || (t.details || "") !== (wording.details || "") || (t.quote || "") !== (wording.quote || "");
+            const differs = (t) => (t.module || "") !== (wording.module || "") || (t.steps || "") !== (wording.steps || "") || (t.expected || "") !== (wording.expected || "") || (t.details || "") !== (wording.details || "") || (t.quote || "") !== (wording.quote || "");
             const moduleKey = normTitle(clip(r.module, 80));
             const exact = idKey ? existing.find(
               (e) => e.baseId === idKey && e.titleKey === titleKey && sameModule(e.moduleKey, moduleKey)
@@ -6813,10 +6854,6 @@ function createApiApp() {
           if (linkedCase.steps) body.steps = linkedCase.steps;
           if (linkedCase.expected) body.expectedOutput = linkedCase.expected;
           if (linkedCase.module) body.moduleName = linkedCase.module;
-          const pr = (linkedCase.priority || "").toLowerCase();
-          if (pr.startsWith("h")) body.priority = "High";
-          else if (pr.startsWith("m")) body.priority = "Medium";
-          else if (pr.startsWith("l")) body.priority = "Low";
         }
         const usesDocCaseIds = Object.values(record.assignments ?? {}).some((a) => (a?.tasks ?? []).some((t) => t.caseId));
         if (!linkedCase && usesDocCaseIds && record.allowOwnCases === false) {
@@ -6991,10 +7028,6 @@ function createApiApp() {
         const severity = allowedSeverities.includes(
           body.severity
         ) ? body.severity : testResult === "Pass" ? "None" : "Minor";
-        const allowedPriorities = ["High", "Medium", "Low"];
-        const priority = allowedPriorities.includes(
-          body.priority
-        ) ? body.priority : "Medium";
         const xp = calculateLogXp(
           testResult,
           severity,
@@ -7036,7 +7069,6 @@ function createApiApp() {
           testCaseId,
           testTitle: String(body.testTitle || "").trim().slice(0, 120),
           description,
-          priority,
           prerequisite: String(body.prerequisite || "").trim().slice(0, 400),
           steps: String(body.steps || "").trim().slice(0, 1200),
           inputs: String(body.inputs || "").trim().slice(0, 400),
@@ -7871,7 +7903,6 @@ function createApiApp() {
           ...done?.module ? { module: done.module } : {},
           ...done?.steps ? { steps: done.steps } : {},
           ...done?.expected ? { expected: done.expected } : {},
-          ...done?.priority ? { priority: done.priority } : {},
           // Keep where it came from and any "already done" request.
           ...done?.importId ? { importId: done.importId } : {},
           ...done?.quote ? { quote: done.quote } : {},

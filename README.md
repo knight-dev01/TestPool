@@ -81,8 +81,8 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
   first and moves them to the Drive trash.
 - **QAT sheet** (*Admin Console → QAT Sheet*). One sheet per day, worked out for you from assigned
   cases and approved logs: QAT count, brought forward, additions, available, done, carried forward,
-  pass, fail/bugs, remark, points and % completion, with totals and CSV export. Admins can add a
-  remark or extra cases, and hide the pass/fail columns. Testers see their own numbers.
+  pass, fail, improvement (per case), remark, points and % completion, with totals and CSV export. Admins can add a
+  remark or extra cases, and hide the pass/fail/improvement columns. Testers see their own numbers.
 - **Import.** Upload a Word (.docx), Excel (.xlsx) or CSV file with a test case table, match the
   columns, and share the cases out evenly, all to one tester, or per case. For documents without a
   table, copy the ready-made prompt into any AI with the document and paste back the JSON it returns.
@@ -115,7 +115,7 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
       {"caseId": "TC-001", "title": "Log in with a valid email",
        "quote": "TC-001 Log in with a valid email and password", "module": "Login",
        "steps": ["Open the app", "Enter email and password", "Tap Sign in"],
-       "expected": "The home screen opens", "priority": "High", "assignee": "Kemi Adeyemi"}
+       "expected": "The home screen opens", "assignee": "Kemi Adeyemi"}
     ]
   }
   ```
@@ -129,7 +129,13 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
 - **Activity by day.** The campaign's Activity shows one day at a time, 10 entries a page, with
   earlier/later days and a date picker. Submissions are read from the logs, so every day stays.
 - **Google Sheet.** Besides Payouts, Logs and Rules, the sheet has **QAT** (one row per tester per
-  day) and **Test cases** (each case, its tester and status).
+  day) and **Test cases** (each case, its tester, status, result and QAT day). The Logs tab shows each
+  log's **QAT Day** and what it **counts in QAT as** (QAT Done, Own case, Repeat, Waiting, Sent back,
+  Rejected), so every QAT number can be traced to log rows.
+- **One QAT ledger.** Every QAT number — the sheet, testers' own view, the Assigned card, the admin's
+  badges and every Google Sheet tab — comes from one ledger per tester (`qatLedger` in
+  `src/lib/qat.ts`). Pass, Fail and Improvement are counted per case, so they add up to QAT Done +
+  Own Cases every day; Logged = QAT Done + Own Cases + repeats + logs not counted yet.
 - **Campaign bundle.** *Everything (.zip)* — offered prominently once a campaign ends — downloads
   payouts, logs, the daily QAT sheet, test cases, activity, evidence links (files stay in Drive), the
   submissions PDF and the raw campaign data.
@@ -140,7 +146,7 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
   Turn it off and Pass logs may be sent with no Drive file/link (and no "what the evidence
   shows" note); Fail/Bug logs always need evidence.
 - **QAT counting basis.** Settings → *Done counts when logged* and *Points count when
-  submitted* (both off by default = approved only). On, QAT Done/Pass/Fail/% count a case at
+  submitted* (both off by default = approved only). On, QAT Done/Pass/Fail/Improvement/% count a case at
   submission and QAT Pts counts submitted points (provisional); a log sent back for a fix
   drops out until the tester replies. Approval still makes points final, and standings/payouts always count approved logs only.
 - **Time taken.** Each log records the time from opening the form to submitting. Testers can't see

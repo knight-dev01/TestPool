@@ -14,7 +14,6 @@ export const DEFAULT_POINTS_CONFIG: PointsConfig = {
 
 export const DEFAULT_VISIBLE_FIELDS: VisibleFieldsConfig = {
   scenarioId: true,
-  priority: true,
   prerequisite: true,
   steps: true,
   inputs: true,

@@ -117,7 +117,7 @@ export async function writeCampaignToSpreadsheet(
     {
       method: 'POST',
       headers: {...auth, 'Content-Type': 'application/json'},
-      body: JSON.stringify({ranges: tabs.map((t) => tabRange(t, 'A:Z'))}),
+      body: JSON.stringify({ranges: tabs.map((t) => tabRange(t, 'A:AZ'))}),
     },
   );
   if (!clearRes.ok) {
@@ -174,7 +174,7 @@ export async function writeTabsToSpreadsheet(
   const clear = await fetch(`${base}/values:batchClear`, {
     method: 'POST',
     headers: {...auth, 'Content-Type': 'application/json'},
-    body: JSON.stringify({ranges: tabs.map((t) => tabRange(t.title, 'A:Z'))}),
+    body: JSON.stringify({ranges: tabs.map((t) => tabRange(t.title, 'A:AZ'))}),
   });
   if (!clear.ok) throw new Error(`Could not clear the sheet before writing (${clear.status}).`);
   const write = await fetch(`${base}/values:batchUpdate`, {

@@ -97,7 +97,6 @@ import {
   type SharingMode,
   type TestLog,
   type TesterInfo,
-  type TestPriority,
   type TestResult,
   type TestSeverity,
   type VisibleFieldsConfig,
@@ -1244,7 +1243,6 @@ function redactOthersLogs(
           scenarioId: '',
           testCaseId: '',
           description: '',
-          priority: log.priority,
           prerequisite: '',
           steps: '',
           inputs: '',
@@ -1600,8 +1598,6 @@ function sanitizeVisibleFields(
       typeof raw.scenarioId === 'boolean'
         ? raw.scenarioId
         : fallback.scenarioId,
-    priority:
-      typeof raw.priority === 'boolean' ? raw.priority : fallback.priority,
     prerequisite:
       typeof raw.prerequisite === 'boolean'
         ? raw.prerequisite
@@ -3975,7 +3971,6 @@ export function createApiApp(): Express {
               ...(clip(r.module, 80) ? {module: clip(r.module, 80)} : {}),
               ...(clip(r.steps, 1200) ? {steps: clip(r.steps, 1200)} : {}),
               ...(clip(r.expected, 600) ? {expected: clip(r.expected, 600)} : {}),
-              ...(clip(r.priority, 20) ? {priority: clip(r.priority, 20)} : {}),
               ...(clip(r.details, 600) ? {details: clip(r.details, 600)} : {}),
               ...(clip(r.quote, 300) ? {quote: clip(r.quote, 300)} : {}),
             };
@@ -3983,7 +3978,6 @@ export function createApiApp(): Express {
               (t.module || '') !== (wording.module || '') ||
               (t.steps || '') !== (wording.steps || '') ||
               (t.expected || '') !== (wording.expected || '') ||
-              (t.priority || '') !== (wording.priority || '') ||
               (t.details || '') !== (wording.details || '') ||
               (t.quote || '') !== (wording.quote || '');
 
@@ -4438,10 +4432,6 @@ export function createApiApp(): Express {
           if (linkedCase.steps) body.steps = linkedCase.steps;
           if (linkedCase.expected) body.expectedOutput = linkedCase.expected;
           if (linkedCase.module) body.moduleName = linkedCase.module;
-          const pr = (linkedCase.priority || '').toLowerCase();
-          if (pr.startsWith('h')) body.priority = 'High';
-          else if (pr.startsWith('m')) body.priority = 'Medium';
-          else if (pr.startsWith('l')) body.priority = 'Low';
         }
         // Campaigns with imported case IDs number testers' own cases separately (OWN-001…).
         const usesDocCaseIds = Object.values(record.assignments ?? {}).some((a) => (a?.tasks ?? []).some((t) => t.caseId));
@@ -4666,13 +4656,6 @@ export function createApiApp(): Express {
             ? 'None'
             : 'Minor';
 
-        const allowedPriorities: TestPriority[] = ['High', 'Medium', 'Low'];
-        const priority: TestPriority = allowedPriorities.includes(
-          body.priority as TestPriority,
-        )
-          ? (body.priority as TestPriority)
-          : 'Medium';
-
         const xp = calculateLogXp(
           testResult,
           severity,
@@ -4731,7 +4714,6 @@ export function createApiApp(): Express {
           testCaseId,
           testTitle: String(body.testTitle || '').trim().slice(0, 120),
           description,
-          priority,
           prerequisite: String(body.prerequisite || '').trim().slice(0, 400),
           steps: String(body.steps || '').trim().slice(0, 1200),
           inputs: String(body.inputs || '').trim().slice(0, 400),
@@ -5724,7 +5706,6 @@ export function createApiApp(): Express {
             ...(done?.module ? {module: done.module} : {}),
             ...(done?.steps ? {steps: done.steps} : {}),
             ...(done?.expected ? {expected: done.expected} : {}),
-            ...(done?.priority ? {priority: done.priority} : {}),
             // Keep where it came from and any "already done" request.
             ...(done?.importId ? {importId: done.importId} : {}),
             ...(done?.quote ? {quote: done.quote} : {}),

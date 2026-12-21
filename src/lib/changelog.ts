@@ -10,6 +10,17 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.46.0',
+    title: 'One QAT Ledger: Every Number Matches, Pass / Fail / Improvement Per Case',
+    highlights: [
+      'Every QAT number now comes from one ledger per tester: the QAT sheet, testers’ own QAT view, the Assigned card, the admin’s per-tester badges and the Google Sheet’s QAT, Test cases and Logs tabs. They can no longer disagree.',
+      'Pass, Fail and Improvement are counted per case: each case in QAT Done or Own Cases falls in one column, by the result of the log that counted it (a Fail with severity Improvement is an Improvement). They add up to QAT Done + Own Cases every day. Extra bugs on the same case still earn points.',
+      'The Logs tab shows each log’s QAT Day and what it counts in QAT as (QAT Done, Own case, Repeat, Waiting, Sent back, Rejected), so each day’s Logged, Done, Own Cases and Pts can be traced row by row. The Test cases tab gains a Result column.',
+      'Edge cases fixed: work dated before the campaign start (early testing) now counts on day one instead of vanishing; cases assigned after the campaign end count on the last day; own cases logged after the end sit on the same day in every column; own cases without a title are no longer merged; the Google Sheet no longer misses the newest day just after midnight.',
+      'Test Priority is removed: from the log form, filters, imports (a “priority” key in AI JSON is ignored), sheets, CSV and PDFs. Severity and points are unchanged.',
+    ],
+  },
+  {
     version: 'v1.45.3',
     title: 'Sent-Back Logs No Longer Count as Done',
     highlights: [

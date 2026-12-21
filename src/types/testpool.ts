@@ -89,7 +89,8 @@ export interface PointsConfig {
 
 export interface VisibleFieldsConfig {
   scenarioId: boolean;
-  priority: boolean;
+  /** Legacy: Test Priority was removed (v1.46.0); ignored. */
+  priority?: boolean;
   prerequisite: boolean;
   steps: boolean;
   inputs: boolean;
@@ -185,7 +186,8 @@ export interface TestLog {
   testCaseId: string; // Test Case#
   testTitle?: string; // Test Title
   description: string; // Test Summary
-  priority: TestPriority; // Test Priority
+  /** Legacy: Test Priority was removed (v1.46.0). Old logs may still carry it; never shown or collected. */
+  priority?: TestPriority;
   prerequisite: string; // Pre-condition
   steps: string;
   /** Assigned task this log completes, if any. */
@@ -291,6 +293,7 @@ export interface AssignedTask {
   module?: string;
   steps?: string;
   expected?: string;
+  /** Legacy: Priority was removed (v1.46.0); older imported cases may carry it, never shown. */
   priority?: string;
   /** The import this case came from (Campaign.importHistory). */
   importId?: string;
@@ -360,7 +363,7 @@ export interface Campaign {
    */
   requireEvidenceForPass?: boolean;
   /**
-   * QAT Done (and Pass/Fail counts) count a case when its log is submitted,
+   * QAT Done (and Pass/Fail/Improvement) count a case when its log is submitted,
    * not only once approved; a log sent back for a fix drops out until it's
    * resubmitted. Unset/false = legacy (approved/finalized only).
    */
