@@ -89,6 +89,46 @@ export async function listProviderModels(config: AssistantConfig): Promise<Provi
   return unique;
 }
 
+/**
+ * Some models think at length before answering unless told not to: Qwen 3
+ * ("/no_think") and NVIDIA Nemotron ("detailed thinking off"). Poolie's
+ * questions don't need it, and it is the usual cause of slow answers.
+ */
+export function thinkingOff(model: string): {before: Json[]; suffix: string} {
+  if (/nemotron/i.test(model)) return {before: [{role: 'system', content: 'detailed thinking off'}], suffix: '\n/no_think'};
+  if (/qwen-?3/i.test(model)) return {before: [], suffix: '\n/no_think'};
+  return {before: [], suffix: ''};
+}
+
+const slowMessage = (model: string, seconds: number) =>
+  `The AI model “${model}” didn't answer within ${seconds} seconds. It may be busy, or a slow “thinking” model. Tap “Test speed” in ${ASSISTANT_NAME}'s Model menu to find a faster one, or use another provider. The instant answers still work.`;
+
+/** A tiny request to time a model: how many seconds to answer "OK". */
+export async function pingModel(config: AssistantConfig, model: string): Promise<{seconds: number}> {
+  const t0 = Date.now();
+  const off = thinkingOff(model);
+  try {
+    const res = await fetch(`${config.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', ...(config.apiKey ? {Authorization: `Bearer ${config.apiKey}`} : {})},
+      body: JSON.stringify({
+        model,
+        messages: [...off.before, {role: 'system', content: `Reply with the single word OK.${off.suffix}`}, {role: 'user', content: 'Ping'}],
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (res.status === 429) throw new AssistantError('The provider says it is busy (too many requests). Try again in a minute.');
+    if (!res.ok) throw new AssistantError(`The provider refused this model (${res.status}): ${(await res.text().catch(() => '')).slice(0, 200)}`);
+    await res.json();
+  } catch (err) {
+    if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      throw new AssistantError(`No answer within 30 seconds: too slow for ${ASSISTANT_NAME}.`);
+    }
+    throw err;
+  }
+  return {seconds: Math.round((Date.now() - t0) / 100) / 10};
+}
+
 /** Takes one slot of the shared per-minute budget; refused when it's full. */
 export type RateGate = () => Promise<{ok: boolean; retryAfterMs: number}>;
 
@@ -490,7 +530,8 @@ async function answer(opts: {
     .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
     .slice(-30)
     .map((m) => ({role: m.role, content: m.content.slice(0, 60_000)}));
-  const messages: Json[] = [{role: 'system', content: systemPrompt(ctx, opts.adminName)}, ...history];
+  const off = thinkingOff(model);
+  const messages: Json[] = [...off.before, {role: 'system', content: systemPrompt(ctx, opts.adminName) + off.suffix}, ...history];
 
   const maxCalls = opts.config.maxCallsPerQuestion || 6;
   const limited = (sec: number) => ({
@@ -514,6 +555,7 @@ async function answer(opts: {
     // The last allowed request must answer in words, with what it has found.
     const last = round === maxCalls - 1;
     stats.requests++;
+    const startedAt = Date.now();
     const res = await fetch(`${opts.config.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
@@ -529,6 +571,11 @@ async function answer(opts: {
         tool_choice: last ? 'none' : 'auto',
       }),
       signal: AbortSignal.timeout(left),
+    }).catch((err: unknown) => {
+      if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+        throw new AssistantError(slowMessage(model, Math.round((Date.now() - startedAt) / 1000)));
+      }
+      throw err;
     });
     if (res.status === 429) {
       // The provider's own limit (it may be lower than ours).

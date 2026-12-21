@@ -10,6 +10,15 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.51.0',
+    title: 'Poolie: Test Speed, Fewer Time-outs, a Living Puddle',
+    highlights: [
+      '“Test speed” in Poolie’s Model menu times the chosen model with a tiny question, so you can pick a fast one.',
+      'Fewer time-outs: Qwen 3 and Nemotron models are asked not to think at length before answering. When a model is too slow, Poolie names it and says what to do.',
+      'Poolie’s puddle has no outline now; its edge slowly changes shape and the water ripples.',
+    ],
+  },
+  {
     version: 'v1.50.0',
     title: 'Poolie: Instant Answers and Faster Replies',
     highlights: [

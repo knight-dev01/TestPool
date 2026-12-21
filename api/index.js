@@ -3740,6 +3740,36 @@ async function listProviderModels(config) {
   modelCache = { key, at: Date.now(), models: unique };
   return unique;
 }
+function thinkingOff(model) {
+  if (/nemotron/i.test(model)) return { before: [{ role: "system", content: "detailed thinking off" }], suffix: "\n/no_think" };
+  if (/qwen-?3/i.test(model)) return { before: [], suffix: "\n/no_think" };
+  return { before: [], suffix: "" };
+}
+var slowMessage = (model, seconds) => `The AI model \u201C${model}\u201D didn't answer within ${seconds} seconds. It may be busy, or a slow \u201Cthinking\u201D model. Tap \u201CTest speed\u201D in ${ASSISTANT_NAME}'s Model menu to find a faster one, or use another provider. The instant answers still work.`;
+async function pingModel(config, model) {
+  const t0 = Date.now();
+  const off = thinkingOff(model);
+  try {
+    const res = await fetch(`${config.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {} },
+      body: JSON.stringify({
+        model,
+        messages: [...off.before, { role: "system", content: `Reply with the single word OK.${off.suffix}` }, { role: "user", content: "Ping" }]
+      }),
+      signal: AbortSignal.timeout(3e4)
+    });
+    if (res.status === 429) throw new AssistantError("The provider says it is busy (too many requests). Try again in a minute.");
+    if (!res.ok) throw new AssistantError(`The provider refused this model (${res.status}): ${(await res.text().catch(() => "")).slice(0, 200)}`);
+    await res.json();
+  } catch (err) {
+    if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+      throw new AssistantError(`No answer within 30 seconds: too slow for ${ASSISTANT_NAME}.`);
+    }
+    throw err;
+  }
+  return { seconds: Math.round((Date.now() - t0) / 100) / 10 };
+}
 var REVIEW = ["approved", "pending", "changes", "rejected"];
 var FIX = ["in_progress", "retest", "closed", "none"];
 var SEVERITIES = ["Critical", "Major", "Minor", "Improvement", "None"];
@@ -4089,7 +4119,8 @@ async function answer(opts, stats) {
   const ctx = { campaign: opts.campaign, today: opts.today, proposals: [] };
   const deadline = Date.now() + (opts.deadlineMs ?? 5e4);
   const history = opts.messages.filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim()).slice(-30).map((m) => ({ role: m.role, content: m.content.slice(0, 6e4) }));
-  const messages = [{ role: "system", content: systemPrompt(ctx, opts.adminName) }, ...history];
+  const off = thinkingOff(model);
+  const messages = [...off.before, { role: "system", content: systemPrompt(ctx, opts.adminName) + off.suffix }, ...history];
   const maxCalls = opts.config.maxCallsPerQuestion || 6;
   const limited = (sec) => ({
     reply: `${ASSISTANT_NAME} has used its ${opts.config.requestsPerMinute || 40} AI requests for this minute. Ask again in about ${sec} seconds.${ctx.proposals.length ? " The changes below were ready before that, so you can still check and confirm them." : ""}`,
@@ -4108,6 +4139,7 @@ async function answer(opts, stats) {
     if (left < 4e3) break;
     const last = round === maxCalls - 1;
     stats.requests++;
+    const startedAt = Date.now();
     const res = await fetch(`${opts.config.baseUrl}/chat/completions`, {
       method: "POST",
       headers: {
@@ -4121,6 +4153,11 @@ async function answer(opts, stats) {
         tool_choice: last ? "none" : "auto"
       }),
       signal: AbortSignal.timeout(left)
+    }).catch((err) => {
+      if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+        throw new AssistantError(slowMessage(model, Math.round((Date.now() - startedAt) / 1e3)));
+      }
+      throw err;
     });
     if (res.status === 429) {
       const after = Number(res.headers.get("retry-after"));
@@ -6871,6 +6908,35 @@ function createApiApp() {
         models: [{ id: config.model }],
         error: err instanceof Error ? err.message : "Could not load the models"
       });
+    }
+  });
+  app.post("/api/assistant/ping", requireAuth, async (req, res) => {
+    if (req.authUser.accountRole !== "admin") {
+      res.status(403).json({ error: "Admins only" });
+      return;
+    }
+    const config = assistantConfig();
+    if (!config) {
+      res.status(503).json({ error: `${ASSISTANT_NAME} isn't set up yet.` });
+      return;
+    }
+    const model = String(req.body?.model ?? "").trim() || config.model;
+    try {
+      if (model !== config.model) {
+        const offered = await listProviderModels(config).catch(() => []);
+        if (!offered.some((m) => m.id === model)) {
+          res.status(400).json({ error: "That isn't one of your AI provider's models." });
+          return;
+        }
+      }
+      const slot = await (await storage()).takeRateSlot("assistant-provider", config.requestsPerMinute, 6e4);
+      if (!slot.ok) {
+        res.status(429).json({ error: `The AI request limit for this minute is used up. Try again in about ${Math.ceil(slot.retryAfterMs / 1e3)} seconds.` });
+        return;
+      }
+      res.json({ model, ...await pingModel(config, model) });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : "The speed test failed" });
     }
   });
   app.post("/api/campaign/:id/assistant", requireAuth, async (req, res) => {

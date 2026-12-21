@@ -157,6 +157,17 @@ export async function assistantModelsApi(): Promise<{
   return res.json();
 }
 
+/** Times one AI model with a tiny request (seconds to answer). */
+export async function assistantPingApi(model?: string): Promise<{model: string; seconds: number}> {
+  const res = await fetch('/api/assistant/ping', {
+    method: 'POST',
+    headers: await authHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify(model ? {model} : {}),
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'The speed test failed'));
+  return res.json();
+}
+
 /** One chat turn with Poolie for a campaign; model = the admin's pick (empty = the default). */
 export async function askAssistantApi(campaignId: string, messages: AssistantChatMessage[], model?: string): Promise<AssistantReply> {
   const res = await fetch(`/api/campaign/${encodeURIComponent(campaignId)}/assistant`, {

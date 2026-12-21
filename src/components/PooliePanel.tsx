@@ -6,7 +6,7 @@
  */
 import {Check, Droplet, Info, Loader2, Send, Trash2, X} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
-import {askAssistantApi, assistantModelsApi, assistantStatusApi, runAdminActionApi} from '../lib/api.ts';
+import {askAssistantApi, assistantModelsApi, assistantPingApi, assistantStatusApi, runAdminActionApi} from '../lib/api.ts';
 import {ASSISTANT_NAME, type AssistantChatMessage, type AssistantProposal} from '../lib/assistantTypes.ts';
 import {PoolieMark} from './PoolieMark.tsx';
 import {AI_SUGGESTIONS, QUICK, idsIn, matchIds, plural, quickAnswer} from '../lib/poolieQuick.ts';
@@ -91,6 +91,22 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
   // The provider's models; the pick is kept in this browser ('' = the default).
   const [models, setModels] = useState<{defaultModel: string; list: {id: string; tools?: boolean}[]; error?: string} | null>(null);
   const [model, setModel] = useState(() => localStorage.getItem('poolie:model') || '');
+  const [speed, setSpeed] = useState<{busy: boolean; text: string; slow?: boolean} | null>(null);
+  async function testSpeed() {
+    const name = model || models?.defaultModel || 'the default model';
+    setSpeed({busy: true, text: `Timing ${name}…`});
+    try {
+      const r = await assistantPingApi(model || undefined);
+      const slow = r.seconds > 8;
+      setSpeed({
+        busy: false,
+        slow,
+        text: `${r.model} answered in ${r.seconds}s${slow ? ' — slow; a full answer can take several times this. Try another model.' : r.seconds > 3 ? ' — fair.' : ' — fast.'}`,
+      });
+    } catch (e) {
+      setSpeed({busy: false, slow: true, text: e instanceof Error ? e.message : 'The speed test failed'});
+    }
+  }
   useEffect(() => {
     if (model) localStorage.setItem('poolie:model', model);
     else localStorage.removeItem('poolie:model');
@@ -207,7 +223,7 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
           aria-label={`Ask ${POOLIE}, the campaign assistant`}
           title={`${POOLIE}: an overview of this campaign in plain words, and help acting on it (you confirm every change)`}
         >
-          <PoolieMark className="h-5 w-5" /> Ask {POOLIE}
+          <PoolieMark className="h-6 w-6 text-sky-300" /> Ask {POOLIE}
         </button>
       )}
       {open && (
@@ -260,7 +276,10 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
               <select
                 id="poolie-model"
                 value={model}
-                onChange={(e) => setModel(e.target.value)}
+                onChange={(e) => {
+                  setModel(e.target.value);
+                  setSpeed(null);
+                }}
                 className="min-h-[32px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 text-xs"
               >
                 <option value="">Default ({models.defaultModel || 'from settings'})</option>
@@ -276,6 +295,15 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
               </select>
               <button
                 type="button"
+                onClick={() => void testSpeed()}
+                disabled={speed?.busy}
+                title="Time the chosen model with a tiny question"
+                className="shrink-0 rounded-lg border border-sky-300 px-2 py-1 font-semibold text-sky-800 disabled:opacity-60 cursor-pointer"
+              >
+                Test speed
+              </button>
+              <button
+                type="button"
                 onClick={() => setModels(null)}
                 title="Reload the list of models"
                 className="shrink-0 rounded-lg border border-slate-300 px-2 py-1 font-semibold text-slate-600 cursor-pointer"
@@ -283,6 +311,11 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
                 Reload
               </button>
             </div>
+          )}
+          {speed && (
+            <p className={`border-b border-slate-100 px-4 py-1.5 text-[11px] ${speed.busy ? 'text-slate-500' : speed.slow ? 'text-amber-800' : 'text-emerald-700'}`}>
+              {speed.text}
+            </p>
           )}
           {enabled && models?.error && (
             <p className="border-b border-slate-100 px-4 py-1.5 text-[11px] text-amber-800">{models.error} Only the default model is offered.</p>

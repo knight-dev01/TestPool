@@ -30,7 +30,7 @@ import {getWorkStorage} from './server/workStorage.ts';
 import {checkEmbeddable, fetchLinkPreview, normalizeAppUrl, type EmbedCheck} from './server/linkPreview.ts';
 import {cleanPastedUrl, normalizeAppLink} from './src/lib/url.ts';
 import {fixStatusLabel, isFixStatus} from './src/lib/fixStatus.ts';
-import {ASSISTANT_NAME, AssistantError, assistantConfig, listProviderModels, runAssistant} from './server/assistant.ts';
+import {ASSISTANT_NAME, AssistantError, assistantConfig, listProviderModels, pingModel, runAssistant} from './server/assistant.ts';
 import type {AssistantChatMessage} from './src/lib/assistantTypes.ts';
 import {
   DriveAuthError,
@@ -3707,6 +3707,37 @@ export function createApiApp(): Express {
         models: [{id: config.model}],
         error: err instanceof Error ? err.message : 'Could not load the models',
       });
+    }
+  });
+
+  // Times one model with a tiny request, so admins can find a fast one.
+  app.post('/api/assistant/ping', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    if (req.authUser!.accountRole !== 'admin') {
+      res.status(403).json({error: 'Admins only'});
+      return;
+    }
+    const config = assistantConfig();
+    if (!config) {
+      res.status(503).json({error: `${ASSISTANT_NAME} isn't set up yet.`});
+      return;
+    }
+    const model = String((req.body as {model?: unknown})?.model ?? '').trim() || config.model;
+    try {
+      if (model !== config.model) {
+        const offered = await listProviderModels(config).catch(() => [] as {id: string}[]);
+        if (!offered.some((m) => m.id === model)) {
+          res.status(400).json({error: "That isn't one of your AI provider's models."});
+          return;
+        }
+      }
+      const slot = await (await storage()).takeRateSlot('assistant-provider', config.requestsPerMinute, 60_000);
+      if (!slot.ok) {
+        res.status(429).json({error: `The AI request limit for this minute is used up. Try again in about ${Math.ceil(slot.retryAfterMs / 1000)} seconds.`});
+        return;
+      }
+      res.json({model, ...(await pingModel(config, model))});
+    } catch (err) {
+      res.status(502).json({error: err instanceof Error ? err.message : 'The speed test failed'});
     }
   });
 
