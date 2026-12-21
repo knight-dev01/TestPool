@@ -128,7 +128,8 @@ export function QatHelp() {
       <p className="mt-3 text-xs text-slate-500">
         Status compares % Completion with how much of the campaign has gone by: within 10 points is on track, more is behind.
         Everything is worked out from imported or assigned cases, on the counting basis chosen in Settings (approved, or logged/submitted when those options are on); nobody types the numbers in.
-        The screen shows the essentials; the CSV and Google Sheet export every column (QAT Count, Logged, Own Cases included).
+        The screen shows running totals up to the chosen day (Done, Pass / Fail / Impr., Own cases, Pts), with what that day added underneath, so a new day never resets it to 0.
+        The CSV and Google Sheet give both: each day’s own numbers and the totals so far (QAT Count, Logged, Own Cases included).
       </p>
     </details>
   );
@@ -142,8 +143,8 @@ function RowList({row}: {row: QatRow}) {
     ['Done today', row.done, 'text-emerald-700'],
     ['What left', row.leftToDo, row.leftToDo ? 'text-amber-700' : undefined],
     ['Waiting', row.waiting, row.waiting ? 'text-amber-700' : undefined],
-    ['Pass / Fail / Impr.', `${row.pass} / ${row.fail} / ${row.improvement}`],
-    ['Pts Earned', row.points],
+    ['Pass / Fail / Impr. so far', `${row.passToDate} / ${row.failToDate} / ${row.improvementToDate}`],
+    ['Pts so far', row.pointsToDate],
   ];
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">

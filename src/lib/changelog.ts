@@ -10,6 +10,15 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.46.2',
+    title: 'QAT Sheet Shows Where Everyone Stands, Not Just Today',
+    highlights: [
+      'The QAT sheet now shows running totals up to the chosen day — Done so far, Pass / Fail / Improvement, Own cases and Pts so far — with what that day added underneath (“+3 today”). A new day no longer resets the sheet to zeros, and picking an earlier day shows where everyone stood then.',
+      'New Waiting column: assigned cases logged but not finalized yet, so it’s clear why Done so far is lower than what testers sent. Only finalized logs count as done unless “Done counts when logged” is on.',
+      'Testers’ own QAT view, the CSV and the Google Sheet’s QAT tab gain the same totals so far (Done, Pass, Fail, Improvement, Own Cases and Pts So Far) next to each day’s numbers.',
+    ],
+  },
+  {
     version: 'v1.46.1',
     title: 'The Server Uses the Team’s Day',
     highlights: [

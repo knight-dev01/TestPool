@@ -83,6 +83,8 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
   cases and approved logs: QAT count, brought forward, additions, available, done, carried forward,
   pass, fail, improvement (per case), remark, points and % completion, with totals and CSV export. Admins can add a
   remark or extra cases, and hide the pass/fail/improvement columns. Testers see their own numbers.
+  The screen shows running totals up to the chosen day (with "+N today" underneath) and a Waiting
+  column, so a new day never resets it to zeros; the CSV and Google Sheet also carry each day's numbers.
 - **Import.** Upload a Word (.docx), Excel (.xlsx) or CSV file with a test case table, match the
   columns, and share the cases out evenly, all to one tester, or per case. For documents without a
   table, copy the ready-made prompt into any AI with the document and paste back the JSON it returns.

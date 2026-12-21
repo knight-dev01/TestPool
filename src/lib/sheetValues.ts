@@ -21,6 +21,13 @@ export const QAT_SHEET_HEADER = [
   'Remark',
   'Pts Earned',
   'Percentage Completion',
+  // Running totals up to that day, so each tester's newest row is where they stand now.
+  'Done So Far',
+  'Pass So Far',
+  'Fail So Far',
+  'Improvement So Far',
+  'Own Cases So Far',
+  'Pts So Far',
 ];
 
 /** Every campaign day so far (or to the end), one row per tester per day. */
@@ -57,6 +64,12 @@ export function buildQatRows(campaign: Campaign, today: string = getLocalDateStr
         r.remark,
         r.points,
         r.completion === null ? '' : `${r.completion}%`,
+        r.doneToDate,
+        r.passToDate,
+        r.failToDate,
+        r.improvementToDate,
+        r.extrasToDate,
+        r.pointsToDate,
       ]);
     }
   }

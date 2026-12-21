@@ -862,6 +862,9 @@ function qatRowFromLedger(c, t, L, day) {
   const cases = [...L.done.values()];
   const doneUpTo = (d) => cases.filter((x) => x.assigned && x.day <= d).length;
   const casesToday = cases.filter((x) => x.day === day);
+  const casesSoFar = cases.filter((x) => x.day <= day);
+  const xpOf = (l) => calculateLogXp(l.testResult, l.severity, l.isDuplicate, c.pointsConfig, l.manualXp);
+  const pointLogs = L.logs.filter((e) => countsForPoints(c, e.log));
   const done = casesToday.filter((x) => x.assigned).length;
   const waiting = new Set(
     L.logs.filter((e) => e.assigned && e.log.reviewStatus === "pending" && e.day <= day).filter((e) => {
@@ -887,8 +890,13 @@ function qatRowFromLedger(c, t, L, day) {
     pass: casesToday.filter((x) => x.result === "Pass").length,
     fail: casesToday.filter((x) => x.result === "Fail").length,
     improvement: casesToday.filter((x) => x.result === "Improvement").length,
+    passToDate: casesSoFar.filter((x) => x.result === "Pass").length,
+    failToDate: casesSoFar.filter((x) => x.result === "Fail").length,
+    improvementToDate: casesSoFar.filter((x) => x.result === "Improvement").length,
+    extrasToDate: casesSoFar.filter((x) => !x.assigned).length,
+    pointsToDate: pointLogs.filter((e) => e.day <= day).reduce((n, e) => n + xpOf(e.log), 0),
     remark: notes[day]?.remark ?? "",
-    points: L.logs.filter((e) => e.day === day && countsForPoints(c, e.log)).reduce((n, e) => n + calculateLogXp(e.log.testResult, e.log.severity, e.log.isDuplicate, c.pointsConfig, e.log.manualXp), 0),
+    points: pointLogs.filter((e) => e.day === day).reduce((n, e) => n + xpOf(e.log), 0),
     completion: qatCount > 0 ? Math.min(100, Math.round(doneToDate / qatCount * 100)) : null,
     extras: casesToday.filter((x) => !x.assigned).length,
     doneToDate,
@@ -2017,7 +2025,14 @@ var QAT_SHEET_HEADER = [
   "Improvement Count",
   "Remark",
   "Pts Earned",
-  "Percentage Completion"
+  "Percentage Completion",
+  // Running totals up to that day, so each tester's newest row is where they stand now.
+  "Done So Far",
+  "Pass So Far",
+  "Fail So Far",
+  "Improvement So Far",
+  "Own Cases So Far",
+  "Pts So Far"
 ];
 function buildQatRows(campaign, today = getLocalDateString()) {
   const latest = [
@@ -2049,7 +2064,13 @@ function buildQatRows(campaign, today = getLocalDateString()) {
         r.improvement,
         r.remark,
         r.points,
-        r.completion === null ? "" : `${r.completion}%`
+        r.completion === null ? "" : `${r.completion}%`,
+        r.doneToDate,
+        r.passToDate,
+        r.failToDate,
+        r.improvementToDate,
+        r.extrasToDate,
+        r.pointsToDate
       ]);
     }
   }

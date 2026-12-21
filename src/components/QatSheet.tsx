@@ -36,6 +36,8 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
   const [notice, setNotice] = useState('');
   const showPF = campaign.qatShowPassFail !== false;
   const rows = useMemo(() => qatRowsForDay(campaign, day), [campaign, day]);
+  // Each cell is a running total up to the chosen day; underneath, what that day added.
+  const dayWord = day === today ? 'today' : 'that day';
   const overview = useMemo(() => qatOverview(rows, campaign, day), [rows, campaign, day]);
   const total = rows.reduce(
     (t, r) => ({
@@ -45,12 +47,18 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
       av: t.av + r.available,
       done: t.done + r.done,
       cf: t.cf + r.carriedForward,
-      pass: t.pass + r.pass,
-      fail: t.fail + r.fail,
-      imp: t.imp + r.improvement,
-      pts: t.pts + r.points,
+      pass: t.pass + r.passToDate,
+      fail: t.fail + r.failToDate,
+      imp: t.imp + r.improvementToDate,
+      dtd: t.dtd + r.doneToDate,
+      own: t.own + r.extrasToDate,
+      ownToday: t.ownToday + r.extras,
+      wait: t.wait + r.waiting,
+      left: t.left + r.leftToDo,
+      ptsToday: t.ptsToday + r.points,
+      pts: t.pts + r.pointsToDate,
     }),
-    {qat: 0, bf: 0, add: 0, av: 0, done: 0, cf: 0, pass: 0, fail: 0, imp: 0, pts: 0},
+    {qat: 0, bf: 0, add: 0, av: 0, done: 0, cf: 0, pass: 0, fail: 0, imp: 0, pts: 0, dtd: 0, own: 0, ownToday: 0, wait: 0, left: 0, ptsToday: 0},
   );
   const assignedAll = rows.reduce((n, r) => n + r.qatCount, 0);
 
@@ -70,10 +78,12 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
 
   function exportCsv() {
     const head = ['QAT Name', 'QAT Count', 'Brought Forward', 'Additions', 'Available', 'Logged', 'Waiting', 'QAT Done', 'Own Cases', 'Carried Forward',
-      ...(showPF ? ['Pass Count', 'Fail Count', 'Improvement Count'] : []), 'Remark', 'Pts Earned', 'Percentage Completion'];
+      ...(showPF ? ['Pass Count', 'Fail Count', 'Improvement Count'] : []), 'Remark', 'Pts Earned', 'Percentage Completion',
+      'Done So Far', ...(showPF ? ['Pass So Far', 'Fail So Far', 'Improvement So Far'] : []), 'Own Cases So Far', 'Pts So Far'];
     const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
     const lines = [head, ...rows.map((r) => [r.name, r.qatCount, r.broughtForward, r.additions, r.available, r.logged, r.waiting, r.done, r.extras, r.carriedForward,
-      ...(showPF ? [r.pass, r.fail, r.improvement] : []), r.remark, r.points, r.completion === null ? '' : `${r.completion}%`])];
+      ...(showPF ? [r.pass, r.fail, r.improvement] : []), r.remark, r.points, r.completion === null ? '' : `${r.completion}%`,
+      r.doneToDate, ...(showPF ? [r.passToDate, r.failToDate, r.improvementToDate] : []), r.extrasToDate, r.pointsToDate])];
     const blob = new Blob([lines.map((l) => l.map(esc).join(',')).join('\n')], {type: 'text/csv'});
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -141,18 +151,22 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
         </p>
       )}
 
+      <p className="text-[11px] text-slate-500">
+        Totals up to {day === lastDay ? 'now' : day}; “+N {dayWord}” is what {day === today ? 'today' : 'that day'} added. Pick an earlier day to see where everyone stood then.
+      </p>
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
         <table className="w-full text-xs sm:text-sm">
           <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
             <tr>
               <th className="py-2.5 px-3 text-left">Tester</th>
               <th className={th} title="All cases assigned to this tester up to this day">Total cases</th>
-              <th className={th} title={campaign.qatDoneWhenLogged === true ? 'Assigned cases logged (done) up to this day' : 'Assigned cases finalized (approved) up to this day'}>Done so far</th>
-              <th className={th} title={campaign.qatDoneWhenLogged === true ? 'Assigned cases logged today (own cases shown underneath)' : 'Assigned cases finalized today (own cases shown underneath)'}>Done today</th>
+              <th className={th} title={campaign.qatDoneWhenLogged === true ? 'Assigned cases logged (done) up to this day; underneath, what this day added' : 'Assigned cases finalized up to this day; underneath, what this day added'}>Done so far</th>
+              <th className={th} title={campaign.qatDoneWhenLogged === true ? 'Assigned cases logged and not approved yet (already in Done so far)' : 'Assigned cases logged but not finalized yet: they join Done so far once finalized'}>Waiting</th>
               <th className={th} title="Total − Done so far: simply what is left to do">What left</th>
-              {showPF && <th className={th} title="Each case counted today (Done + own) by its result: Pass / Fail / Improvement. They add up to Done today + own.">Pass / Fail / Impr.</th>}
+              {showPF && <th className={th} title="Every case counted so far (assigned + own) by its result: Pass / Fail / Improvement. They add up to Done so far + own so far.">Pass / Fail / Impr.</th>}
+              <th className={th} title="Cases the tester added themselves, counted so far. They don't move % Complete.">Own cases</th>
               <th className="py-2.5 px-3 text-left">Remark</th>
-              <th className={th}>Pts Earned</th>
+              <th className={th} title={campaign.qatPointsWhenSubmitted === true ? 'Points so far, submitted logs included (not final)' : 'Points so far from finalized logs'}>Pts so far</th>
               <th className={th}>% Complete</th>
             </tr>
           </thead>
@@ -166,21 +180,30 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
                     {r.broughtForward} carried + {r.additions} new
                   </span>
                 </td>
-                <td className={`${td} font-bold text-emerald-700`}>{r.doneToDate}</td>
                 <td className={`${td} text-emerald-700`}>
-                  <span className="font-bold">{r.done}</span>
-                  {r.extras > 0 && <span className="block text-[10px] font-normal text-slate-500">+{r.extras} own</span>}
+                  <span className="font-bold">{r.doneToDate}</span>
+                  {r.done > 0 && <span className="block text-[10px] font-normal text-slate-500">+{r.done} {dayWord}</span>}
                 </td>
+                <td className={`${td} ${r.waiting ? 'font-semibold text-amber-700' : 'text-slate-400'}`}>{r.waiting}</td>
                 <td className={`${td} ${r.leftToDo ? 'text-amber-700 font-semibold' : ''}`}>{r.leftToDo}</td>
                 {showPF && (
-                  <td className={td} title={`${r.pass} passed · ${r.fail} failed · ${r.improvement} improvements, of the ${r.done + r.extras} cases counted today`}>
-                    <span className="text-emerald-700">{r.pass}</span>
+                  <td className={td} title={`So far: ${r.passToDate} passed · ${r.failToDate} failed · ${r.improvementToDate} improvements, of ${r.doneToDate + r.extrasToDate} cases counted. This day: ${r.pass} / ${r.fail} / ${r.improvement}.`}>
+                    <span className="text-emerald-700">{r.passToDate}</span>
                     <span className="text-slate-400"> / </span>
-                    <span className="text-rose-700">{r.fail}</span>
+                    <span className="text-rose-700">{r.failToDate}</span>
                     <span className="text-slate-400"> / </span>
-                    <span className="text-sky-700">{r.improvement}</span>
+                    <span className="text-sky-700">{r.improvementToDate}</span>
+                    {r.pass + r.fail + r.improvement > 0 && (
+                      <span className="block text-[10px] font-normal text-slate-500">
+                        +{r.pass} / +{r.fail} / +{r.improvement} {dayWord}
+                      </span>
+                    )}
                   </td>
                 )}
+                <td className={td}>
+                  <span className={r.extrasToDate ? '' : 'text-slate-400'}>{r.extrasToDate}</span>
+                  {r.extras > 0 && <span className="block text-[10px] font-normal text-slate-500">+{r.extras} {dayWord}</span>}
+                </td>
                 <td className="py-2.5 px-3 min-w-[130px]">
                   {editing === r.testerId ? (
                     <div className="flex flex-wrap items-center gap-1">
@@ -211,7 +234,10 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
                     </button>
                   )}
                 </td>
-                <td className={td}>{r.points}</td>
+                <td className={td}>
+                  <span className="font-bold">{r.pointsToDate}</span>
+                  {r.points > 0 && <span className="block text-[10px] font-normal text-slate-500">+{r.points} {dayWord}</span>}
+                </td>
                 <td className={td}>
                   {r.completion === null ? (
                     '—'
@@ -240,14 +266,12 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
             <tr>
               <td className="py-2.5 px-3">Total</td>
               <td className={td} title={`${total.bf} carried forward + ${total.add} new today`}>{total.qat}</td>
-              <td className={td}>{rows.reduce((n, r) => n + r.doneToDate, 0)}</td>
               <td className={td}>
-                {total.done}
-                {rows.some((r) => r.extras > 0) && (
-                  <span className="block text-[10px] font-normal text-slate-500">+{rows.reduce((n, r) => n + r.extras, 0)} own</span>
-                )}
+                {total.dtd}
+                {total.done > 0 && <span className="block text-[10px] font-normal text-slate-500">+{total.done} {dayWord}</span>}
               </td>
-              <td className={td}>{rows.reduce((n, r) => n + r.leftToDo, 0)}</td>
+              <td className={td}>{total.wait}</td>
+              <td className={td}>{total.left}</td>
               {showPF && (
                 <td className={td}>
                   <span className="text-emerald-700">{total.pass}</span>
@@ -257,9 +281,16 @@ export function QatSheet({campaign, onChange}: {campaign: Campaign; onChange: (c
                     <span className="text-sky-700">{total.imp}</span>
                 </td>
               )}
+              <td className={td}>
+                {total.own}
+                {total.ownToday > 0 && <span className="block text-[10px] font-normal text-slate-500">+{total.ownToday} {dayWord}</span>}
+              </td>
               <td />
-              <td className={td}>{total.pts}</td>
-              <td className={td}>{total.qat ? `${Math.round((rows.reduce((n, r) => n + r.doneToDate, 0) / total.qat) * 100)}%` : '—'}</td>
+              <td className={td}>
+                {total.pts}
+                {total.ptsToday > 0 && <span className="block text-[10px] font-normal text-slate-500">+{total.ptsToday} {dayWord}</span>}
+              </td>
+              <td className={td}>{total.qat ? `${Math.round((total.dtd / total.qat) * 100)}%` : '—'}</td>
             </tr>
           </tfoot>
         </table>
