@@ -1,3 +1,4 @@
+import {matchesReviewOutcome, normalizeReviewOutcome} from '../lib/reviewOutcome.ts';
 import {MyQatSheet} from '../components/QatParts.tsx';
 import {ArchivedBanner} from '../components/ArchiveSettings.tsx';
 import {BackButton} from '../components/BackButton.tsx';
@@ -106,9 +107,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
   const [subSeverity, setSubSeverity] = useState<SeverityFilter>(() =>
     readChoice('subseverity', ['all', 'Critical', 'Major', 'Minor', 'Improvement', 'None'] as const, 'all'),
   );
-  const [subReview, setSubReview] = useState<ReviewFilter>(() =>
-    readChoice('subreview', ['all', 'pending', 'approved', 'rejected', 'changes'] as const, 'all'),
-  );
+  const [subReview, setSubReview] = useState<ReviewFilter>(() => normalizeReviewOutcome(readParam('subreview') ?? 'all'));
   useEffect(() => {
     setParams({
       subq: subSearch.trim() || null,
@@ -190,7 +189,7 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
       .filter((l) => l.testerId === myStanding.tester.id)
       .filter((l) => subResult === 'all' || l.testResult === subResult)
       .filter((l) => subSeverity === 'all' || l.severity === subSeverity)
-      .filter((l) => subReview === 'all' || (l.reviewStatus || 'approved') === subReview)
+      .filter((l) => matchesReviewOutcome(l, subReview))
       .filter(
         (l) =>
           !q ||

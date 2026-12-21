@@ -2,6 +2,13 @@ import {BackButton} from '../components/BackButton.tsx';
 import {PooliePanel} from '../components/PooliePanel.tsx';
 import {ASSISTANT_NAME} from '../lib/assistantTypes.ts';
 import {FIX_STATUSES, FIX_STATUS_LABEL, failedOutsideRegister} from '../lib/fixStatus.ts';
+import {
+  matchesReviewOutcome,
+  normalizeReviewOutcome,
+  REVIEW_OUTCOMES,
+  reviewOutcomeCounts,
+  type ReviewOutcome,
+} from '../lib/reviewOutcome.ts';
 import {QatSheet} from '../components/QatSheet.tsx';
 import {ArchiveSettings, ArchivedBanner} from '../components/ArchiveSettings.tsx';
 import {PAYOUT_METHODS} from '../lib/terms.ts';
@@ -96,11 +103,11 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
   );
   const [testerFilter, setTesterFilter] = useState(() => readParam('tester') ?? 'all');
   const [moduleFilter, setModuleFilter] = useState(() => readParam('module') ?? 'all');
-  // One lifecycle filter: In review / Finalized / Fix needed. Legacy URL
-  // values (rejected/changes) still read, folded into "fix".
-  const [reviewFilter, setReviewFilter] = useState<'auto' | 'all' | 'pending' | 'approved' | 'fix'>(() => {
-    const v = readChoice('review', ['auto', 'all', 'pending', 'approved', 'rejected', 'changes', 'fix'] as const, 'auto');
-    return v === 'rejected' || v === 'changes' ? 'fix' : v;
+  // Review filter: Not yet reviewed / Reviewed – Pass / Fail / Failed & corrected /
+  // Failed & not yet corrected / Sent back / All. Older link values still read.
+  const [reviewFilter, setReviewFilter] = useState<'auto' | ReviewOutcome>(() => {
+    const v = readParam('review');
+    return !v || v === 'auto' ? 'auto' : normalizeReviewOutcome(v);
   });
   const [deleteTarget, setDeleteTarget] = useState<TestLog | null>(null);
   // Selected logs (current table view) for approve / remove approval / fix status.
@@ -207,24 +214,9 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     });
   }, [campaign, sharingMode, overridesDraft]);
 
-  const reviewCounts = useMemo(() => {
-    // One lifecycle: In review / Finalized / Fix needed (rejected+changes both fix).
-    const c = {pending: 0, approved: 0, fix: 0};
-    for (const l of campaign?.logs ?? []) {
-      const s = l.reviewStatus || 'approved';
-      if (s === 'pending') c.pending += 1;
-      else if (s === 'approved') c.approved += 1;
-      else c.fix += 1;
-    }
-    return c;
-  }, [campaign]);
-  const effectiveReviewFilter =
+  const reviewCounts = useMemo(() => reviewOutcomeCounts(campaign?.logs ?? []), [campaign]);
+  const effectiveReviewFilter: ReviewOutcome =
     reviewFilter === 'auto' ? (reviewCounts.pending > 0 ? 'pending' : 'all') : reviewFilter;
-  const matchesReview = (l: TestLog, f: string) => {
-    const s = l.reviewStatus || 'approved';
-    if (f === 'fix') return s === 'changes' || s === 'rejected';
-    return s === f;
-  };
 
   const moduleOptions = useMemo(() => {
     const mods = new Set<string>();
@@ -242,7 +234,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     const byReview =
       effectiveReviewFilter === 'all'
         ? campaign.logs
-        : campaign.logs.filter((l) => matchesReview(l, effectiveReviewFilter));
+        : campaign.logs.filter((l) => matchesReviewOutcome(l, effectiveReviewFilter));
     const sorted = [...byReview].sort((a, b) =>
       effectiveReviewFilter === 'pending' ? a.createdAt.localeCompare(b.createdAt) : b.createdAt.localeCompare(a.createdAt),
     );
@@ -1083,17 +1075,11 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
       {activeSection === 'logs' && (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            {(
-              [
-                ['pending', 'In review', reviewCounts.pending],
-                ['approved', 'Finalized', reviewCounts.approved],
-                ['fix', 'Fix needed', reviewCounts.fix],
-                ['all', 'All', campaign.logs.length],
-              ] as const
-            ).map(([key, label, n]) => (
+            {REVIEW_OUTCOMES.filter(({key}) => key !== 'sent_back' || reviewCounts.sent_back > 0 || effectiveReviewFilter === 'sent_back').map(({key, label, hint}) => [key, label, reviewCounts[key], hint] as const).map(([key, label, n, hint]) => (
               <button
                 key={key}
                 type="button"
+                title={hint}
                 onClick={() => {
                   setReviewFilter(key);
                   setLogsPage(1);

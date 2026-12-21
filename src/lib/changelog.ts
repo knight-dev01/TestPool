@@ -10,6 +10,15 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.53.0',
+    title: 'Review Filters for Logs',
+    highlights: [
+      'Logs now filter by where they stand after review: Not yet reviewed, Reviewed – Pass, Reviewed – Fail, Reviewed – Failed & corrected, Reviewed – Failed & not yet corrected, and All, each with its count. Logs sent back to the tester have their own filter when there are any.',
+      '“Corrected” means the fix status is “Corrected and finalised”; a failed issue that is fixed but still waiting for retesting counts as not yet corrected.',
+      'Testers get the same review filters on their own submitted test cases.',
+    ],
+  },
+  {
     version: 'v1.52.0',
     title: 'Poolie Picks a Model for You',
     highlights: [

@@ -1,17 +1,13 @@
 import {Filter, X} from 'lucide-react';
 import type {TestResult, TestSeverity} from '../types/testpool.ts';
+import {REVIEW_OUTCOMES, type ReviewOutcome} from '../lib/reviewOutcome.ts';
 
 export type ResultFilter = 'all' | TestResult;
 export type SeverityFilter = 'all' | TestSeverity;
-export type ReviewFilter = 'all' | 'pending' | 'approved' | 'rejected' | 'changes';
+export type ReviewFilter = ReviewOutcome;
 
 const SEVERITIES: TestSeverity[] = ['Critical', 'Major', 'Minor', 'Improvement', 'None'];
-const REVIEWS: Array<[ReviewFilter, string]> = [
-  ['approved', 'Finalized'],
-  ['pending', 'In review'],
-  ['changes', 'Fix needed'],
-  ['rejected', 'Rejected'],
-];
+const REVIEWS: Array<[ReviewFilter, string]> = REVIEW_OUTCOMES.filter((o) => o.key !== 'all').map((o) => [o.key, o.label]);
 
 const selectClass =
   'min-h-[42px] px-3 py-2 bg-white border border-slate-300 text-slate-900 rounded-xl text-xs font-semibold focus:outline-none focus:border-slate-900 cursor-pointer';
@@ -97,7 +93,7 @@ export function TestCaseFilterBar(p: Props) {
           aria-label="Filter by review state"
           className={selectClass}
         >
-          <option value="all">All review states</option>
+          <option value="all">All</option>
           {REVIEWS.map(([v, label]) => (
             <option key={v} value={v}>
               {label}
