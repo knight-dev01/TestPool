@@ -24,7 +24,16 @@ export interface AssistantConfig {
   baseUrl: string;
   apiKey: string;
   model: string;
+  /** Most requests to the provider per minute, across everyone (AI_REQUESTS_PER_MINUTE, default 40). */
+  requestsPerMinute: number;
+  /** Most requests to the provider for one question (AI_MAX_CALLS_PER_QUESTION, default 6). */
+  maxCallsPerQuestion: number;
 }
+
+const intEnv = (v: string | undefined, def: number, min: number, max: number) => {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) && n >= min ? Math.min(max, n) : def;
+};
 
 export function assistantConfig(env: NodeJS.ProcessEnv = process.env): AssistantConfig | null {
   const baseUrl = (env.AI_BASE_URL || '').trim().replace(/\/+$/, '');
@@ -33,8 +42,55 @@ export function assistantConfig(env: NodeJS.ProcessEnv = process.env): Assistant
   if (!baseUrl || !model) return null;
   // A local server (Ollama) needs no key; any other provider does.
   if (!apiKey && !/^https?:\/\/(localhost|127\.0\.0\.1)/.test(baseUrl)) return null;
-  return {baseUrl, apiKey, model};
+  return {
+    baseUrl,
+    apiKey,
+    model,
+    requestsPerMinute: intEnv(env.AI_REQUESTS_PER_MINUTE, 40, 1, 10_000),
+    maxCallsPerQuestion: intEnv(env.AI_MAX_CALLS_PER_QUESTION, 6, 2, 20),
+  };
 }
+
+/** A model the provider offers: tools = whether it says it supports tool calling (unknown when absent). */
+export interface ProviderModel {
+  id: string;
+  tools?: boolean;
+}
+
+// Models that can't chat (speech, embeddings, safety filters, images…): never listed.
+const NOT_CHAT = /embed|whisper|tts|speech|audio|transcri|rerank|guard|safety|moderation|retriev|parakeet|canary|clip|image|vision-only|diffusion|flux|sdxl|ocr|orpheus|asr|nv-ingest/i;
+
+let modelCache: {key: string; at: number; models: ProviderModel[]} | null = null;
+
+/** The provider's chat models (GET {base}/models), cached for 10 minutes. */
+export async function listProviderModels(config: AssistantConfig): Promise<ProviderModel[]> {
+  const key = `${config.baseUrl}|${config.apiKey.slice(-6)}`;
+  if (modelCache && modelCache.key === key && Date.now() - modelCache.at < 10 * 60_000) return modelCache.models;
+  const res = await fetch(`${config.baseUrl}/models`, {
+    headers: config.apiKey ? {Authorization: `Bearer ${config.apiKey}`} : {},
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new AssistantError(`Your AI provider didn't list its models (${res.status}).`);
+  const data = (await res.json()) as {data?: {id?: unknown; supported_parameters?: unknown}[]; models?: {id?: unknown; name?: unknown}[]};
+  const raw = Array.isArray(data.data) ? data.data : Array.isArray(data.models) ? data.models : [];
+  const models = raw
+    .map((m) => {
+      const r = m as {id?: unknown; name?: unknown; supported_parameters?: unknown};
+      const id = String(r.id ?? r.name ?? '').replace(/^models\//, '').trim();
+      const params = Array.isArray(r.supported_parameters) ? (r.supported_parameters as unknown[]).map(String) : null;
+      return {id, ...(params ? {tools: params.includes('tools')} : {})};
+    })
+    .filter((m) => m.id && m.id.length <= 200 && !NOT_CHAT.test(m.id));
+  const unique = [...new Map(models.map((m) => [m.id, m])).values()]
+    // Known tool-capable models first, then by name.
+    .sort((a, b) => Number(b.tools === true) - Number(a.tools === true) || a.id.localeCompare(b.id))
+    .slice(0, 500);
+  modelCache = {key, at: Date.now(), models: unique};
+  return unique;
+}
+
+/** Takes one slot of the shared per-minute budget; refused when it's full. */
+export type RateGate = () => Promise<{ok: boolean; retryAfterMs: number}>;
 
 /* ------------------------------------------------------------------ tools */
 
@@ -412,7 +468,12 @@ export async function runAssistant(opts: {
   adminName: string;
   today: string;
   deadlineMs?: number;
+  /** The shared per-minute budget; without it, no per-minute limit. */
+  rateGate?: RateGate;
+  /** A model the admin picked (already checked against the provider's list); default config.model. */
+  model?: string;
 }): Promise<AssistantReply> {
+  const model = opts.model || opts.config.model;
   const ctx: Ctx = {campaign: opts.campaign, today: opts.today, proposals: []};
   const deadline = Date.now() + (opts.deadlineMs ?? 50_000);
   const history = opts.messages
@@ -421,18 +482,53 @@ export async function runAssistant(opts: {
     .map((m) => ({role: m.role, content: m.content.slice(0, 60_000)}));
   const messages: Json[] = [{role: 'system', content: systemPrompt(ctx, opts.adminName)}, ...history];
 
-  for (let round = 0; round < 10; round++) {
+  const maxCalls = opts.config.maxCallsPerQuestion || 6;
+  const limited = (sec: number) => ({
+    reply: `${ASSISTANT_NAME} has used its ${opts.config.requestsPerMinute || 40} AI requests for this minute. Ask again in about ${sec} seconds.${
+      ctx.proposals.length ? ' The changes below were ready before that, so you can still check and confirm them.' : ''
+    }`,
+    proposals: ctx.proposals,
+  });
+  for (let round = 0; round < maxCalls; round++) {
+    // The shared per-minute budget: wait a little for a free slot, else stop.
+    if (opts.rateGate) {
+      let slot = await opts.rateGate();
+      while (!slot.ok && slot.retryAfterMs <= 8000 && deadline - Date.now() > slot.retryAfterMs + 6000) {
+        await new Promise((r) => setTimeout(r, slot.retryAfterMs + 50));
+        slot = await opts.rateGate();
+      }
+      if (!slot.ok) return limited(Math.ceil(slot.retryAfterMs / 1000));
+    }
     const left = deadline - Date.now();
     if (left < 4000) break;
+    // The last allowed request must answer in words, with what it has found.
+    const last = round === maxCalls - 1;
     const res = await fetch(`${opts.config.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...(opts.config.apiKey ? {Authorization: `Bearer ${opts.config.apiKey}`} : {}),
       },
-      body: JSON.stringify({model: opts.config.model, messages, tools: TOOLS, tool_choice: 'auto'}),
+      body: JSON.stringify({
+        model,
+        messages: last
+          ? [...messages, {role: 'system', content: 'Answer now with what you have found; you cannot look anything else up for this question.'}]
+          : messages,
+        tools: TOOLS,
+        tool_choice: last ? 'none' : 'auto',
+      }),
       signal: AbortSignal.timeout(left),
     });
+    if (res.status === 429) {
+      // The provider's own limit (it may be lower than ours).
+      const after = Number(res.headers.get('retry-after'));
+      return {
+        reply: `Your AI provider says it's busy (too many requests). Ask again in ${Number.isFinite(after) && after > 0 ? `about ${Math.ceil(after)} seconds` : 'a minute'}.${
+          ctx.proposals.length ? ' The changes below were ready before that.' : ''
+        }`,
+        proposals: ctx.proposals,
+      };
+    }
     if (!res.ok) {
       const text = (await res.text().catch(() => '')).slice(0, 300);
       throw new AssistantError(`The AI provider answered ${res.status}${text ? `: ${text}` : ''}`);
@@ -442,6 +538,17 @@ export async function runAssistant(opts: {
     if (!msg) throw new AssistantError('The AI provider sent an empty answer.');
     const calls = msg.tool_calls ?? [];
     if (!calls.length) return {reply: (msg.content || '').trim() || 'I have nothing to add.', proposals: ctx.proposals};
+    if (last) {
+      // The provider ignored "answer now": stop rather than go over the cap.
+      return {
+        reply:
+          (msg.content || '').trim() ||
+          `That question needed more than ${maxCalls} lookups, my limit for one question. Try a narrower question, or split it into steps.${
+            ctx.proposals.length ? ' The changes below were ready before that.' : ''
+          }`,
+        proposals: ctx.proposals,
+      };
+    }
     messages.push({role: 'assistant', content: msg.content ?? null, tool_calls: calls});
     for (const call of calls) {
       let args: Json = {};

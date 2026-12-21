@@ -4,9 +4,9 @@
  * taps Confirm (then it runs through the normal admin actions, marked
  * "via assistant" in each log's history).
  */
-import {Check, Loader2, Send, Sparkles, Trash2, X} from 'lucide-react';
+import {Check, Info, Loader2, Send, Sparkles, Trash2, X} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
-import {askAssistantApi, assistantStatusApi, runAdminActionApi} from '../lib/api.ts';
+import {askAssistantApi, assistantModelsApi, assistantStatusApi, runAdminActionApi} from '../lib/api.ts';
 import {ASSISTANT_NAME, type AssistantChatMessage, type AssistantProposal} from '../lib/assistantTypes.ts';
 import type {Campaign} from '../types/testpool.ts';
 
@@ -18,11 +18,42 @@ type Entry =
 type ProposalState = {status: 'open' | 'running' | 'done' | 'cancelled' | 'error'; message?: string};
 
 const SUGGESTIONS = [
+  'Give me an overview of this campaign.',
   'How many failed issues are not in the gap register?',
   'Here is the gap register — match its QAT IDs to the logs:',
   'Which issues are fixed and waiting for retesting?',
   'Summarise the QAT sheet for today.',
 ];
+
+/** What Poolie is for, in plain words: shown on a new chat and from the ⓘ button. */
+function PoolieAbout() {
+  const canAnswer = [
+    'Its logs, failed issues, fix status, gap register, review status and history.',
+    'Its QAT sheet and test cases.',
+    'Its testers: names, their logs, results and points.',
+  ];
+  return (
+    <div className="space-y-2 rounded-xl border border-sky-100 bg-sky-50/60 p-3 text-xs text-slate-700">
+      <p className="text-sm font-semibold text-slate-900">What {POOLIE} is for</p>
+      <p>A quick overview of this campaign in plain words, from its live data, and help acting on it.</p>
+      <p className="font-semibold text-slate-900">What it can answer (this campaign only)</p>
+      <ul className="list-disc space-y-1 pl-4">
+        {canAnswer.map((t) => (
+          <li key={t}>{t}</li>
+        ))}
+      </ul>
+      <p>
+        <span className="font-semibold text-slate-900">It can also</span> match a pasted list, such as the gap register, to QAT
+        IDs, and suggest changes (approve, remove approval, fix status, gap register and more). Nothing changes until you tap
+        Confirm, and each change is recorded “via {POOLIE}” in the log’s history.
+      </p>
+      <p className="text-slate-600">
+        <span className="font-semibold text-slate-900">It can’t see</span> other campaigns, Workpool, people outside this
+        campaign, or company settings. Like any AI it can be wrong, so check the numbers that matter on the page.
+      </p>
+    </div>
+  );
+}
 
 /** **bold** only; everything else is plain text with line breaks. */
 function Rich({text}: {text: string}) {
@@ -38,6 +69,7 @@ function Rich({text}: {text: string}) {
 export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; onCampaignUpdated: (c: Campaign) => void}) {
   const storeKey = `poolie:${campaign.id}`;
   const [open, setOpen] = useState(false);
+  const [about, setAbout] = useState(false);
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [entries, setEntries] = useState<Entry[]>(() => {
     try {
@@ -49,6 +81,13 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
   const [states, setStates] = useState<Record<string, ProposalState>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [input, setInput] = useState('');
+  // The provider's models; the pick is kept in this browser ('' = the default).
+  const [models, setModels] = useState<{defaultModel: string; list: {id: string; tools?: boolean}[]; error?: string} | null>(null);
+  const [model, setModel] = useState(() => localStorage.getItem('poolie:model') || '');
+  useEffect(() => {
+    if (model) localStorage.setItem('poolie:model', model);
+    else localStorage.removeItem('poolie:model');
+  }, [model]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const endRef = useRef<HTMLDivElement>(null);
@@ -67,6 +106,17 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
         .catch(() => setEnabled(false));
     }
   }, [open, enabled]);
+  useEffect(() => {
+    if (open && enabled && !models) {
+      assistantModelsApi()
+        .then((m) => {
+          setModels({defaultModel: m.defaultModel, list: m.models, error: m.error});
+          // A saved pick the provider no longer offers falls back to the default.
+          setModel((cur) => (cur && !m.models.some((x) => x.id === cur) ? '' : cur));
+        })
+        .catch((e) => setModels({defaultModel: '', list: [], error: e instanceof Error ? e.message : 'Could not load the models'}));
+    }
+  }, [open, enabled, models]);
   useEffect(() => {
     endRef.current?.scrollIntoView({block: 'end'});
   }, [entries, busy, open]);
@@ -87,7 +137,7 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
     setBusy(true);
     setError('');
     try {
-      const out = await askAssistantApi(campaign.id, history(next));
+      const out = await askAssistantApi(campaign.id, history(next), model || undefined);
       setEntries((cur) => [...cur, {role: 'assistant', content: out.reply, ...(out.proposals.length ? {proposals: out.proposals} : {})}]);
       setStates((s) => ({...s, ...Object.fromEntries(out.proposals.map((p) => [p.id, {status: 'open' as const}]))}));
     } catch (e) {
@@ -133,6 +183,7 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
           onClick={() => setOpen(true)}
           className="fixed bottom-24 right-4 z-[55] inline-flex min-h-[48px] items-center gap-2 rounded-full bg-slate-900 px-4 text-sm font-bold text-white shadow-lg hover:bg-slate-800 cursor-pointer sm:bottom-6"
           aria-label={`Ask ${POOLIE}, the campaign assistant`}
+          title={`${POOLIE}: an overview of this campaign in plain words, and help acting on it (you confirm every change)`}
         >
           <Sparkles className="h-4 w-4" /> Ask {POOLIE}
         </button>
@@ -147,8 +198,18 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
             <Sparkles className="h-5 w-5 text-sky-600" />
             <div className="min-w-0 flex-1">
               <p className="font-display text-sm font-bold text-slate-900">{POOLIE}</p>
-              <p className="truncate text-[11px] text-slate-500">Your assistant for {campaign.name}. Changes wait for your Confirm.</p>
+              <p className="truncate text-[11px] text-slate-500">Campaign overview and help for {campaign.name}. Changes wait for your Confirm.</p>
             </div>
+            <button
+              type="button"
+              onClick={() => setAbout((v) => !v)}
+              title={`What ${POOLIE} is for`}
+              aria-label={`What ${POOLIE} is for`}
+              aria-pressed={about}
+              className={`rounded-lg p-1.5 hover:bg-slate-100 cursor-pointer ${about ? 'text-sky-600' : 'text-slate-400'}`}
+            >
+              <Info className="h-4 w-4" />
+            </button>
             {entries.length > 0 && (
               <button
                 type="button"
@@ -169,6 +230,46 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
             </button>
           </div>
 
+          {enabled && models && (
+            <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-2 text-xs">
+              <label htmlFor="poolie-model" className="shrink-0 font-semibold text-slate-600">
+                Model
+              </label>
+              <select
+                id="poolie-model"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                className="min-h-[32px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 text-xs"
+              >
+                <option value="">Default ({models.defaultModel || 'from settings'})</option>
+                {models.list
+                  .filter((m) => m.id !== models.defaultModel)
+                  .map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.id}
+                      {m.tools === true ? ' · tools' : m.tools === false ? ' · no tools' : ''}
+                    </option>
+                  ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => setModels(null)}
+                title="Reload the list of models"
+                className="shrink-0 rounded-lg border border-slate-300 px-2 py-1 font-semibold text-slate-600 cursor-pointer"
+              >
+                Reload
+              </button>
+            </div>
+          )}
+          {enabled && models?.error && (
+            <p className="border-b border-slate-100 px-4 py-1.5 text-[11px] text-amber-800">{models.error} Only the default model is offered.</p>
+          )}
+          {enabled && models && (
+            <p className="border-b border-slate-100 px-4 py-1.5 text-[11px] text-slate-500">
+              {POOLIE} needs a model that supports tool calling to look things up. If answers don’t use your data, switch model.
+            </p>
+          )}
+
           <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3 text-sm">
             {enabled === false && (
               <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
@@ -176,12 +277,10 @@ export function PooliePanel({campaign, onCampaignUpdated}: {campaign: Campaign; 
                 AI_API_KEY, AI_MODEL) and redeploys.
               </p>
             )}
+            {(entries.length === 0 || about) && <PoolieAbout />}
             {entries.length === 0 && (
               <div className="space-y-2">
-                <p className="text-slate-700">
-                  Ask about this campaign’s logs, failed issues, fix status, gap register or QAT sheet. I can also suggest changes —
-                  approve, remove approval, set fix status, add to the gap register — and you confirm each one.
-                </p>
+                <p className="text-xs font-semibold text-slate-600">Try asking</p>
                 <div className="flex flex-col gap-1.5">
                   {SUGGESTIONS.map((s) => (
                     <button

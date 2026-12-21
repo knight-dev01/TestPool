@@ -30,7 +30,7 @@ import {getWorkStorage} from './server/workStorage.ts';
 import {checkEmbeddable, fetchLinkPreview, normalizeAppUrl, type EmbedCheck} from './server/linkPreview.ts';
 import {cleanPastedUrl, normalizeAppLink} from './src/lib/url.ts';
 import {fixStatusLabel, isFixStatus} from './src/lib/fixStatus.ts';
-import {ASSISTANT_NAME, AssistantError, assistantConfig, runAssistant} from './server/assistant.ts';
+import {ASSISTANT_NAME, AssistantError, assistantConfig, listProviderModels, runAssistant} from './server/assistant.ts';
 import type {AssistantChatMessage} from './src/lib/assistantTypes.ts';
 import {
   DriveAuthError,
@@ -3683,6 +3683,33 @@ export function createApiApp(): Express {
     res.json({enabled: Boolean(assistantConfig()), name: ASSISTANT_NAME});
   });
 
+  // The provider's chat models, so admins can pick and switch Poolie's model.
+  app.get('/api/assistant/models', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const authUser = req.authUser!;
+    if (authUser.accountRole !== 'admin') {
+      res.status(403).json({error: 'Admins only'});
+      return;
+    }
+    const config = assistantConfig();
+    if (!config) {
+      res.json({enabled: false, defaultModel: '', models: []});
+      return;
+    }
+    try {
+      const models = await listProviderModels(config);
+      // The default is always offered, even if the provider's list leaves it out.
+      const all = models.some((m) => m.id === config.model) ? models : [{id: config.model}, ...models];
+      res.json({enabled: true, defaultModel: config.model, models: all});
+    } catch (err) {
+      res.json({
+        enabled: true,
+        defaultModel: config.model,
+        models: [{id: config.model}],
+        error: err instanceof Error ? err.message : 'Could not load the models',
+      });
+    }
+  });
+
   // One chat turn with Poolie for a campaign. It only reads; changes come
   // back as proposals the admin's panel runs through admin-action on Confirm.
   app.post('/api/campaign/:id/assistant', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
@@ -3704,6 +3731,17 @@ export function createApiApp(): Express {
         });
         return;
       }
+      // A model the admin picked must be one the provider lists.
+      const picked = String((req.body as {model?: unknown})?.model ?? '').trim();
+      let model = config.model;
+      if (picked && picked !== config.model) {
+        const offered = await listProviderModels(config).catch(() => [] as {id: string}[]);
+        if (!offered.some((m) => m.id === picked)) {
+          res.status(400).json({error: `“${picked.slice(0, 80)}” isn't one of your AI provider's models. Pick another, or use the default.`});
+          return;
+        }
+        model = picked;
+      }
       const raw = (req.body as {messages?: unknown})?.messages;
       const messages = (Array.isArray(raw) ? raw : [])
         .map((m) => (m || {}) as {role?: unknown; content?: unknown})
@@ -3720,6 +3758,9 @@ export function createApiApp(): Express {
         messages,
         adminName: authUser.name,
         today: getLocalDateString(),
+        // One shared budget for the whole site: the provider's per-minute limit.
+        rateGate: async () => (await storage()).takeRateSlot('assistant-provider', config.requestsPerMinute, 60_000),
+        model,
       });
       res.json(out);
     } catch (err) {

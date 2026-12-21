@@ -145,12 +145,24 @@ export async function assistantStatusApi(): Promise<{enabled: boolean; name: str
   return (await res.json()) as {enabled: boolean; name: string};
 }
 
-/** One chat turn with Poolie for a campaign. */
-export async function askAssistantApi(campaignId: string, messages: AssistantChatMessage[]): Promise<AssistantReply> {
+/** The AI provider's chat models Poolie can use (admins). */
+export async function assistantModelsApi(): Promise<{
+  enabled: boolean;
+  defaultModel: string;
+  models: {id: string; tools?: boolean}[];
+  error?: string;
+}> {
+  const res = await fetch('/api/assistant/models', {headers: await authHeaders()});
+  if (!res.ok) throw new Error(await parseError(res, 'Could not load the models'));
+  return res.json();
+}
+
+/** One chat turn with Poolie for a campaign; model = the admin's pick (empty = the default). */
+export async function askAssistantApi(campaignId: string, messages: AssistantChatMessage[], model?: string): Promise<AssistantReply> {
   const res = await fetch(`/api/campaign/${encodeURIComponent(campaignId)}/assistant`, {
     method: 'POST',
     headers: await authHeaders({'Content-Type': 'application/json'}),
-    body: JSON.stringify({messages}),
+    body: JSON.stringify({messages, ...(model ? {model} : {})}),
   });
   if (!res.ok) throw new Error(await parseError(res, 'The assistant could not answer'));
   return (await res.json()) as AssistantReply;

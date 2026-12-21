@@ -10,6 +10,15 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.49.0',
+    title: 'Poolie: Clear Purpose, Pick the AI Model, Request Limits',
+    highlights: [
+      'Poolie now says plainly what it is for: an overview of the campaign in plain words, finding and matching logs (such as the gap register), and suggesting changes you confirm. It shows on a new chat and from the ⓘ button, with what it can’t do.',
+      'Poolie’s panel now loads your AI provider’s chat models, so admins can switch model at any time (the AI_MODEL setting stays the default, and the choice is remembered in the browser). Models marked “tools” can look things up; pick one of those.',
+      'Requests to the AI provider are capped at 40 a minute for the whole site (AI_REQUESTS_PER_MINUTE), counted across every server copy, and at 6 per question (AI_MAX_CALLS_PER_QUESTION). At the limit Poolie waits a few seconds or tells you when to ask again, and changes it had already prepared stay ready to confirm.',
+    ],
+  },
+  {
     version: 'v1.48.0',
     title: 'Poolie, Fix Tracking and the Gap Register',
     highlights: [

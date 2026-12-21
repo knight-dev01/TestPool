@@ -37,6 +37,11 @@ var firebase_applet_config_default = {
 import fs from "node:fs";
 import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
+function slidingWindow(hits, now, limit, windowMs) {
+  const kept = hits.filter((t) => typeof t === "number" && t > now - windowMs).sort((a, b) => a - b);
+  if (kept.length >= limit) return { ok: false, hits: kept, retryAfterMs: Math.max(1, kept[kept.length - limit] + windowMs - now) };
+  return { ok: true, hits: [...kept, now], retryAfterMs: 0 };
+}
 function normalizeInviteCode(code) {
   return code.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
 }
@@ -134,6 +139,16 @@ async function createFirestoreStorage(serviceAccountRaw, projectId) {
       if (!(await ref.get()).exists) return false;
       await ref.delete();
       return true;
+    },
+    async takeRateSlot(key, limit, windowMs) {
+      const ref = db.collection("rateLimits").doc(key);
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const hits = snap.exists ? snap.get("hits") : [];
+        const r = slidingWindow(Array.isArray(hits) ? hits : [], Date.now(), limit, windowMs);
+        if (r.ok) tx.set(ref, { hits: r.hits, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+        return { ok: r.ok, retryAfterMs: r.retryAfterMs };
+      });
     }
   };
 }
@@ -201,9 +216,15 @@ function createLocalFileStorage(file) {
       delete store.campaigns[id];
       write(store);
       return true;
+    },
+    async takeRateSlot(key, limit, windowMs) {
+      const r = slidingWindow(localRateHits.get(key) ?? [], Date.now(), limit, windowMs);
+      if (r.ok) localRateHits.set(key, r.hits);
+      return { ok: r.ok, retryAfterMs: r.retryAfterMs };
     }
   };
 }
+var localRateHits = /* @__PURE__ */ new Map();
 var storagePromise = null;
 function getStorage(projectId) {
   if (!storagePromise) {
@@ -3679,13 +3700,45 @@ async function checkEmbeddable(url, ourOrigin) {
 var ASSISTANT_NAME = "Poolie";
 
 // server/assistant.ts
+var intEnv = (v, def, min, max) => {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) && n >= min ? Math.min(max, n) : def;
+};
 function assistantConfig(env = process.env) {
   const baseUrl = (env.AI_BASE_URL || "").trim().replace(/\/+$/, "");
   const apiKey = (env.AI_API_KEY || "").trim();
   const model = (env.AI_MODEL || "").trim();
   if (!baseUrl || !model) return null;
   if (!apiKey && !/^https?:\/\/(localhost|127\.0\.0\.1)/.test(baseUrl)) return null;
-  return { baseUrl, apiKey, model };
+  return {
+    baseUrl,
+    apiKey,
+    model,
+    requestsPerMinute: intEnv(env.AI_REQUESTS_PER_MINUTE, 40, 1, 1e4),
+    maxCallsPerQuestion: intEnv(env.AI_MAX_CALLS_PER_QUESTION, 6, 2, 20)
+  };
+}
+var NOT_CHAT = /embed|whisper|tts|speech|audio|transcri|rerank|guard|safety|moderation|retriev|parakeet|canary|clip|image|vision-only|diffusion|flux|sdxl|ocr|orpheus|asr|nv-ingest/i;
+var modelCache = null;
+async function listProviderModels(config) {
+  const key = `${config.baseUrl}|${config.apiKey.slice(-6)}`;
+  if (modelCache && modelCache.key === key && Date.now() - modelCache.at < 10 * 6e4) return modelCache.models;
+  const res = await fetch(`${config.baseUrl}/models`, {
+    headers: config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {},
+    signal: AbortSignal.timeout(15e3)
+  });
+  if (!res.ok) throw new AssistantError(`Your AI provider didn't list its models (${res.status}).`);
+  const data = await res.json();
+  const raw = Array.isArray(data.data) ? data.data : Array.isArray(data.models) ? data.models : [];
+  const models = raw.map((m) => {
+    const r = m;
+    const id = String(r.id ?? r.name ?? "").replace(/^models\//, "").trim();
+    const params = Array.isArray(r.supported_parameters) ? r.supported_parameters.map(String) : null;
+    return { id, ...params ? { tools: params.includes("tools") } : {} };
+  }).filter((m) => m.id && m.id.length <= 200 && !NOT_CHAT.test(m.id));
+  const unique = [...new Map(models.map((m) => [m.id, m])).values()].sort((a, b) => Number(b.tools === true) - Number(a.tools === true) || a.id.localeCompare(b.id)).slice(0, 500);
+  modelCache = { key, at: Date.now(), models: unique };
+  return unique;
 }
 var REVIEW = ["approved", "pending", "changes", "rejected"];
 var FIX = ["in_progress", "retest", "closed", "none"];
@@ -4023,22 +4076,49 @@ Rules:
 - Keep answers short and clear: plain sentences and short lists, no tables wider than 4 columns.`;
 }
 async function runAssistant(opts) {
+  const model = opts.model || opts.config.model;
   const ctx = { campaign: opts.campaign, today: opts.today, proposals: [] };
   const deadline = Date.now() + (opts.deadlineMs ?? 5e4);
   const history = opts.messages.filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim()).slice(-30).map((m) => ({ role: m.role, content: m.content.slice(0, 6e4) }));
   const messages = [{ role: "system", content: systemPrompt(ctx, opts.adminName) }, ...history];
-  for (let round = 0; round < 10; round++) {
+  const maxCalls = opts.config.maxCallsPerQuestion || 6;
+  const limited = (sec) => ({
+    reply: `${ASSISTANT_NAME} has used its ${opts.config.requestsPerMinute || 40} AI requests for this minute. Ask again in about ${sec} seconds.${ctx.proposals.length ? " The changes below were ready before that, so you can still check and confirm them." : ""}`,
+    proposals: ctx.proposals
+  });
+  for (let round = 0; round < maxCalls; round++) {
+    if (opts.rateGate) {
+      let slot = await opts.rateGate();
+      while (!slot.ok && slot.retryAfterMs <= 8e3 && deadline - Date.now() > slot.retryAfterMs + 6e3) {
+        await new Promise((r) => setTimeout(r, slot.retryAfterMs + 50));
+        slot = await opts.rateGate();
+      }
+      if (!slot.ok) return limited(Math.ceil(slot.retryAfterMs / 1e3));
+    }
     const left = deadline - Date.now();
     if (left < 4e3) break;
+    const last = round === maxCalls - 1;
     const res = await fetch(`${opts.config.baseUrl}/chat/completions`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         ...opts.config.apiKey ? { Authorization: `Bearer ${opts.config.apiKey}` } : {}
       },
-      body: JSON.stringify({ model: opts.config.model, messages, tools: TOOLS, tool_choice: "auto" }),
+      body: JSON.stringify({
+        model,
+        messages: last ? [...messages, { role: "system", content: "Answer now with what you have found; you cannot look anything else up for this question." }] : messages,
+        tools: TOOLS,
+        tool_choice: last ? "none" : "auto"
+      }),
       signal: AbortSignal.timeout(left)
     });
+    if (res.status === 429) {
+      const after = Number(res.headers.get("retry-after"));
+      return {
+        reply: `Your AI provider says it's busy (too many requests). Ask again in ${Number.isFinite(after) && after > 0 ? `about ${Math.ceil(after)} seconds` : "a minute"}.${ctx.proposals.length ? " The changes below were ready before that." : ""}`,
+        proposals: ctx.proposals
+      };
+    }
     if (!res.ok) {
       const text = (await res.text().catch(() => "")).slice(0, 300);
       throw new AssistantError(`The AI provider answered ${res.status}${text ? `: ${text}` : ""}`);
@@ -4048,6 +4128,12 @@ async function runAssistant(opts) {
     if (!msg) throw new AssistantError("The AI provider sent an empty answer.");
     const calls = msg.tool_calls ?? [];
     if (!calls.length) return { reply: (msg.content || "").trim() || "I have nothing to add.", proposals: ctx.proposals };
+    if (last) {
+      return {
+        reply: (msg.content || "").trim() || `That question needed more than ${maxCalls} lookups, my limit for one question. Try a narrower question, or split it into steps.${ctx.proposals.length ? " The changes below were ready before that." : ""}`,
+        proposals: ctx.proposals
+      };
+    }
     messages.push({ role: "assistant", content: msg.content ?? null, tool_calls: calls });
     for (const call of calls) {
       let args = {};
@@ -6753,6 +6839,30 @@ function createApiApp() {
   app.get("/api/assistant/status", requireAuth, (_req, res) => {
     res.json({ enabled: Boolean(assistantConfig()), name: ASSISTANT_NAME });
   });
+  app.get("/api/assistant/models", requireAuth, async (req, res) => {
+    const authUser = req.authUser;
+    if (authUser.accountRole !== "admin") {
+      res.status(403).json({ error: "Admins only" });
+      return;
+    }
+    const config = assistantConfig();
+    if (!config) {
+      res.json({ enabled: false, defaultModel: "", models: [] });
+      return;
+    }
+    try {
+      const models = await listProviderModels(config);
+      const all = models.some((m) => m.id === config.model) ? models : [{ id: config.model }, ...models];
+      res.json({ enabled: true, defaultModel: config.model, models: all });
+    } catch (err) {
+      res.json({
+        enabled: true,
+        defaultModel: config.model,
+        models: [{ id: config.model }],
+        error: err instanceof Error ? err.message : "Could not load the models"
+      });
+    }
+  });
   app.post("/api/campaign/:id/assistant", requireAuth, async (req, res) => {
     try {
       const authUser = req.authUser;
@@ -6772,6 +6882,16 @@ function createApiApp() {
         });
         return;
       }
+      const picked = String(req.body?.model ?? "").trim();
+      let model = config.model;
+      if (picked && picked !== config.model) {
+        const offered = await listProviderModels(config).catch(() => []);
+        if (!offered.some((m) => m.id === picked)) {
+          res.status(400).json({ error: `\u201C${picked.slice(0, 80)}\u201D isn't one of your AI provider's models. Pick another, or use the default.` });
+          return;
+        }
+        model = picked;
+      }
       const raw = req.body?.messages;
       const messages = (Array.isArray(raw) ? raw : []).map((m) => m || {}).filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string").map((m) => ({ role: m.role, content: String(m.content).slice(0, 6e4) })).slice(-30);
       if (!messages.length || messages[messages.length - 1].role !== "user") {
@@ -6783,7 +6903,10 @@ function createApiApp() {
         campaign: sanitizeCampaign(record, authUser),
         messages,
         adminName: authUser.name,
-        today: getLocalDateString()
+        today: getLocalDateString(),
+        // One shared budget for the whole site: the provider's per-minute limit.
+        rateGate: async () => (await storage()).takeRateSlot("assistant-provider", config.requestsPerMinute, 6e4),
+        model
       });
       res.json(out);
     } catch (err) {

@@ -29,6 +29,19 @@ export interface Storage {
   listCampaigns(): Promise<ServerCampaignRecord[]>;
   saveCampaign(record: ServerCampaignRecord): Promise<void>;
   deleteCampaign(id: string): Promise<boolean>;
+  /**
+   * Takes one slot in a shared sliding window (e.g. the AI provider's requests
+   * per minute), counted across every server instance. Refused when the
+   * window is full, with how long until the oldest slot frees up.
+   */
+  takeRateSlot(key: string, limit: number, windowMs: number): Promise<{ok: boolean; retryAfterMs: number}>;
+}
+
+/** Sliding-window check on a list of timestamps (ms): the kept list and the verdict. */
+export function slidingWindow(hits: number[], now: number, limit: number, windowMs: number) {
+  const kept = hits.filter((t) => typeof t === 'number' && t > now - windowMs).sort((a, b) => a - b);
+  if (kept.length >= limit) return {ok: false, hits: kept, retryAfterMs: Math.max(1, kept[kept.length - limit] + windowMs - now)};
+  return {ok: true, hits: [...kept, now], retryAfterMs: 0};
 }
 
 /** Invite codes match ignoring case and punctuation ("abc-def" == "ABCDEF"). */
@@ -191,6 +204,18 @@ async function createFirestoreStorage(
       await ref.delete();
       return true;
     },
+
+    async takeRateSlot(key, limit, windowMs) {
+      // A transaction, so two server instances can't both take the last slot.
+      const ref = db.collection('rateLimits').doc(key);
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const hits = (snap.exists ? (snap.get('hits') as unknown) : []) as number[];
+        const r = slidingWindow(Array.isArray(hits) ? hits : [], Date.now(), limit, windowMs);
+        if (r.ok) tx.set(ref, {hits: r.hits, updatedAt: new Date().toISOString()});
+        return {ok: r.ok, retryAfterMs: r.retryAfterMs};
+      });
+    },
   };
 }
 
@@ -276,8 +301,16 @@ function createLocalFileStorage(file: string): Storage {
       write(store);
       return true;
     },
+    async takeRateSlot(key, limit, windowMs) {
+      // One process in development: memory is enough.
+      const r = slidingWindow(localRateHits.get(key) ?? [], Date.now(), limit, windowMs);
+      if (r.ok) localRateHits.set(key, r.hits);
+      return {ok: r.ok, retryAfterMs: r.retryAfterMs};
+    },
   };
 }
+
+const localRateHits = new Map<string, number[]>();
 
 /* ------------------------------------------------------------------------ */
 

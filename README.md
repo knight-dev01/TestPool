@@ -147,7 +147,11 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
   **Confirm**; it's then recorded "via Poolie" in each log's history. Admins only (campaign owner and
   company co-admins). It uses your own AI provider through any OpenAI-compatible API: set
   `AI_BASE_URL`, `AI_API_KEY` and `AI_MODEL` in Vercel (see `.env.example`) and redeploy. Campaign
-  data is sent to that provider when Poolie is used.
+  data is sent to that provider when Poolie is used. Poolie's panel lists the provider's chat models so
+  admins can switch model (`AI_MODEL` is the default; only models the provider lists are accepted).
+  Requests to the provider are limited for the whole site, across all server instances, to
+  `AI_REQUESTS_PER_MINUTE` (default 40) and to `AI_MAX_CALLS_PER_QUESTION` per question (default 6);
+  at the limit Poolie waits briefly or says when to ask again.
 - **Linking earlier logs.** When cases are imported mid-campaign, testers can link a log they made
   before ("Already done? Link my log"); the admin approves it under *Link requests* on the QAT Sheet,
   and the case then counts as done on that log's day, keeping the log's points and ID.
