@@ -1,5 +1,6 @@
 import {BackButton} from '../components/BackButton.tsx';
 import {PooliePanel} from '../components/PooliePanel.tsx';
+import {GapRegisterModal} from '../components/GapRegisterModal.tsx';
 import {MarkCorrectedModal} from '../components/MarkCorrectedModal.tsx';
 import {ASSISTANT_NAME} from '../lib/assistantTypes.ts';
 import {FIX_STATUSES, FIX_STATUS_LABEL, failedOutsideRegister} from '../lib/fixStatus.ts';
@@ -122,6 +123,7 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
     readChoice('gap', ['all', 'in', 'in_done', 'in_open', 'failed_out'] as const, 'all'),
   );
   const [markCorrectedOpen, setMarkCorrectedOpen] = useState(false);
+  const [gapModalOpen, setGapModalOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [logsPage, setLogsPage] = useState(() => {
     const n = Number(readParam('page'));
@@ -1342,6 +1344,15 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
                       <button
                         type="button"
                         disabled={bulkBusy}
+                        onClick={() => setGapModalOpen(true)}
+                        title="Put the selected logs in the gap register, or take them out"
+                        className="min-h-[34px] px-3 py-1 rounded-lg border border-violet-300 bg-white text-xs font-bold text-violet-900 cursor-pointer disabled:opacity-50"
+                      >
+                        Gap register…
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bulkBusy}
                         onClick={() => setSelectedLogIds(new Set())}
                         className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
                       >
@@ -2030,10 +2041,29 @@ export function AdminPage({campaignId, onNavigate}: AdminPageProps) {
         <MarkCorrectedModal
           campaign={campaign}
           onClose={() => setMarkCorrectedOpen(false)}
-          onDone={(updated, count) => {
+          onDone={(updated, r) => {
             setCampaign(updated);
             setMarkCorrectedOpen(false);
-            toast(`${count} ${count === 1 ? 'log' : 'logs'} marked “${FIX_STATUS_LABEL.closed}”`);
+            const parts = [
+              r.corrected ? `${r.corrected} ${r.corrected === 1 ? 'log' : 'logs'} marked “${FIX_STATUS_LABEL.closed}”` : '',
+              r.registered ? `${r.registered} put in the gap register` : '',
+            ].filter(Boolean);
+            if (r.warning) setError(r.warning);
+            toast(parts.join(' · ') || 'Saved');
+          }}
+        />
+      )}
+
+      {gapModalOpen && campaign && selectedLogs.length > 0 && (
+        <GapRegisterModal
+          campaign={campaign}
+          logs={selectedLogs}
+          onClose={() => setGapModalOpen(false)}
+          onDone={(updated, message) => {
+            setCampaign(updated);
+            setGapModalOpen(false);
+            setSelectedLogIds(new Set());
+            toast(message);
           }}
         />
       )}

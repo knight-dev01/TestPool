@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.55.0',
+    title: 'Fill the Gap Register Yourself',
+    highlights: [
+      'Mark corrected from a list now also puts the matched logs in the gap register, named after the uploaded file (e.g. “Gap register-1”), each with the line of the document that names it and its phase when the line gives one. Logs already marked corrected are added too, so uploading the same document again brings earlier ones into the register.',
+      'Select logs on the logs page and choose “Gap register…” to put them in the register (with a register name, row and phase) or take them out, without asking Poolie.',
+    ],
+  },
+  {
     version: 'v1.54.0',
     title: 'Mark Gap Register Items Corrected',
     highlights: [

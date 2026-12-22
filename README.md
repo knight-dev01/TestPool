@@ -166,7 +166,9 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
   corrected items pasted or as a document (.docx, .xlsx, .txt), matches each Test Case# or register code
   (e.g. SD3) to its logs, lists codes it can't find, and after a check sets the ticked logs to
   "Corrected and finalised". The gap register line above the filters shows how many issues are corrected
-  and how many are not yet, and corrected entries carry a green badge.
+  and how many are not yet, and corrected entries carry a green badge. It also puts the matched logs in
+  the gap register (named after the file, each with the document's line for it), including logs that
+  were already corrected. To add or remove logs by hand, select them and choose **Gap register…**.
 - **Linking earlier logs.** When cases are imported mid-campaign, testers can link a log they made
   before ("Already done? Link my log"); the admin approves it under *Link requests* on the QAT Sheet,
   and the case then counts as done on that log's day, keeping the log's points and ID.

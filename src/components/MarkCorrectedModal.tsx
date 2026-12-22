@@ -1,14 +1,16 @@
 import {Check, FileUp, X} from 'lucide-react';
 import {useMemo, useState} from 'react';
 import {runAdminActionApi} from '../lib/api.ts';
-import {matchCorrectedList, preselect} from '../lib/correctedList.ts';
+import {getLocalDateString} from '../lib/calculate.ts';
+import {lineFor, matchCorrectedList, phaseIn, preselect, registerNameFrom} from '../lib/correctedList.ts';
 import {documentText} from '../lib/docImport.ts';
 import {FIX_STATUS_LABEL} from '../lib/fixStatus.ts';
 import type {Campaign, TestLog} from '../types/testpool.ts';
 
 /**
  * "These were corrected": paste the list (or upload the gap register document),
- * check what it matched, then mark those logs "Corrected and finalised".
+ * check what it matched, then mark those logs "Corrected and finalised" and
+ * put them in the gap register (each with the line of the list that names it).
  */
 export function MarkCorrectedModal({
   campaign,
@@ -17,7 +19,7 @@ export function MarkCorrectedModal({
 }: {
   campaign: Campaign;
   onClose: () => void;
-  onDone: (updated: Campaign, count: number) => void;
+  onDone: (updated: Campaign, result: {corrected: number; registered: number; warning?: string}) => void;
 }) {
   const [text, setText] = useState('');
   const [source, setSource] = useState('');
@@ -26,6 +28,8 @@ export function MarkCorrectedModal({
   const [error, setError] = useState('');
   const [unticked, setUnticked] = useState<Set<string>>(new Set());
   const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const [addToRegister, setAddToRegister] = useState(true);
+  const [registerName, setRegisterName] = useState('');
 
   const result = useMemo(() => (text.trim() ? matchCorrectedList(text, campaign.logs) : null), [text, campaign.logs]);
   // Each log once, with the code(s) that matched it.
@@ -44,6 +48,10 @@ export function MarkCorrectedModal({
     l.fixStatus !== 'closed' && (ticked.has(l.id) || (preselect(l) && !unticked.has(l.id)));
   const chosen = rows.filter((r) => isTicked(r.log)).map((r) => r.log.id);
   const already = rows.filter((r) => r.log.fixStatus === 'closed').length;
+  const defaultRegister = source ? registerNameFrom(source) : `Corrected list ${getLocalDateString()}`;
+  // Into the gap register: the ticked logs and the ones already corrected, unless already in it.
+  const toRegister = addToRegister ? rows.filter((r) => !r.log.gap && (isTicked(r.log) || r.log.fixStatus === 'closed')) : [];
+  const inRegister = rows.filter((r) => r.log.gap).length;
 
   function toggle(l: TestLog) {
     const on = isTicked(l);
@@ -68,6 +76,7 @@ export function MarkCorrectedModal({
       const t = await documentText(file);
       setText(t);
       setSource(file.name);
+      setRegisterName('');
       setTicked(new Set());
       setUnticked(new Set());
     } catch (err) {
@@ -78,19 +87,40 @@ export function MarkCorrectedModal({
   }
 
   async function save() {
-    if (!chosen.length || saving) return;
+    if ((!chosen.length && !toRegister.length) || saving) return;
     setSaving(true);
     setError('');
+    let updated: Campaign | null = null;
     try {
-      const updated = await runAdminActionApi(campaign.id, {
-        action: 'set_fix_status',
-        logIds: chosen,
-        fixStatus: 'closed',
-        comment: `marked corrected from ${source || 'a pasted list'}`,
-      });
-      onDone(updated, chosen.length);
+      if (chosen.length) {
+        updated = await runAdminActionApi(campaign.id, {
+          action: 'set_fix_status',
+          logIds: chosen,
+          fixStatus: 'closed',
+          comment: `marked corrected from ${source || 'a pasted list'}`,
+        });
+      }
+      if (toRegister.length) {
+        const entries = toRegister.map(({log, codes}) => {
+          const ref = lineFor(text, codes[0]);
+          const phase = phaseIn(ref);
+          return {logId: log.id, ref, ...(phase ? {phase} : {})};
+        });
+        updated = await runAdminActionApi(campaign.id, {
+          action: 'set_gap_register',
+          entries,
+          register: registerName.trim() || defaultRegister,
+        });
+      }
+      onDone(updated!, {corrected: chosen.length, registered: toRegister.length});
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not mark them corrected');
+      const msg = err instanceof Error ? err.message : 'Could not save';
+      if (updated) {
+        // Marked corrected, but adding to the gap register failed.
+        onDone(updated, {corrected: chosen.length, registered: 0, warning: `Marked corrected, but not added to the gap register: ${msg}`});
+        return;
+      }
+      setError(msg);
       setSaving(false);
     }
   }
@@ -105,7 +135,7 @@ export function MarkCorrectedModal({
             </h2>
             <p className="text-xs text-slate-600 mt-0.5">
               Paste the corrected items, or upload the gap register document (.docx, .xlsx or .txt). Each Test Case# or register code (e.g. SD3, B3)
-              is matched to its logs. Check the list, then confirm: they’re set to “{FIX_STATUS_LABEL.closed}”.
+              is matched to its logs. Check the list, then confirm: they’re set to “{FIX_STATUS_LABEL.closed}” and put in the gap register.
             </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer">
@@ -186,6 +216,33 @@ export function MarkCorrectedModal({
           </div>
         )}
 
+        {result && rows.length > 0 && (
+          <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50/60 px-3 py-2.5 text-xs text-slate-700">
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input type="checkbox" className="mt-0.5 h-4 w-4" checked={addToRegister} onChange={(e) => setAddToRegister(e.target.checked)} />
+              <span>
+                <span className="font-semibold text-slate-900">Also put them in the gap register</span>
+                <span className="block text-[11px] text-slate-600">
+                  Each entry is the line of the list that names it. Logs already corrected are added too
+                  {inRegister ? `; ${inRegister} already in the register keep their entry` : ''}.
+                </span>
+              </span>
+            </label>
+            {addToRegister && (
+              <label className="mt-2 flex flex-wrap items-center gap-2 pl-6">
+                <span className="font-semibold">Register name</span>
+                <input
+                  value={registerName}
+                  onChange={(e) => setRegisterName(e.target.value)}
+                  placeholder={defaultRegister}
+                  maxLength={120}
+                  className="min-h-[34px] flex-1 min-w-[180px] rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900"
+                />
+              </label>
+            )}
+          </div>
+        )}
+
         {error && (
           <p className="mt-3 text-xs font-semibold text-rose-600" role="alert">
             {error}
@@ -194,12 +251,19 @@ export function MarkCorrectedModal({
         <div className="mt-4 flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={!chosen.length || saving}
+            disabled={(!chosen.length && !toRegister.length) || saving}
             onClick={() => void save()}
             className="min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <Check className="w-4 h-4" />
-            {saving ? 'Saving…' : `Mark ${chosen.length} ${chosen.length === 1 ? 'log' : 'logs'} corrected`}
+            {saving
+              ? 'Saving…'
+              : [
+                  chosen.length ? `Mark ${chosen.length} ${chosen.length === 1 ? 'log' : 'logs'} corrected` : '',
+                  toRegister.length ? `${chosen.length ? 'add' : 'Add'} ${toRegister.length} to the gap register` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || 'Mark corrected'}
           </button>
           <button type="button" onClick={onClose} className="min-h-[42px] px-4 rounded-xl border border-slate-300 text-sm font-semibold text-slate-800 cursor-pointer">
             Cancel

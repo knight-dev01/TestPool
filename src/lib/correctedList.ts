@@ -90,6 +90,34 @@ export function matchCorrectedList(text: string, logs: TestLog[]): CorrectedList
   return {matches, notFound, numbersMatched};
 }
 
+/**
+ * The line of the list that names a code (its register row), used as the gap
+ * register entry. A Word table row comes through as one line, so the fullest
+ * line that fits (up to 300 characters) is picked over a cell holding only the code.
+ */
+export function lineFor(text: string, code: string): string {
+  const has = code.startsWith('#') ? (s: string) => refStartsWithNumber(s, code.slice(1)) : (s: string) => refHasCode(s, code);
+  const lines = text
+    .split(/\r?\n/)
+    .map((s) => s.replace(/\s+/g, ' ').trim())
+    .filter((s) => s && has(s));
+  if (!lines.length) return code;
+  const fit = lines.filter((s) => s.length <= 300);
+  const pick = fit.length ? fit.reduce((a, b) => (b.length > a.length ? b : a)) : lines[0];
+  return pick.slice(0, 300);
+}
+
+/** "Phase 2" (or "phase: B") in a register row. */
+export function phaseIn(line: string): string | undefined {
+  const m = line.match(/\bphase\b\s*[:\-]?\s*(\d{1,3}[A-Za-z]?|[A-Za-z]\d?)\b|\bphase(\d{1,3})\b/i);
+  return m ? m[1] || m[2] : undefined;
+}
+
+/** The gap register name from an uploaded file: its name without the extension. */
+export function registerNameFrom(fileName: string): string {
+  return fileName.replace(/\.[A-Za-z0-9]{1,5}$/, '').trim().slice(0, 120);
+}
+
 /** Whether a matched log should be ticked by default: a failed issue or a gap register entry, not yet corrected. */
 export function preselect(l: TestLog): boolean {
   return l.fixStatus !== 'closed' && (l.testResult === 'Fail' || Boolean(l.gap));
