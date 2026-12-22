@@ -10,6 +10,14 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.56.0',
+    title: 'Celebrations and Fixed Finds',
+    highlights: [
+      'Testers see what went well since their last visit when they open a campaign: logs approved (with the points they added), a new badge, a new tier, moving up the leaderboard, and streak milestones (3, 5, 7, 10 days and on). The big moments come with a celebration. Only approved work counts, so it never rewards sending more logs.',
+      'When an issue a tester found is set to “Corrected and finalised”, that tester gets a notification on their phone (“The issue you found was fixed”) and it shows in their celebration. Their dashboard counts how many of their finds have been fixed.',
+    ],
+  },
+  {
     version: 'v1.55.0',
     title: 'Fill the Gap Register Yourself',
     highlights: [

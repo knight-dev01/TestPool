@@ -1527,42 +1527,73 @@ async function pushLatestNotification(
       }
     }
     if (excludeUid) memberUids.delete(excludeUid);
-    if (memberUids.size === 0) return;
-    const wp = await loadWebPush();
-    await getVapid();
-    const payload = JSON.stringify({
+    await pushToUids(memberUids, {
       title: 'TestPool',
       body: `${record.name}: ${n.message}`,
       url: `/campaign/${record.id}`,
       tag: n.id,
     });
-    for (const uid of memberUids) {
-      const user = await getUserByUid(uid);
-      const subs = user?.pushSubscriptions || [];
-      if (!user || subs.length === 0) continue;
-      const valid: typeof subs = [];
-      for (const sub of subs) {
-        try {
-          await wp.sendNotification(sub, payload);
-          valid.push(sub);
-        } catch (err) {
-          const status = (err as {statusCode?: number}).statusCode;
-          if (status === 404 || status === 410) {
-            // subscription gone: prune silently
-          } else {
-            valid.push(sub);
-            console.error('Push send failed:', err);
-          }
-        }
-      }
-      if (valid.length !== subs.length) {
-        user.pushSubscriptions = valid;
-        user.updatedAt = new Date().toISOString();
-        await saveUserRecord(user);
-      }
-    }
   } catch (err) {
     console.error('pushLatestNotification failed:', err);
+  }
+}
+
+/**
+ * Tells each tester whose failed logs were just set to "Corrected and
+ * finalised" that the issue they found was fixed (only them, not the team).
+ */
+async function pushFindsFixed(record: ServerCampaignRecord, fixedLogs: TestLog[], excludeUid?: string): Promise<void> {
+  try {
+    const byUid = new Map<string, string[]>();
+    for (const l of fixedLogs) {
+      const uid = record.testers.find((t) => t.id === l.testerId)?.userId;
+      if (!uid || uid === excludeUid) continue;
+      byUid.set(uid, [...(byUid.get(uid) ?? []), l.testCaseId]);
+    }
+    for (const [uid, ids] of byUid) {
+      const shown = ids.slice(0, 3).join(', ') + (ids.length > 3 ? ` and ${ids.length - 3} more` : '');
+      await pushToUids(new Set([uid]), {
+        title: ids.length === 1 ? 'The issue you found was fixed' : `${ids.length} issues you found were fixed`,
+        body: `${record.name}: ${shown}. Thanks for testing.`,
+        url: `/campaign/${record.id}`,
+        tag: `fixed-${record.id}-${uid}`,
+      });
+    }
+  } catch (err) {
+    console.error('pushFindsFixed failed:', err);
+  }
+}
+
+/** Sends one Web Push to each user's devices; dead subscriptions (404/410) are pruned. */
+async function pushToUids(uids: Set<string>, message: {title: string; body: string; url: string; tag: string}): Promise<void> {
+  if (uids.size === 0) return;
+  const wp = await loadWebPush();
+  await getVapid();
+  const payload = JSON.stringify(message);
+  for (const uid of uids) {
+    const user = await getUserByUid(uid);
+    const subs = user?.pushSubscriptions || [];
+    if (!user || subs.length === 0) continue;
+    const valid: typeof subs = [];
+    for (const sub of subs) {
+      try {
+        await wp.sendNotification(sub, payload);
+        valid.push(sub);
+      } catch (err) {
+        const status = (err as {statusCode?: number}).statusCode;
+        if (status === 404 || status === 410) {
+          // subscription gone: prune silently
+        } else {
+          valid.push(sub);
+          console.error('Push send failed:', err);
+        }
+      }
+    }
+    if (valid.length !== subs.length) {
+      user.pushSubscriptions = valid;
+      user.updatedAt = new Date().toISOString();
+      await saveUserRecord(user);
+    }
   }
 }
 
@@ -3867,6 +3898,8 @@ export function createApiApp(): Express {
         const viaText = via ? ' (via assistant)' : '';
         const pickIds = (v: unknown) => new Set((Array.isArray(v) ? v : []).map(String).filter(Boolean).slice(0, 1000));
         let evidenceNotTrashed = 0;
+        // Failed logs set to "Corrected and finalised" now: their testers hear their find was fixed.
+        const findsFixed: TestLog[] = [];
         if (body.action === 'toggle_lock') {
           record.isLocked = !record.isLocked;
           record.notifications = appendNotification(record.notifications, {
@@ -4438,6 +4471,7 @@ export function createApiApp(): Express {
           record.logs = record.logs.map((l) => {
             if (!ids.has(l.id) || l.fixStatus === next) return l;
             changed++;
+            if (next === 'closed' && l.testResult === 'Fail') findsFixed.push(l);
             const {fixStatus: old, ...rest} = l;
             return withHistory(
               {...rest, ...(next ? {fixStatus: next} : {}), version: (l.version ?? 1) + 1, updatedAt: nowIsoAction},
@@ -4563,6 +4597,7 @@ export function createApiApp(): Express {
         ) {
           void pushLatestNotification(record, authUser.uid);
         }
+        if (findsFixed.length) void pushFindsFixed(record, findsFixed, authUser.uid);
 
         const updated = recalculateAllLogs(record);
         await saveCampaignRecord(updated);

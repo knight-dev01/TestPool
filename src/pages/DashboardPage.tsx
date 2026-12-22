@@ -22,6 +22,8 @@ import {
   Users,
 } from 'lucide-react';
 import {useEffect, useMemo, useState} from 'react';
+import {CelebrationPopup} from '../components/CelebrationPopup.tsx';
+import {celebrationsSince, isFixedFind, readSnapshot, saveSnapshot, snapshotOf, type Celebration} from '../lib/celebrations.ts';
 import {AppShell} from '../components/AppShell.tsx';
 import {AdminTodayPanel, CampaignTimerCard, LiveCountdowns, StartCampaignCard} from '../components/LiveOps.tsx';
 import {TesterInfoCard} from '../components/TesterInfoCard.tsx';
@@ -180,6 +182,21 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
     if (!summary || !user) return undefined;
     return summary.standings.find((s) => s.tester.userId === user.uid);
   }, [summary, user]);
+
+  // "Since your last visit": approvals, fixed finds, badges, rank and streak milestones.
+  const [celebrations, setCelebrations] = useState<Celebration[]>([]);
+  const myLogs = useMemo(
+    () => (campaign && myStanding ? campaign.logs.filter((l) => l.testerId === myStanding.tester.id) : []),
+    [campaign, myStanding],
+  );
+  const myFixedCount = useMemo(() => myLogs.filter(isFixedFind).length, [myLogs]);
+  useEffect(() => {
+    if (!campaign || !myStanding) return;
+    const now = snapshotOf(myStanding, myLogs);
+    const found = celebrationsSince(readSnapshot(campaign.id, myStanding.tester.id), now, myLogs);
+    saveSnapshot(campaign.id, myStanding.tester.id, now);
+    if (found.length) setCelebrations((prev) => [...prev, ...found]);
+  }, [campaign, myStanding, myLogs]);
 
   // My submitted test cases, newest first, with the filter bar applied.
   const myFilteredLogs = useMemo(() => {
@@ -1242,6 +1259,11 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
                     );
                   })}
                 </div>
+                {myFixedCount > 0 && (
+                  <p className="mt-3 rounded-xl bg-violet-50 border border-violet-200 px-3 py-2 text-xs font-semibold text-violet-900">
+                    {myFixedCount} {myFixedCount === 1 ? 'issue you found has' : 'issues you found have'} been fixed. Your testing made the product better.
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -1378,6 +1400,8 @@ export function DashboardPage({campaignId, onNavigate}: DashboardPageProps) {
           }}
         />
       )}
+
+      {celebrations.length > 0 && <CelebrationPopup items={celebrations} onClose={() => setCelebrations([])} />}
 
       {showShareModal && (
         <QuickLinkModal

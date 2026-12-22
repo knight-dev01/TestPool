@@ -5373,41 +5373,65 @@ async function pushLatestNotification(record, excludeUid) {
       }
     }
     if (excludeUid) memberUids.delete(excludeUid);
-    if (memberUids.size === 0) return;
-    const wp = await loadWebPush();
-    await getVapid();
-    const payload = JSON.stringify({
+    await pushToUids(memberUids, {
       title: "TestPool",
       body: `${record.name}: ${n.message}`,
       url: `/campaign/${record.id}`,
       tag: n.id
     });
-    for (const uid of memberUids) {
-      const user = await getUserByUid(uid);
-      const subs = user?.pushSubscriptions || [];
-      if (!user || subs.length === 0) continue;
-      const valid = [];
-      for (const sub of subs) {
-        try {
-          await wp.sendNotification(sub, payload);
-          valid.push(sub);
-        } catch (err) {
-          const status = err.statusCode;
-          if (status === 404 || status === 410) {
-          } else {
-            valid.push(sub);
-            console.error("Push send failed:", err);
-          }
-        }
-      }
-      if (valid.length !== subs.length) {
-        user.pushSubscriptions = valid;
-        user.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-        await saveUserRecord(user);
-      }
-    }
   } catch (err) {
     console.error("pushLatestNotification failed:", err);
+  }
+}
+async function pushFindsFixed(record, fixedLogs, excludeUid) {
+  try {
+    const byUid = /* @__PURE__ */ new Map();
+    for (const l of fixedLogs) {
+      const uid = record.testers.find((t) => t.id === l.testerId)?.userId;
+      if (!uid || uid === excludeUid) continue;
+      byUid.set(uid, [...byUid.get(uid) ?? [], l.testCaseId]);
+    }
+    for (const [uid, ids] of byUid) {
+      const shown = ids.slice(0, 3).join(", ") + (ids.length > 3 ? ` and ${ids.length - 3} more` : "");
+      await pushToUids(/* @__PURE__ */ new Set([uid]), {
+        title: ids.length === 1 ? "The issue you found was fixed" : `${ids.length} issues you found were fixed`,
+        body: `${record.name}: ${shown}. Thanks for testing.`,
+        url: `/campaign/${record.id}`,
+        tag: `fixed-${record.id}-${uid}`
+      });
+    }
+  } catch (err) {
+    console.error("pushFindsFixed failed:", err);
+  }
+}
+async function pushToUids(uids, message) {
+  if (uids.size === 0) return;
+  const wp = await loadWebPush();
+  await getVapid();
+  const payload = JSON.stringify(message);
+  for (const uid of uids) {
+    const user = await getUserByUid(uid);
+    const subs = user?.pushSubscriptions || [];
+    if (!user || subs.length === 0) continue;
+    const valid = [];
+    for (const sub of subs) {
+      try {
+        await wp.sendNotification(sub, payload);
+        valid.push(sub);
+      } catch (err) {
+        const status = err.statusCode;
+        if (status === 404 || status === 410) {
+        } else {
+          valid.push(sub);
+          console.error("Push send failed:", err);
+        }
+      }
+    }
+    if (valid.length !== subs.length) {
+      user.pushSubscriptions = valid;
+      user.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      await saveUserRecord(user);
+    }
   }
 }
 function sanitizeNumber(value, fallback, min = 0) {
@@ -7166,6 +7190,7 @@ function createApiApp() {
         const viaText = via ? " (via assistant)" : "";
         const pickIds = (v) => new Set((Array.isArray(v) ? v : []).map(String).filter(Boolean).slice(0, 1e3));
         let evidenceNotTrashed = 0;
+        const findsFixed = [];
         if (body.action === "toggle_lock") {
           record.isLocked = !record.isLocked;
           record.notifications = appendNotification(record.notifications, {
@@ -7627,6 +7652,7 @@ function createApiApp() {
           record.logs = record.logs.map((l) => {
             if (!ids.has(l.id) || l.fixStatus === next) return l;
             changed++;
+            if (next === "closed" && l.testResult === "Fail") findsFixed.push(l);
             const { fixStatus: old, ...rest } = l;
             return withHistory(
               { ...rest, ...next ? { fixStatus: next } : {}, version: (l.version ?? 1) + 1, updatedAt: nowIsoAction },
@@ -7744,6 +7770,7 @@ function createApiApp() {
         )) {
           void pushLatestNotification(record, authUser.uid);
         }
+        if (findsFixed.length) void pushFindsFixed(record, findsFixed, authUser.uid);
         const updated = recalculateAllLogs(record);
         await saveCampaignRecord(updated);
         res.json({

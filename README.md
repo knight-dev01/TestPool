@@ -169,6 +169,11 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
   and how many are not yet, and corrected entries carry a green badge. It also puts the matched logs in
   the gap register (named after the file, each with the document's line for it), including logs that
   were already corrected. To add or remove logs by hand, select them and choose **Gap register…**.
+- **Celebrations.** When a tester opens a campaign, a pop-up shows what went well since their last visit:
+  logs approved and the points they added, a new badge or tier, a move up the leaderboard, a streak
+  milestone, and issues they found that were fixed. It compares with what that device saw last time
+  (kept in the browser), so the first visit shows nothing. When a failed log is set to "Corrected and
+  finalised", its tester also gets a push notification that their find was fixed.
 - **Linking earlier logs.** When cases are imported mid-campaign, testers can link a log they made
   before ("Already done? Link my log"); the admin approves it under *Link requests* on the QAT Sheet,
   and the case then counts as done on that log's day, keeping the log's points and ID.
