@@ -14,7 +14,9 @@ import {
   type ParsedDoc,
   type CaseImportSource,
   casesNotInDocument,
-  documentText,
+  documentParts,
+  titleIssues,
+  type TitleIssue,
   idsMissingFromCases,
   normCaseTitle,
   uncoveredLines,
@@ -75,8 +77,11 @@ export function ImportCasesModal({
     missing: {index: number; caseId?: string; quote: string}[];
     missingIds: string[];
     uncovered: string[];
+    /** Titles that differ from the document's title column, or don't match what it says for the case. */
+    titles: {differs: TitleIssue[]; unrelated: TitleIssue[]};
   } | null>(null);
   const [idsOk, setIdsOk] = useState(false);
+  const [titlesOk, setTitlesOk] = useState(false);
   const [checking, setChecking] = useState(false);
   const [skipCheck, setSkipCheck] = useState(false);
   // A Word/Excel/CSV table file is its own source: fingerprinted when picked.
@@ -175,6 +180,7 @@ export function ImportCasesModal({
     setJsonMeta(meta);
     setCheck(null);
     setIdsOk(false);
+    setTitlesOk(false);
     setSkipCheck(false);
     // A file that says who tests each case is used as it is.
     if (list.length && list.every((c) => c.assignee)) setSplit('file');
@@ -218,21 +224,32 @@ export function ImportCasesModal({
     setError('');
     setProblems([]);
     try {
-      const [text, sha256] = await Promise.all([documentText(file), sha256Hex(file)]);
+      const [parts, sha256] = await Promise.all([documentParts(file), sha256Hex(file)]);
+      const text = parts.text;
       setCheck({
         name: file.name,
         sha256,
         missing: casesNotInDocument(jsonCases, text),
         missingIds: idsMissingFromCases(text, jsonCases),
         uncovered: uncoveredLines(text, jsonCases),
+        titles: titleIssues(jsonCases, parts),
       });
       setIdsOk(false);
+      setTitlesOk(false);
     } catch (e) {
       setCheck(null);
       setError(e instanceof Error ? e.message : 'Could not read the document');
     } finally {
       setChecking(false);
     }
+  }
+
+  /** Replace the AI's titles with the document's own, where they differ. */
+  function applyDocumentTitles() {
+    if (!jsonCases || !check) return;
+    const fix = new Map(check.titles.differs.map((d) => [d.index, d.docTitle!]));
+    setJsonCases(jsonCases.map((c, i) => (fix.has(i) ? {...c, title: fix.get(i)!} : c)));
+    setCheck({...check, titles: {...check.titles, differs: []}});
   }
 
   async function submit() {
@@ -246,6 +263,9 @@ export function ImportCasesModal({
     }
     if (jsonCases && check && check.missingIds.length && !idsOk) {
       return setError(`${check.name} has ${check.missingIds.length} case ${check.missingIds.length === 1 ? 'ID' : 'IDs'} the JSON leaves out, so nothing was imported. Ask the AI for the missing cases, or tick that they aren’t test cases.`);
+    }
+    if (jsonCases && check && check.titles.differs.length && !titlesOk) {
+      return setError(`${check.titles.differs.length} ${check.titles.differs.length === 1 ? 'title differs' : 'titles differ'} from ${check.name}, so nothing was imported. Use the document’s titles, or tick to keep the AI’s.`);
     }
     const source: CaseImportSource = jsonCases
       ? {
@@ -507,7 +527,7 @@ export function ImportCasesModal({
             </p>
             <p className="text-xs text-slate-600">
               Upload the document you gave the AI (.docx, .xlsx or .txt): every case’s quote is looked up in it, so nothing
-              made up gets in; case IDs in the document that the JSON leaves out are listed, and so are checks no case
+              made up gets in; every title is checked against the document’s title column (or, without one, against what it says for that case); case IDs in the document that the JSON leaves out are listed, and so are checks no case
               covers, so you can see what the AI skipped. The import is recorded as <strong>checked</strong> with the file’s
               fingerprint. For a PDF or scan you can import without it; it’s recorded as “From AI, not checked”.
             </p>
@@ -545,6 +565,54 @@ export function ImportCasesModal({
                   </ul>
                 </div>
               ))}
+            {check && check.titles.differs.length > 0 && (
+              <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                <p className="font-semibold">
+                  {check.titles.differs.length} of {jsonCases.length} titles differ from the title column in {check.name}:
+                </p>
+                <ul className="mt-1 max-h-40 space-y-1 overflow-y-auto">
+                  {check.titles.differs.slice(0, 60).map((d) => (
+                    <li key={d.index}>
+                      <span className="font-mono-num font-bold">{d.caseId || `Case ${d.index + 1}`}</span>: AI “{d.title}” → document “{d.docTitle}”
+                    </li>
+                  ))}
+                  {check.titles.differs.length > 60 && <li>…and {check.titles.differs.length - 60} more</li>}
+                </ul>
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={applyDocumentTitles}
+                    className="min-h-[36px] rounded-lg bg-rose-700 px-3 text-xs font-bold text-white hover:bg-rose-800 cursor-pointer"
+                  >
+                    Use the document’s titles
+                  </button>
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input type="checkbox" className="accent-rose-600" checked={titlesOk} onChange={(e) => setTitlesOk(e.target.checked)} />
+                    <span>Keep the AI’s titles</span>
+                  </label>
+                </div>
+              </div>
+            )}
+            {check && check.titles.differs.length === 0 && check.titles.unrelated.length > 0 && (
+              <details className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" open={check.titles.unrelated.length <= 5}>
+                <summary className="cursor-pointer font-semibold">
+                  {check.titles.unrelated.length} {check.titles.unrelated.length === 1 ? 'title doesn’t' : 'titles don’t'} seem to match what {check.name} says for that case — have a look
+                </summary>
+                <p className="mt-1">
+                  The document has no title column, so the AI wrote the titles. These use words that aren’t in that case’s part of the
+                  document. If one is wrong, ask the AI: “The title of … doesn’t match the document. Use the document’s words.”
+                </p>
+                <ul className="mt-1 max-h-40 space-y-1 overflow-y-auto">
+                  {check.titles.unrelated.slice(0, 60).map((u) => (
+                    <li key={u.index}>
+                      <span className="font-mono-num font-bold">{u.caseId || `Case ${u.index + 1}`}</span>: “{u.title}”
+                      <span className="block text-amber-800/80">Document: {u.context}</span>
+                    </li>
+                  ))}
+                  {check.titles.unrelated.length > 60 && <li>…and {check.titles.unrelated.length - 60} more</li>}
+                </ul>
+              </details>
+            )}
             {check && check.missingIds.length > 0 && (
               <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
                 <p className="font-semibold">

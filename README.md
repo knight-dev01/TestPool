@@ -104,7 +104,10 @@ Every page is loaded on demand (`src/App.tsx`), so phones only download the scre
   name, its total and an exact quote per case; over 100 cases it answers in parts (`part`/`parts`),
   pasted one after another and joined. Uploading the same document (.docx, .xlsx, .txt) checks every
   quote: a case that can't be found, a total that doesn't match, or a case ID in the document that
-  the JSON leaves out blocks the import, and checks no case covers are listed. Unchecked AI imports (PDFs, scans) are recorded as "From AI, not
+  the JSON leaves out blocks the import, and checks no case covers are listed. Titles are checked
+  too: against the document's title column when it has one (a changed title blocks the import until
+  the admin uses the document's titles or keeps the AI's), otherwise against the words of that case's
+  row or lines, listing titles that don't match. Unchecked AI imports (PDFs, scans) are recorded as "From AI, not
   checked". Every import is recorded (document,
   SHA-256 fingerprint, cases added, who, when, checked or not), case IDs already in the campaign are
   skipped, logs of assigned cases keep the document's case ID with their wording locked, and testers'

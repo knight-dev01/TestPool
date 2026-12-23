@@ -498,23 +498,113 @@ export function normalizeForMatch(s: string): string {
     .replace(/[\u201c\u201d\u201e]/g, '"')
     .replace(/[\u2010-\u2015\u2212]/g, '-')
     .replace(/[\u2022\u25cf\u25aa\u2023\u2043]/g, ' ')
+    // A table row quoted as "SD1 | Open the menu" reads as "SD1 Open the menu" from a Word table.
+    .replace(/\s*\|\s*/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
 /** Plain text of a source document, for checking quotes. */
 export async function documentText(file: File): Promise<string> {
+  return (await documentParts(file)).text;
+}
+
+/** The document's text (table rows as lines) and its tables, for checking AI cases against it. */
+export async function documentParts(file: File): Promise<ParsedDoc> {
   const name = file.name.toLowerCase();
   if (name.endsWith('.docx')) {
     const d = await parseDocx(await file.arrayBuffer());
-    return [d.text, ...d.tables.flatMap((t) => [t.header, ...t.rows].map((r) => r.join(' ')))].join('\n');
+    return {tables: d.tables, text: [d.text, ...d.tables.flatMap((t) => [t.header, ...t.rows].map((r) => r.join(' ')))].join('\n')};
   }
   if (name.endsWith('.xlsx')) {
     const d = await parseXlsx(await file.arrayBuffer());
-    return d.tables.flatMap((t) => [t.header, ...t.rows].map((r) => r.join(' '))).join('\n');
+    return {tables: d.tables, text: d.tables.flatMap((t) => [t.header, ...t.rows].map((r) => r.join(' '))).join('\n')};
   }
-  if (/\.(txt|md|csv|tsv|text)$/.test(name)) return file.text();
+  if (/\.(txt|md|csv|tsv|text)$/.test(name)) return {tables: [], text: await file.text()};
   throw new Error('To check the cases, upload the document as .docx, .xlsx or .txt. A PDF or scan can’t be read here: save it as .docx or .txt first.');
+}
+
+/** A case whose title doesn't match what the document says for that case. */
+export interface TitleIssue {
+  index: number;
+  caseId?: string;
+  title: string;
+  /** The document's own title (its title column), when it has one. */
+  docTitle?: string;
+  /** What the document says for the case, when it has no title column. */
+  context?: string;
+}
+
+const TITLE_COLUMN = /\btitles?\b|scenario|test ?name|case ?name/i;
+const TITLE_STOP = new Set(
+  'the and for with that this from into when then are was were has have not all any its can should must verify verifies check checks ensure confirm test tests case able user users only'.split(' '),
+);
+const titleWords = (x: string) => normalizeForMatch(x).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !TITLE_STOP.has(w));
+const idKey = (id: string) => id.toUpperCase().replace(/[\s_-]/g, '');
+const sameTitle = (a: string, b: string) => {
+  const n = (x: string) => normalizeForMatch(x).replace(/[.:;,!]+$/, '').slice(0, 120).trim();
+  return n(a) === n(b);
+};
+
+/**
+ * Checks each case's title against the document. Where the document has a
+ * title column, the title must match that row's title (differs); where it has
+ * none, most of the title's words must appear in what the document says for
+ * that case (unrelated), so a made-up title is caught.
+ */
+export function titleIssues(cases: ImportedCase[], doc: ParsedDoc): {differs: TitleIssue[]; unrelated: TitleIssue[]} {
+  type Row = {title?: string; text: string};
+  const byId = new Map<string, Row[]>();
+  const allRows: Row[] = [];
+  const caseIds = new Set(cases.map((c) => idKey(c.caseId || '')).filter(Boolean));
+  for (const t of doc.tables) {
+    const width = Math.max(t.header.length, ...t.rows.map((r) => r.length));
+    // The ID column is the one whose cells are the cases' IDs.
+    let idCol = -1;
+    let best = 0;
+    for (let i = 0; i < width; i++) {
+      const hits = t.rows.filter((r) => caseIds.has(idKey(r[i] || ''))).length;
+      if (hits > best) [best, idCol] = [hits, i];
+    }
+    const titleCol = t.header.findIndex((h, i) => i !== idCol && TITLE_COLUMN.test(h.trim()));
+    for (const r of t.rows) {
+      const row: Row = {text: r.join(' '), ...(titleCol >= 0 && r[titleCol]?.trim() ? {title: r[titleCol].trim()} : {})};
+      allRows.push(row);
+      if (idCol >= 0 && r[idCol]) byId.set(idKey(r[idCol]), [...(byId.get(idKey(r[idCol])) ?? []), row]);
+    }
+  }
+  const lines = doc.text.split(/\n/).map((l) => l.trim()).filter(Boolean);
+  const normLines = lines.map(normalizeForMatch);
+  const normDoc = normLines.join(' ');
+
+  const differs: TitleIssue[] = [];
+  const unrelated: TitleIssue[] = [];
+  cases.forEach((c, index) => {
+    const quote = normalizeForMatch(c.quote || '');
+    const hasQuote = (r: Row) => quote.length > 8 && normalizeForMatch(r.text).includes(quote);
+    const same = byId.get(idKey(c.caseId || '')) ?? [];
+    const row = same.length === 1 ? same[0] : same.find(hasQuote) ?? (same.length ? undefined : allRows.find(hasQuote));
+    if (row?.title) {
+      if (!sameTitle(c.title, row.title)) differs.push({index, caseId: c.caseId, title: c.title, docTitle: row.title.replace(/\s+/g, ' ').slice(0, 120)});
+      return;
+    }
+    let context = row?.text;
+    if (!context && quote.length > 8) {
+      const at = normLines.findIndex((l) => l.includes(quote));
+      if (at >= 0) context = lines.slice(at, at + 4).join(' ');
+    }
+    if (!context) return;
+    // The section heading the case sits under counts too, when it's really in the document.
+    if (c.module && normDoc.includes(normalizeForMatch(c.module))) context = `${c.module} ${context}`;
+    const words = [...new Set(titleWords(c.title))];
+    if (words.length < 2) return;
+    const stems = new Set(titleWords(context).map((w) => w.slice(0, 5)));
+    const found = words.filter((w) => stems.has(w.slice(0, 5))).length;
+    if (found / words.length < 0.5) {
+      unrelated.push({index, caseId: c.caseId, title: c.title, context: context.length > 220 ? `${context.slice(0, 220)}…` : context});
+    }
+  });
+  return {differs, unrelated};
 }
 
 /** SHA-256 of a file, as hex: a fingerprint recorded with the import. */
@@ -672,7 +762,9 @@ Rules:
 - "caseId" (required): the document's test case ID exactly as written. If cases have none, number them TC-001,
   TC-002, … in document order, continuing across parts. Never renumber or change IDs the document gives, even if the
   same ID appears for different tests.
-- "title" (required): a short name for the case that you write, at most 120 characters.
+- "title" (required): if the document gives the case a title or name (for example a "Test Title" or "Scenario"
+  column), copy it exactly as written. Otherwise write a short name using the document's own words for that case.
+  At most 120 characters. TestPool checks every title against the document.
 - "quote" (required): 5 to 25 words copied EXACTLY, character for character, from the place in the document this case
   comes from (for example its ID and title line, or the sentence that describes the check). Do not rephrase,
   translate, fix typos or join separate lines. TestPool looks up every quote in the document and refuses cases it

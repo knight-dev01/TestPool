@@ -10,6 +10,15 @@ export interface PlatformReleaseNote {
 
 export const PLATFORM_CHANGELOG: PlatformReleaseNote[] = [
   {
+    version: 'v1.57.0',
+    title: 'AI Titles Checked Against the Document',
+    highlights: [
+      'When you check AI-pasted cases against the document, every title is checked too. If the document has a title column (Test Title, Scenario…), a title the AI changed is shown next to the document’s, and one tap uses the document’s titles; the import waits until you choose. Without a title column, titles whose words aren’t in that case’s part of the document are listed for you to look at.',
+      'Quotes copied from a table with “|” between the cells (e.g. “SD1 | Open the Inventory menu.”) are now found in Word and Excel documents.',
+      'The AI instruction now asks the AI to copy a case’s title exactly when the document gives one.',
+    ],
+  },
+  {
     version: 'v1.56.0',
     title: 'Celebrations and Fixed Finds',
     highlights: [
